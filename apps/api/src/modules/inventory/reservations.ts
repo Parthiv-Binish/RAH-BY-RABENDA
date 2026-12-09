@@ -129,7 +129,7 @@ export async function restockConsumedReservation(
   client: PoolClient,
   reservationId: string,
   referenceId: string,
-  actorId: string,
+  actorId: string | null,
 ): Promise<boolean> {
   const result = await client.query<{ variant_id: string; warehouse_id: string; quantity: number; status: string }>(
     'SELECT variant_id, warehouse_id, quantity, status FROM public.stock_reservations WHERE id = $1 FOR UPDATE',
