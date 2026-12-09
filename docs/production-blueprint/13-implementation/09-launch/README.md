@@ -26,16 +26,20 @@
 - [ ] Runtime and migration database roles separated; least privilege and authorization negative tests pass.
 - [ ] Domain, DNS, TLS, canonical URL, CORS and security headers verified.
 - [ ] Identity provider configured; customer login, staff MFA, recovery, session revocation and role provisioning tested.
-- [ ] Payment provider test and live account approvals; webhook signature/replay/idempotency and settlement reconciliation tested.
+- [ ] Payment provider remains disabled; if/when activated later, test and live account approvals, webhook signature/replay/idempotency and settlement reconciliation are mandatory.
 - [ ] Inventory reservation concurrency, expiry, consume/release and warehouse reconciliation tested.
 - [ ] GST/HSN/SAC, invoice sequence, credit notes, returns and refund policy approved by finance/CA.
-- [ ] Courier serviceability, shipping rates, COD and RTO policies tested.
+- [ ] No courier integration in this release. Business-approved manual shipping fee and shipping/tax disclosure are configured and verified; carrier serviceability, tracking, COD and RTO remain out of scope.
 - [ ] Cookie scan confirms no optional tracker before consent; privacy/cookie/terms/shipping/returns/grievance notices approved.
 - [ ] Indian privacy, consumer e-commerce, IT/security, messaging/DLT and retention obligations reviewed by qualified counsel.
 - [ ] Backup/PITR, offsite copy, restore drill, RPO/RTO and incident runbooks verified.
 - [ ] Dependency/SBOM/secret scan, SAST, DAST, penetration test and load/soak tests pass.
 - [ ] Monitoring, alerting, on-call owners, rollback and support training complete.
 - [ ] Business owner, product owner, finance and security sign off the release.
+
+## Explicitly deferred integrations
+- Razorpay: API endpoints are not mounted while `PAYMENTS_ENABLED=false`; credentials are not required for current release scope.
+- Courier: no carrier API or shipment-booking integration is enabled. Shipping uses a server-side flat fee only when `MANUAL_SHIPPING_FEE_MINOR` is explicitly configured; otherwise checkout is blocked.
 
 ## Not done
 No production infrastructure has been provisioned, no custom domain has been connected, no real credentials have been added, no live migration has been run, and no production deployment has been performed. This repository is not yet production-ready.
