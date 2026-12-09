@@ -123,3 +123,37 @@ export async function releaseExpiredReservations(database: import('pg').Pool, ba
     throw error;
   } finally { client.release(); }
 }
+
+/** Restock a previously consumed reservation exactly once after an approved refund/return. */
+export async function restockConsumedReservation(
+  client: PoolClient,
+  reservationId: string,
+  referenceId: string,
+  actorId: string,
+): Promise<boolean> {
+  const result = await client.query<{ variant_id: string; warehouse_id: string; quantity: number; status: string }>(
+    'SELECT variant_id, warehouse_id, quantity, status FROM public.stock_reservations WHERE id = $1 FOR UPDATE',
+    [reservationId],
+  );
+  const reservation = result.rows[0];
+  if (!reservation) throw new ReservationStateError('Reservation not found');
+  if (reservation.status !== 'CONSUMED') throw new ReservationStateError('Only consumed stock can be restocked');
+  const idempotencyKey = `restock:${reservationId}`;
+  const existing = await client.query('SELECT id FROM public.stock_ledger WHERE idempotency_key = $1', [idempotencyKey]);
+  if (existing.rows[0]) return false;
+  const quantity = Number(reservation.quantity);
+  const balance = await client.query(
+    `UPDATE public.stock_balances SET on_hand_qty = on_hand_qty + $1,
+       version = version + 1, updated_at = now()
+     WHERE variant_id = $2 AND warehouse_id = $3 RETURNING id`,
+    [quantity, reservation.variant_id, reservation.warehouse_id],
+  );
+  if (!balance.rows[0]) throw new ReservationStateError('Stock balance is missing for consumed reservation');
+  await client.query(
+    `INSERT INTO public.stock_ledger
+      (variant_id, warehouse_id, movement_type, quantity_delta, reference_type, reference_id, idempotency_key, actor_id, reason_code)
+     VALUES ($1,$2,'RETURN',$3,'REFUND',$4,$5,$6,'REFUND_RESTOCK')`,
+    [reservation.variant_id, reservation.warehouse_id, quantity, referenceId, idempotencyKey, actorId],
+  );
+  return true;
+}
