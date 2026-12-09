@@ -6,6 +6,7 @@ import {
   S3Client,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { fileTypeFromBuffer } from 'file-type';
 import { config } from '../../config.js';
 
 const enabled = Boolean(config.MEDIA_S3_BUCKET && config.MEDIA_S3_ACCESS_KEY_ID && config.MEDIA_S3_SECRET_ACCESS_KEY);
@@ -18,7 +19,7 @@ const client = enabled ? new S3Client({
   },
 }) : null;
 
-export type UploadedObject = { contentType: string | undefined; contentLength: number | undefined };
+export type UploadedObject = { contentType: string | undefined; contentLength: number | undefined; detectedContentType: string | undefined };
 
 export function mediaStorageEnabled(): boolean {
   return enabled && client !== null;
@@ -38,8 +39,16 @@ export async function createMediaUploadUrl(key: string, contentType: string): Pr
 
 export async function inspectMediaObject(key: string): Promise<UploadedObject> {
   if (!client) throw new Error('Media object storage is not configured');
-  const result = await client.send(new HeadObjectCommand({ Bucket: bucketName(), Key: key }));
-  return { contentType: result.ContentType, contentLength: result.ContentLength };
+  const result = await client.send(new GetObjectCommand({ Bucket: bucketName(), Key: key }));
+  const body = result.Body;
+  if (!body) return { contentType: result.ContentType, contentLength: result.ContentLength, detectedContentType: undefined };
+  const bytes = await body.transformToByteArray();
+  const detected = await fileTypeFromBuffer(bytes);
+  return {
+    contentType: result.ContentType,
+    contentLength: result.ContentLength,
+    detectedContentType: detected?.mime,
+  };
 }
 
 export async function deleteMediaObject(key: string): Promise<void> {
