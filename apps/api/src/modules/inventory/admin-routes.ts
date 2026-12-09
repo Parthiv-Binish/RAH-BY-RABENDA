@@ -2,6 +2,7 @@ import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 import { requirePermission } from '../access/guards.js';
+import { requireIdentity } from '../identity/oidc.js';
 
 type Options = { database: Pool | null };
 const warehouseIdSchema = z.string().uuid();
@@ -24,6 +25,32 @@ function inventoryScope(request: FastifyRequest) {
 }
 
 export const inventoryAdminRoutes: FastifyPluginAsync<Options> = async (app, { database }) => {
+  app.get('/warehouses', { preHandler: requireIdentity }, async (request, reply) => {
+    if (!request.identity) return reply.code(401).send({ error: { code: 'UNAUTHENTICATED', message: 'Authentication required' } });
+    if (!request.identity.amr.includes('mfa')) return reply.code(403).send({ error: { code: 'MFA_REQUIRED', message: 'Multi-factor authentication is required for inventory access' } });
+    if (!database) return reply.code(503).send({ error: { code: 'DATABASE_NOT_CONFIGURED', message: 'Inventory warehouses are unavailable' } });
+    const result = await database.query(
+      `SELECT w.id, w.code, w.name
+       FROM public.warehouses w
+       WHERE w.active = true AND EXISTS (
+         SELECT 1 FROM public.user_roles ur
+         JOIN public.app_users u ON u.id = ur.user_id
+         JOIN public.roles r ON r.id = ur.role_id AND r.scope_type = ur.scope_type
+         JOIN public.role_permissions rp ON rp.role_id = r.id
+         JOIN public.permissions p ON p.id = rp.permission_id
+         WHERE u.auth_subject = $1 AND u.auth_issuer = $2
+           AND u.user_type = 'STAFF' AND u.status = 'ACTIVE'
+           AND p.code = 'inventory.read'
+           AND (ur.expires_at IS NULL OR ur.expires_at > now())
+           AND ((ur.scope_type = 'GLOBAL' AND ur.scope_id IS NULL)
+             OR (ur.scope_type = 'WAREHOUSE' AND ur.scope_id = w.id))
+       )
+       ORDER BY w.code`,
+      [request.identity.subject, request.identity.issuer],
+    );
+    return reply.send({ data: result.rows });
+  });
+
   app.get('/balances',
     { preHandler: requirePermission(database, 'inventory.read', inventoryScope) },
     async (request, reply) => {
