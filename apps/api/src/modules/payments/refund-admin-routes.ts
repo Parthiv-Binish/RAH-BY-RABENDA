@@ -48,10 +48,11 @@ export const refundAdminRoutes: FastifyPluginAsync<Options> = async (app, { data
       const client = await database.connect();
       try {
         await client.query('BEGIN');
-        const refund = await client.query<{ id: string; status: string; amount_minor: string; payment_status: string }>(
-          `SELECT rr.id, rr.status, rr.amount_minor::text, o.payment_status
+        const refund = await client.query<{ id: string; status: string; amount_minor: string; payment_status: string; provider_refund_id: string | null; payment_transaction_id: string }>(
+          `SELECT rr.id, rr.status, rr.amount_minor::text, o.payment_status, pt.provider_refund_id, rr.payment_transaction_id
            FROM public.refund_requests rr JOIN public.orders o ON o.id = rr.order_id
-           WHERE rr.id = $1 FOR UPDATE OF rr, o`,
+           JOIN public.payment_transactions pt ON pt.id = rr.payment_transaction_id
+           WHERE rr.id = $1 FOR UPDATE OF rr, o, pt`,
           [refundId.data],
         );
         const row = refund.rows[0];
