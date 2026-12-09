@@ -160,9 +160,16 @@ export const razorpayWebhookRoutes: FastifyPluginAsync<Options> = async (app, { 
               );
             } else {
               await client.query(
-                "UPDATE public.orders SET payment_status = 'FAILED', updated_at = now() WHERE id = $1 AND payment_status = 'PENDING'",
+                "UPDATE public.orders SET payment_status = 'FAILED', updated_at = now() WHERE id = $1 AND payment_status IN ('PENDING','FAILED')",
                 [row.order_id],
               );
+              if (row.status !== 'FAILED') {
+                await client.query(
+                  `INSERT INTO public.order_events (order_id, event_type, note, metadata)
+                   VALUES ($1,'PAYMENT_FAILED','Payment attempt failed; retry may be available if attempts remain',$2::jsonb)`,
+                  [row.order_id, JSON.stringify({ paymentTransactionId: row.id, providerPaymentId: payment.id })],
+                );
+              }
             }
             processingStatus = 'PROCESSED';
           } else {
