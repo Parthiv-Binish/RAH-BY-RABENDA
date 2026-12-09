@@ -2,7 +2,7 @@ import type { Pool } from 'pg';
 import type { preHandlerHookHandler } from 'fastify';
 import { hasPermission, type AccessScope, type PermissionGrant } from './authorization.js';
 
- type GrantRow = { permission: string; scope_type: 'GLOBAL' | 'STORE' | 'WAREHOUSE'; scope_id: string | null; expires_at: Date | null };
+type GrantRow = { permission: string; scope_type: 'GLOBAL' | 'STORE' | 'WAREHOUSE'; scope_id: string | null; expires_at: Date | null };
 
 export function requirePermission(
   database: Pool | null,
@@ -11,6 +11,7 @@ export function requirePermission(
 ): preHandlerHookHandler {
   return async (request, reply) => {
     if (!request.identity) return reply.code(401).send({ error: { code: 'UNAUTHENTICATED', message: 'Authentication required' } });
+    if (!request.identity.amr.includes('mfa')) return reply.code(403).send({ error: { code: 'MFA_REQUIRED', message: 'Multi-factor authentication is required for staff operations' } });
     if (!database) return reply.code(503).send({ error: { code: 'DATABASE_NOT_CONFIGURED', message: 'Access control is temporarily unavailable' } });
     try {
       const result = await database.query<GrantRow>(
