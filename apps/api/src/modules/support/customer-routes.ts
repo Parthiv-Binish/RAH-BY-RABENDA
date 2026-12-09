@@ -6,7 +6,7 @@ import { requireIdentity } from '../identity/oidc.js';
 import { claimIdempotency, completeIdempotency, IdempotencyConflictError } from '../checkout/idempotency.js';
 
 type Options = { database: Pool | null };
-const createTicketSchema = z.strictObject({
+export const createTicketSchema = z.strictObject({
   subject: z.string().trim().min(5).max(160),
   category: z.enum(['ORDER','PAYMENT','DELIVERY','RETURN','PRODUCT','PRIVACY','ACCOUNT','OTHER']).default('OTHER'),
   orderId: z.string().uuid().optional(),
