@@ -58,7 +58,7 @@ export const customerSupportRoutes: FastifyPluginAsync<Options> = async (app, { 
         await client.query('COMMIT');
         return reply.code(idempotency.status).send({
           ...stored,
-          data: { ...stored.data, complaintCopy: { subject: complaint.rows[0].subject, message: complaint.rows[0].message } },
+          data: { ...stored.data, subject: complaint.rows[0].subject, complaintCopy: { subject: complaint.rows[0].subject, message: complaint.rows[0].message } },
         });
       }
       if (parsed.data.orderId) {
@@ -92,7 +92,7 @@ export const customerSupportRoutes: FastifyPluginAsync<Options> = async (app, { 
         [customerId, ticket.id, JSON.stringify({ ticketNumber, category: parsed.data.category, relatedOrder: Boolean(parsed.data.orderId) }), request.id],
       );
       const responseBody = { data: {
-        id: ticket.id, ticketNumber, subject: parsed.data.subject, category: parsed.data.category,
+        id: ticket.id, ticketNumber, category: parsed.data.category,
         status: 'OPEN', receivedAt: ticket.received_at,
         acknowledgementDueAt: ticket.acknowledgement_due_at,
         resolutionDueAt: ticket.resolution_due_at,
