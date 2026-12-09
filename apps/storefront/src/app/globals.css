@@ -103,3 +103,10 @@ footer nav a { color:inherit; font-size:10px; text-decoration:underline; text-un
 
 .product-card-price,.variant-price { display:flex; flex-direction:column; align-items:flex-end; gap:5px; }
 .product-card-price small,.variant-price small { color:var(--muted); font-size:9px; line-height:1.4; text-align:right; }
+
+.admin-login-page { min-height:100vh; display:grid; place-items:center; padding:24px; background:#f3f1eb; }
+.admin-login-card { width:min(100%,480px); padding:40px; }
+.admin-login-card .primary-link { display:inline-block; margin:18px 0 14px; }
+.admin-back-link { display:block; color:#77736a; font-size:11px; }
+@media (max-width:900px) { .admin-grid { grid-template-columns:1fr; } }
+@media (max-width:600px) { .admin-header { padding:14px 5vw; flex-wrap:wrap; } .admin-header>span { order:3; width:100%; } .admin-content { padding-top:36px; } .admin-title-row { align-items:start; flex-direction:column; } .admin-form-row { grid-template-columns:1fr; } .admin-login-card { padding:28px; } }
