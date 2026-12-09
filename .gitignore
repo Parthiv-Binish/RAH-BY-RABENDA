@@ -1,0 +1,28 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build outputs
+.next/
+dist/
+build/
+coverage/
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Logs and runtime files
+*.log
+.DS_Store
+*.tsbuildinfo
+
+# Local tooling
+.vercel/
+.render/
+.idea/
+.vscode/*
+!.vscode/extensions.json
