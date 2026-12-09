@@ -7,6 +7,7 @@ import { createRedisClient } from './infrastructure/redis/client.js';
 import { masterDataRoutes } from './modules/master-data/routes.js';
 import { catalogueRoutes } from './modules/catalogue/routes.js';
 import { adminCatalogueRoutes } from './modules/admin-catalogue/routes.js';
+import { productMediaAdminRoutes } from './modules/admin-catalogue/media-routes.js';
 import { cartRoutes } from './modules/cart/routes.js';
 import { customerAddressRoutes } from './modules/customer-addresses/routes.js';
 import { checkoutRoutes } from './modules/checkout/routes.js';
@@ -52,6 +53,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(masterDataRoutes, { prefix: '/api/v1/master', database });
   await app.register(catalogueRoutes, { prefix: '/api/v1/catalogue', database });
   await app.register(adminCatalogueRoutes, { prefix: '/api/v1/admin/catalogue', database });
+  await app.register(productMediaAdminRoutes, { prefix: '/api/v1/admin/catalogue', database });
   await app.register(cartRoutes, { prefix: '/api/v1/cart', database });
   await app.register(customerAddressRoutes, { prefix: '/api/v1/customer/addresses', database });
   await app.register(checkoutRoutes, { prefix: '/api/v1/checkout', database });

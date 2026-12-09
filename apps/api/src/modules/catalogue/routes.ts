@@ -2,6 +2,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 import { decodeProductCursor, encodeProductCursor } from './cursor.js';
+import { publicMediaUrl } from '../../infrastructure/storage/s3-media.js';
 
 type Options = { database: Pool | null };
 const listQuerySchema = z.object({
@@ -111,11 +112,17 @@ export const catalogueRoutes: FastifyPluginAsync<Options> = async (app, { databa
            FROM public.product_variants pv WHERE pv.product_id = $1 AND pv.status = 'ACTIVE' ORDER BY pv.sku`, [product.id],
         ),
         database.query(
-          `SELECT id, media_type AS "mediaType", alt_text AS "altText", sort_order AS "sortOrder"
-           FROM public.product_media WHERE product_id = $1 AND visibility = 'PUBLIC' ORDER BY sort_order`, [product.id],
+          `SELECT id, storage_key AS "storageKey", media_type AS "mediaType", alt_text AS "altText", sort_order AS "sortOrder"
+           FROM public.product_media WHERE product_id = $1 AND visibility = 'PUBLIC' AND upload_status = 'UPLOADED' AND deleted_at IS NULL ORDER BY sort_order`, [product.id],
         ),
       ]);
-      return reply.header('Cache-Control', 'public, s-maxage=30, stale-while-revalidate=120').send({ data: { ...product, categories: categories.rows, attributes: productAttributes.rows, variants: variants.rows, media: media.rows } });
+      const mediaItems = await Promise.all(media.rows.map(async (item) => {
+        let url: string | null = null;
+        try { url = await publicMediaUrl(item.storageKey as string); }
+        catch (error) { app.log.warn({ err: error, mediaId: item.id }, 'Public media URL is not configured'); }
+        return { id: item.id, mediaType: item.mediaType, altText: item.altText, sortOrder: item.sortOrder, url };
+      }));
+      return reply.header('Cache-Control', 'public, s-maxage=30, stale-while-revalidate=120').send({ data: { ...product, categories: categories.rows, attributes: productAttributes.rows, variants: variants.rows, media: mediaItems } });
     } catch (error) {
       app.log.error({ err: error }, 'Failed to read product detail');
       return reply.code(503).send({ error: { code: 'CATALOGUE_UNAVAILABLE', message: 'Catalogue is temporarily unavailable' } });

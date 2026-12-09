@@ -4,6 +4,9 @@ import { z } from 'zod';
 
 dotenv.config({ path: resolve(process.cwd(), '../../.env') });
 
+const optionalEnvString = z.preprocess((value) => value === '' ? undefined : value, z.string().min(1).optional());
+const optionalEnvUrl = z.preprocess((value) => value === '' ? undefined : value, z.string().url().optional());
+
 const environmentSchema = z.object({
   NODE_ENV: z.enum(['development','test','production']).default('development'),
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
@@ -19,6 +22,14 @@ const environmentSchema = z.object({
   RAZORPAY_WEBHOOK_SECRET: z.string().min(1).optional(),
   RAZORPAY_KEY_ID: z.string().min(1).optional(),
   RAZORPAY_KEY_SECRET: z.string().min(1).optional(),
+  MEDIA_S3_ENDPOINT: optionalEnvUrl,
+  MEDIA_S3_REGION: z.string().min(1).default('ap-south-1'),
+  MEDIA_S3_BUCKET: optionalEnvString,
+  MEDIA_S3_ACCESS_KEY_ID: optionalEnvString,
+  MEDIA_S3_SECRET_ACCESS_KEY: optionalEnvString,
+  MEDIA_PUBLIC_BASE_URL: optionalEnvUrl,
+  MEDIA_UPLOAD_URL_TTL_SECONDS: z.coerce.number().int().min(60).max(900).default(300),
+  MEDIA_SIGNED_GET_URL_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(3600),
 }).superRefine((value, context) => {
   const oidcValues = [value.OIDC_ISSUER_URL, value.OIDC_JWKS_URL, value.OIDC_AUDIENCE];
   if (oidcValues.some(Boolean) && !oidcValues.every(Boolean)) {
@@ -26,6 +37,13 @@ const environmentSchema = z.object({
   }
   if (Boolean(value.RAZORPAY_KEY_ID) !== Boolean(value.RAZORPAY_KEY_SECRET)) {
     context.addIssue({ code: 'custom', path: ['RAZORPAY_KEY_ID'], message: 'Razorpay key ID and key secret must be configured together' });
+  }
+  const mediaValues = [value.MEDIA_S3_BUCKET, value.MEDIA_S3_ACCESS_KEY_ID, value.MEDIA_S3_SECRET_ACCESS_KEY];
+  if (mediaValues.some(Boolean) && !mediaValues.every(Boolean)) {
+    context.addIssue({ code: 'custom', path: ['MEDIA_S3_BUCKET'], message: 'Bucket, access key ID and secret access key must be configured together' });
+  }
+  if (value.NODE_ENV === 'production' && value.MEDIA_PUBLIC_BASE_URL && !value.MEDIA_PUBLIC_BASE_URL.startsWith('https://')) {
+    context.addIssue({ code: 'custom', path: ['MEDIA_PUBLIC_BASE_URL'], message: 'Public media base URL must use HTTPS in production' });
   }
   if (value.NODE_ENV === 'production' && value.DATABASE_URL && !value.DATABASE_SSL) {
     context.addIssue({ code: 'custom', path: ['DATABASE_SSL'], message: 'Database TLS is required in production' });
