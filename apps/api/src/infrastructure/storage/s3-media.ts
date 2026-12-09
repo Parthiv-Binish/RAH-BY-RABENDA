@@ -62,7 +62,7 @@ export async function deleteMediaObject(key: string): Promise<void> {
 
 export async function publicMediaUrl(key: string): Promise<string> {
   if (config.MEDIA_PUBLIC_BASE_URL) {
-    const base = config.MEDIA_PUBLIC_BASE_URL.replace(/\\/$/, '');
+    const base = config.MEDIA_PUBLIC_BASE_URL.replace(/\/$/, '');
     const encodedKey = key.split('/').map((part) => encodeURIComponent(part)).join('/');
     return `${base}/${encodedKey}`;
   }
