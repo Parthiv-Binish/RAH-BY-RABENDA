@@ -4,7 +4,7 @@ import { getFreshAuthSession } from '@/lib/auth';
 export const runtime = 'nodejs';
 
 function apiBase() {
-  return (process.env.API_BASE_URL ?? 'http://localhost:4000').replace(/\\/$/, '');
+  return (process.env.API_BASE_URL ?? 'http://localhost:4000').replace(/\/$/, '');
 }
 
 export async function GET() {
