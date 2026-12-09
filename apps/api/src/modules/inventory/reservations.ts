@@ -4,6 +4,20 @@ export type ReservationRequest = { variantId: string; warehouseId: string; quant
 export class InsufficientStockError extends Error {
   constructor(public readonly variantId: string) { super('Insufficient available stock'); this.name = 'InsufficientStockError'; }
 }
+export class ReservationStateError extends Error {
+  constructor(message: string) { super(message); this.name = 'ReservationStateError'; }
+}
+
+function normalizeRequests(requests: readonly ReservationRequest[]): ReservationRequest[] {
+  const grouped = new Map<string, ReservationRequest>();
+  for (const request of requests) {
+    if (!Number.isInteger(request.quantity) || request.quantity < 1) throw new TypeError('Reservation quantity must be a positive integer');
+    const key = `${request.variantId}:${request.warehouseId}`;
+    const existing = grouped.get(key);
+    grouped.set(key, { ...request, quantity: (existing?.quantity ?? 0) + request.quantity });
+  }
+  return [...grouped.values()];
+}
 
 /** Caller must own the surrounding transaction and commit only after every line succeeds. */
 export async function reserveStock(
@@ -12,8 +26,15 @@ export async function reserveStock(
   requests: readonly ReservationRequest[],
   expiresAt: Date,
 ): Promise<void> {
-  for (const request of requests) {
-    if (!Number.isInteger(request.quantity) || request.quantity < 1) throw new TypeError('Reservation quantity must be a positive integer');
+  for (const request of normalizeRequests(requests)) {
+    const idempotencyKey = `reserve:${orderId}:${request.variantId}:${request.warehouseId}`;
+    const existing = await client.query<{ quantity: number; status: string }>(
+      'SELECT quantity, status FROM public.stock_reservations WHERE idempotency_key = $1 FOR UPDATE', [idempotencyKey],
+    );
+    if (existing.rows[0]) {
+      if (Number(existing.rows[0].quantity) === request.quantity && existing.rows[0].status === 'ACTIVE') continue;
+      throw new ReservationStateError('A reservation already exists in a different state or with a different quantity');
+    }
     await client.query(
       'INSERT INTO public.stock_balances (variant_id, warehouse_id) VALUES ($1, $2) ON CONFLICT (variant_id, warehouse_id) DO NOTHING',
       [request.variantId, request.warehouseId],
@@ -26,7 +47,6 @@ export async function reserveStock(
       [request.quantity, request.variantId, request.warehouseId],
     );
     if (!updated.rows[0]) throw new InsufficientStockError(request.variantId);
-    const idempotencyKey = `reserve:${orderId}:${request.variantId}:${request.warehouseId}`;
     await client.query(
       `INSERT INTO public.stock_reservations (order_id, variant_id, warehouse_id, quantity, expires_at, idempotency_key)
        VALUES ($1, $2, $3, $4, $5, $6)`,
@@ -38,4 +58,45 @@ export async function reserveStock(
       [request.variantId, request.warehouseId, request.quantity, orderId, idempotencyKey],
     );
   }
+}
+
+async function transitionReservation(client: PoolClient, reservationId: string, target: 'RELEASED' | 'EXPIRED' | 'CONSUMED'): Promise<boolean> {
+  const result = await client.query<{ variant_id: string; warehouse_id: string; quantity: number; status: string }>(
+    'SELECT variant_id, warehouse_id, quantity, status FROM public.stock_reservations WHERE id = $1 FOR UPDATE', [reservationId],
+  );
+  const reservation = result.rows[0];
+  if (!reservation) throw new ReservationStateError('Reservation not found');
+  if (reservation.status !== 'ACTIVE') return false;
+  const quantity = Number(reservation.quantity);
+  const consume = target === 'CONSUMED';
+  const balance = await client.query(
+    `UPDATE public.stock_balances SET reserved_qty = reserved_qty - $1,
+       on_hand_qty = on_hand_qty - CASE WHEN $2 THEN $1 ELSE 0 END,
+       version = version + 1, updated_at = now()
+     WHERE variant_id = $3 AND warehouse_id = $4 AND reserved_qty >= $1
+       AND (NOT $2 OR on_hand_qty >= $1) RETURNING id`,
+    [quantity, consume, reservation.variant_id, reservation.warehouse_id],
+  );
+  if (!balance.rows[0]) throw new ReservationStateError('Stock balance is inconsistent with reservation');
+  await client.query(
+    `UPDATE public.stock_reservations SET status = $1,
+       consumed_at = CASE WHEN $1 = 'CONSUMED' THEN now() ELSE consumed_at END,
+       released_at = CASE WHEN $1 IN ('RELEASED','EXPIRED') THEN now() ELSE released_at END
+     WHERE id = $2`, [target, reservationId],
+  );
+  await client.query(
+    `INSERT INTO public.stock_ledger (variant_id, warehouse_id, movement_type, quantity_delta, reserved_delta, reference_type, reference_id, idempotency_key)
+     VALUES ($1, $2, $3, $4, $5, 'RESERVATION', $6, $7)`,
+    [reservation.variant_id, reservation.warehouse_id, consume ? 'SALE' : 'RELEASE', consume ? -quantity : 0, -quantity, reservationId, `${target.toLowerCase()}:${reservationId}`],
+  );
+  return true;
+}
+
+/** Caller must own the surrounding transaction. */
+export function releaseStockReservation(client: PoolClient, reservationId: string, expired = false): Promise<boolean> {
+  return transitionReservation(client, reservationId, expired ? 'EXPIRED' : 'RELEASED');
+}
+/** Consume only after payment/order policy allows fulfilment; caller must own the transaction. */
+export function consumeStockReservation(client: PoolClient, reservationId: string): Promise<boolean> {
+  return transitionReservation(client, reservationId, 'CONSUMED');
 }
