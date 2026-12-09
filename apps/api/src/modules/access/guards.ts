@@ -11,7 +11,7 @@ export function requirePermission(
   resolveScope: (request: Parameters<preHandlerHookHandler>[0]) => AccessScope,
 ): preHandlerHookHandler {
   return async (request, reply) => {
-    await requireIdentity(request, reply);
+    await requireIdentity.call(request.server, request, reply);
     if (reply.sent) return;
     if (!request.identity) return reply.code(401).send({ error: { code: 'UNAUTHENTICATED', message: 'Authentication required' } });
     if (!request.identity.amr.includes('mfa')) return reply.code(403).send({ error: { code: 'MFA_REQUIRED', message: 'Multi-factor authentication is required for staff operations' } });
