@@ -24,6 +24,7 @@ Implementation is tracked separately from the production blueprint. Each phase m
 
 ## Current phase status
 - Phase 0 discovery: existing blueprint reviewed; owner-specific commercial decisions remain open.
-- Phase 1 foundation: workspace and CI scaffold committed; runner validation pending.
-- Phase 2 identity/access: schema and authorization foundation in progress; provider and route enforcement pending.
-- Phases 3–9: not started.
+- Phase 1 foundation: workspace scaffold and initial CI validated; refreshed toolchain validation pending.
+- Phase 2 identity/access: identity/RBAC/audit/consent schema, OIDC verifier, scoped authorization and tests implemented; provider configuration and live DB integration pending.
+- Phase 3 master data: schema, seeds, audited department endpoints and migration/seed runners implemented; PostgreSQL integration testing and postal dataset import pending.
+- Phases 4–9: not started.
