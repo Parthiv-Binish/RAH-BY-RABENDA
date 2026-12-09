@@ -150,7 +150,7 @@ export const placeOrderRoutes: FastifyPluginAsync<Options> = async (app, { datab
         `SELECT p.id AS "productId", ci.variant_id AS "variantId", pv.sku, p.name AS "productName",
           pv.variant_name AS "variantName", pv.status AS "variantStatus", p.status AS "productStatus",
           ci.quantity, pv.weight_g AS "weightGrams",
-          (SELECT pp.amount_minor FROM public.product_prices pp WHERE pp.variant_id = pv.id
+          (SELECT pp.amount_minor FROM public.product_prices pp WHERE pp.variant_id = pv.id AND pp.approved_at IS NOT NULL AND pp.approved_at IS NOT NULL
            AND pp.effective_from <= now() AND (pp.effective_to IS NULL OR pp.effective_to > now())
            ORDER BY pp.effective_from DESC LIMIT 1)::text AS "unitPriceMinor",
           tc.gst_rate::text AS "gstRate", tc.code AS "taxCategoryCode"
