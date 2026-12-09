@@ -3,6 +3,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 import { calculateGst } from '../checkout-pricing/gst.js';
+import { hashIdempotencyRequest } from './idempotency.js';
 import { claimIdempotency, completeIdempotency, IdempotencyConflictError } from './idempotency.js';
 import { calculateOrderTotals, createOrderFromValidatedCheckout, type OrderLineInput } from '../orders/create-order.js';
 import { InsufficientStockError } from '../inventory/reservations.js';
@@ -94,7 +95,7 @@ export const placeOrderRoutes: FastifyPluginAsync<Options> = async (app, { datab
         shipping_tax_minor: string; shipping_tax_inclusive: boolean; shipping_tax_category_id: string;
         gst_rate: string; taxable_minor: string; cgst_minor: string; sgst_minor: string; igst_minor: string;
         expires_at: Date; status: string; pricing_policy_id: string | null;
-        price_tax_mode: 'INCLUSIVE' | 'EXCLUSIVE' | null; shipping_tax_mode: 'INCLUSIVE' | 'EXCLUSIVE' | null;
+        price_tax_mode: 'INCLUSIVE' | 'EXCLUSIVE' | null; shipping_tax_mode: 'INCLUSIVE' | 'EXCLUSIVE' | null; cart_snapshot_hash: string;
       }>(
         `SELECT * FROM public.checkout_shipping_quotes
          WHERE id = $1 AND customer_id = $2 FOR UPDATE`,
@@ -129,13 +130,17 @@ export const placeOrderRoutes: FastifyPluginAsync<Options> = async (app, { datab
         throw new PlaceOrderError(422, 'CHECKOUT_POLICY_CHANGED', 'Checkout tax policy changed; request a fresh shipping quote');
       }
 
-      const warehouse = await client.query(
-        `SELECT 1 FROM public.warehouses w
+      const warehouse = await client.query<{ pickupPostalCode: string }>(
+        `SELECT pc.code AS "pickupPostalCode" FROM public.warehouses w
          JOIN public.warehouse_shipping_profiles wsp ON wsp.warehouse_id = w.id AND wsp.active = true
+         JOIN public.post_offices po ON po.id = wsp.pickup_post_office_id AND po.active = true
+         JOIN public.postal_codes pc ON pc.id = po.postal_code_id AND pc.active = true
          WHERE w.id = $1 AND w.active = true`,
         [quote.warehouse_id],
       );
-      if (!warehouse.rows[0]) throw new PlaceOrderError(422, 'WAREHOUSE_UNAVAILABLE', 'Dispatch warehouse is no longer active');
+      if (!warehouse.rows[0] || warehouse.rows[0].pickupPostalCode !== quote.pickup_postal_code.trim()) {
+        throw new PlaceOrderError(422, 'WAREHOUSE_UNAVAILABLE', 'Dispatch warehouse pickup location changed; request a fresh shipping quote');
+      }
 
       const lineResult = await client.query<{
         productId: string | null; variantId: string; sku: string | null; productName: string | null;
@@ -193,7 +198,10 @@ export const placeOrderRoutes: FastifyPluginAsync<Options> = async (app, { datab
         });
         reservations.push({ variantId: line.variantId, warehouseId: quote.warehouse_id, quantity: Number(line.quantity) });
       }
-      if (declaredValueMinor !== Number(quote.declared_value_minor) || totalWeightGrams !== quote.weight_grams) {
+      const cartSnapshotHash = hashIdempotencyRequest(lineResult.rows.map((line) => ({
+        variantId: line.variantId, quantity: line.quantity, unitPriceMinor: line.unitPriceMinor, gstRate: line.gstRate,
+      })));
+      if (cartSnapshotHash !== quote.cart_snapshot_hash || declaredValueMinor !== Number(quote.declared_value_minor) || totalWeightGrams !== quote.weight_grams) {
         throw new PlaceOrderError(409, 'CHECKOUT_CHANGED', 'Cart price or shipment weight changed; refresh checkout and shipping quote');
       }
 
@@ -236,6 +244,7 @@ export const placeOrderRoutes: FastifyPluginAsync<Options> = async (app, { datab
       if (error instanceof PlaceOrderError) return reply.code(error.status).send({ error: { code: error.code, message: error.message } });
       if (error instanceof IdempotencyConflictError) return reply.code(409).send({ error: { code: 'IDEMPOTENCY_CONFLICT', message: error.message } });
       if (error instanceof InsufficientStockError) return reply.code(409).send({ error: { code: 'STOCK_CHANGED', message: 'Stock changed during checkout; refresh your cart and try again' } });
+      if ((error as { code?: string }).code === '23505') return reply.code(409).send({ error: { code: 'ORDER_CONFLICT', message: 'An order with this request key or order number already exists' } });
       request.log.error({ err: error }, 'Order placement failed');
       return reply.code(500).send({ error: { code: 'ORDER_CREATE_FAILED', message: 'Could not place order' } });
     } finally { client.release(); }
