@@ -61,6 +61,14 @@ export const refundAdminRoutes: FastifyPluginAsync<Options> = async (app, { data
           await client.query('ROLLBACK');
           return reply.code(409).send({ error: { code: 'PAYMENT_NOT_REFUNDABLE', message: 'Order payment is not in a refundable state' } });
         }
+        const existingRefund = await client.query(
+          "SELECT id FROM public.refund_requests WHERE payment_transaction_id = $1 AND id <> $2 AND status IN ('REQUESTED','APPROVED','PROCESSING','SUCCEEDED') LIMIT 1",
+          [row.payment_transaction_id, row.id],
+        );
+        if (row.provider_refund_id || existingRefund.rows[0]) {
+          await client.query('ROLLBACK');
+          return reply.code(409).send({ error: { code: 'REFUND_ALREADY_EXISTS', message: 'This payment already has a refund attempt; reconcile it before creating another' } });
+        }
         await client.query(
           "UPDATE public.refund_requests SET status = 'APPROVED', approved_by = $1, customer_note = COALESCE(customer_note, $2), updated_at = now() WHERE id = $3",
           [actorId, parsed.data.note, row.id],
@@ -95,10 +103,10 @@ export const refundAdminRoutes: FastifyPluginAsync<Options> = async (app, { data
       try {
         await client.query('BEGIN');
         const result = await client.query<{
-          id: string; status: string; amount_minor: string; provider: string; provider_payment_id: string | null;
+          id: string; status: string; amount_minor: string; provider: string; provider_payment_id: string | null; provider_refund_id: string | null;
           payment_transaction_id: string; order_id: string; order_status: OrderStatus; grand_total_minor: string;
         }>(
-          `SELECT rr.id, rr.status, rr.amount_minor::text, pt.provider, pt.provider_payment_id,
+          `SELECT rr.id, rr.status, rr.amount_minor::text, pt.provider, pt.provider_payment_id, pt.provider_refund_id,
             rr.payment_transaction_id, rr.order_id, o.order_status, o.grand_total_minor::text
            FROM public.refund_requests rr
            JOIN public.payment_transactions pt ON pt.id = rr.payment_transaction_id
@@ -109,7 +117,7 @@ export const refundAdminRoutes: FastifyPluginAsync<Options> = async (app, { data
         const refund = result.rows[0];
         if (!refund) { await client.query('ROLLBACK'); return reply.code(404).send({ error: { code: 'REFUND_NOT_FOUND', message: 'Refund request not found' } }); }
         if (refund.status !== 'APPROVED') { await client.query('ROLLBACK'); return reply.code(409).send({ error: { code: 'REFUND_NOT_APPROVED', message: 'Only an approved refund can be processed; processing requests require reconciliation' } }); }
-        if (refund.provider !== 'RAZORPAY' || !refund.provider_payment_id) {
+        if (refund.provider !== 'RAZORPAY' || !refund.provider_payment_id || refund.provider_refund_id) {
           await client.query('ROLLBACK');
           return reply.code(422).send({ error: { code: 'REFUND_PROVIDER_UNAVAILABLE', message: 'A captured Razorpay payment is required for automated refund processing' } });
         }
