@@ -66,8 +66,8 @@ export const catalogueRoutes: FastifyPluginAsync<Options> = async (app, { databa
            FROM public.product_prices history
            WHERE history.variant_id = featured_price.variant_id
              AND history.approved_at IS NOT NULL
-             AND history.effective_from >= featured_price.effective_from - interval '30 days'
              AND history.effective_from < featured_price.effective_from
+             AND (history.effective_to IS NULL OR history.effective_to > featured_price.effective_from - interval '30 days')
          ) price_history ON true
          WHERE p.status = 'ACTIVE'
            AND ($1::text IS NULL OR p.name ILIKE '%' || $1 || '%' OR p.product_code ILIKE '%' || $1 || '%')
@@ -135,8 +135,8 @@ export const catalogueRoutes: FastifyPluginAsync<Options> = async (app, { databa
              SELECT MIN(history.amount_minor) AS lowest_prior_30_days_minor
              FROM public.product_prices history
              WHERE history.variant_id = pv.id AND history.approved_at IS NOT NULL
-               AND history.effective_from >= current_price.effective_from - interval '30 days'
                AND history.effective_from < current_price.effective_from
+               AND (history.effective_to IS NULL OR history.effective_to > current_price.effective_from - interval '30 days')
            ) prior_price ON true
            WHERE pv.product_id = $1 AND pv.status = 'ACTIVE' ORDER BY pv.sku`, [product.id],
         ),
