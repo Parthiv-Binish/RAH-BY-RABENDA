@@ -5,6 +5,7 @@ import { config } from '../../config.js';
 import { claimIdempotency, completeIdempotency, IdempotencyConflictError, hashIdempotencyRequest } from '../checkout/idempotency.js';
 import { createRazorpayOrder, RazorpayApiError } from './razorpay-client.js';
 import { verifyRazorpayCheckoutSignature } from './razorpay-signature.js';
+import { decidePaymentAttempt } from './payment-attempt-policy.js';
 import { requireIdentity } from '../identity/oidc.js';
 
 type Options = { database: Pool | null };
@@ -98,18 +99,17 @@ export const razorpayCheckoutRoutes: FastifyPluginAsync<Options> = async (app, {
       let paymentTransactionId: string;
       let providerOrderId: string;
       const payment = existing.rows[0];
-      if (payment?.status === 'PENDING' && payment.provider_order_id && Number(payment.amount_minor) === amountMinor) {
+      const attemptDecision = decidePaymentAttempt(payment ? {
+        status: payment.status, providerOrderId: payment.provider_order_id, amountMinor: Number(payment.amount_minor),
+      } : null, amountMinor);
+      if (attemptDecision === 'REUSE_PENDING') {
         // A repeated request with a new HTTP idempotency key can safely reuse an open provider order.
         paymentTransactionId = payment.id;
         providerOrderId = payment.provider_order_id;
       } else {
-        if (payment && !['FAILED', 'CANCELLED'].includes(payment.status)) {
+        if (attemptDecision === 'CONFLICT') {
           await client.query('ROLLBACK');
-          return reply.code(409).send({ error: { code: 'PAYMENT_ATTEMPT_EXISTS', message: 'This order already has a payment attempt that cannot be retried; contact support before retrying' } });
-        }
-        if (payment && Number(payment.amount_minor) !== amountMinor) {
-          await client.query('ROLLBACK');
-          return reply.code(409).send({ error: { code: 'PAYMENT_AMOUNT_CHANGED', message: 'Order amount changed after the previous payment attempt' } });
+          return reply.code(409).send({ error: { code: 'PAYMENT_ATTEMPT_EXISTS', message: 'This order already has a payment attempt that cannot be retried or reused' } });
         }
         const paymentKey = hashIdempotencyRequest({ customerId, orderId: order.id, idempotencyKey });
         const created = await client.query<{ id: string }>(
