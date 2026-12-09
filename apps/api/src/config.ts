@@ -16,6 +16,7 @@ const environmentSchema = z.object({
   OIDC_ISSUER_URL: z.string().url().optional(),
   OIDC_JWKS_URL: z.string().url().optional(),
   OIDC_AUDIENCE: z.string().min(1).optional(),
+  RAZORPAY_WEBHOOK_SECRET: z.string().min(1).optional(),
 }).superRefine((value, context) => {
   const oidcValues = [value.OIDC_ISSUER_URL, value.OIDC_JWKS_URL, value.OIDC_AUDIENCE];
   if (oidcValues.some(Boolean) && !oidcValues.every(Boolean)) {

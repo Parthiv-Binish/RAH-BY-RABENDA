@@ -13,6 +13,7 @@ import { checkoutRoutes } from './modules/checkout/routes.js';
 import { cookieConsentRoutes } from './modules/privacy/cookie-consent.js';
 import { customerConsentRoutes } from './modules/privacy/customer-consent.js';
 import { privacyRequestRoutes } from './modules/privacy/requests.js';
+import { razorpayWebhookRoutes } from './modules/payments/razorpay-webhook.js';
 
 export async function buildApp(): Promise<FastifyInstance> {
   const app = Fastify({
@@ -43,6 +44,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(cartRoutes, { prefix: '/api/v1/cart', database });
   await app.register(customerAddressRoutes, { prefix: '/api/v1/customer/addresses', database });
   await app.register(checkoutRoutes, { prefix: '/api/v1/checkout', database });
+  await app.register(razorpayWebhookRoutes, { prefix: '/api/v1/payments/razorpay', database });
   await app.register(cookieConsentRoutes, { prefix: '/api/v1/privacy/cookie-consent', database });
   await app.register(customerConsentRoutes, { prefix: '/api/v1/customer/consent', database });
   await app.register(privacyRequestRoutes, { prefix: '/api/v1/privacy/requests', database });
