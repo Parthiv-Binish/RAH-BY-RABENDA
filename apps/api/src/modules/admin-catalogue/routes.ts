@@ -1,13 +1,319 @@
 import type { FastifyPluginAsync } from 'fastify';
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
 import { requirePermission } from '../access/guards.js';
-import { createProductSchema, productListQuerySchema, updateProductSchema, updatePriceSchema } from './schemas.js';
+import { createProductSchema, productListQuerySchema, updateProductSchema, updatePriceSchema, attributeDefinitionSchema, attributeListQuerySchema, attributeAssignmentsSchema, updateVariantSchema } from './schemas.js';
 
 type Options = { database: Pool | null };
 const globalScope = () => ({ type: 'GLOBAL' as const });
 
+
+type AttributeAppliesTo = 'PRODUCT' | 'VARIANT';
+type AttributeAssignment = { attributeId: string; value: string | number | boolean };
+
+async function replaceAttributeAssignments(
+  client: PoolClient,
+  appliesTo: AttributeAppliesTo,
+  ownerId: string,
+  assignments: AttributeAssignment[],
+): Promise<string | null> {
+  const definitions = await client.query<{ id: string; data_type: string; required: boolean }>(
+    `SELECT id, data_type, required FROM public.attribute_definitions
+     WHERE active = true AND applies_to = $1 AND (id = ANY($2::uuid[]) OR required = true)`,
+    [appliesTo, assignments.map((item) => item.attributeId)],
+  );
+  const byId = new Map(definitions.rows.map((item) => [item.id, item]));
+  for (const item of assignments) {
+    if (!byId.has(item.attributeId)) return 'Attribute is inactive, unknown or not applicable to this record';
+  }
+  for (const definition of definitions.rows) {
+    if (definition.required && !assignments.some((item) => item.attributeId === definition.id)) {
+      return 'A required attribute is missing';
+    }
+  }
+  const prepared: Array<{ id: string; enumId: string | null; text: string | null; number: number | null; boolean: boolean | null; date: string | null }> = [];
+  for (const item of assignments) {
+    const definition = byId.get(item.attributeId);
+    if (!definition) return 'Attribute is not available';
+    const value = item.value;
+    const row = { id: item.attributeId, enumId: null as string | null, text: null as string | null,
+      number: null as number | null, boolean: null as boolean | null, date: null as string | null };
+    if (definition.data_type === 'TEXT') {
+      if (typeof value !== 'string') return 'Text attribute requires a string value';
+      row.text = value;
+    } else if (definition.data_type === 'NUMBER') {
+      if (typeof value !== 'number' || !Number.isFinite(value) || Math.abs(value) >= 1e14) return 'Number attribute requires a valid numeric value';
+      row.number = value;
+    } else if (definition.data_type === 'BOOLEAN') {
+      if (typeof value !== 'boolean') return 'Boolean attribute requires true or false';
+      row.boolean = value;
+    } else if (definition.data_type === 'DATE') {
+      if (typeof value !== 'string' || !/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) return 'Date attribute requires YYYY-MM-DD';
+      const parsedDate = new Date(`${value}T00:00:00.000Z`);
+      if (Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== value) return 'Date attribute value is invalid';
+      row.date = value;
+    } else if (definition.data_type === 'ENUM') {
+      if (typeof value !== 'string' || !z.string().uuid().safeParse(value).success) return 'Enum attribute requires an option id';
+      const option = await client.query(
+        'SELECT id FROM public.attribute_values WHERE id = $1 AND attribute_id = $2 AND active = true',
+        [value, item.attributeId],
+      );
+      if (!option.rows[0]) return 'Enum option is not active for this attribute';
+      row.enumId = value;
+    } else return 'Unsupported attribute type';
+    prepared.push(row);
+  }
+
+  const table = appliesTo === 'PRODUCT' ? 'public.product_attribute_values' : 'public.variant_attribute_values';
+  const ownerColumn = appliesTo === 'PRODUCT' ? 'product_id' : 'variant_id';
+  await client.query(`DELETE FROM ${table} WHERE ${ownerColumn} = $1`, [ownerId]);
+  for (const row of prepared) {
+    await client.query(
+      `INSERT INTO ${table} (${ownerColumn}, attribute_id, attribute_value_id, value_text, value_number, value_boolean, value_date)
+       VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+      [ownerId, row.id, row.enumId, row.text, row.number, row.boolean, row.date],
+    );
+  }
+  return null;
+}
+
+async function findStaffActor(client: PoolClient, identity: { issuer: string; subject: string }): Promise<string | null> {
+  const result = await client.query<{ id: string }>(
+    "SELECT id FROM public.app_users WHERE auth_issuer = $1 AND auth_subject = $2 AND user_type = 'STAFF' AND status = 'ACTIVE' FOR SHARE",
+    [identity.issuer, identity.subject],
+  );
+  return result.rows[0]?.id ?? null;
+}
+
 export const adminCatalogueRoutes: FastifyPluginAsync<Options> = async (app, { database }) => {
+
+  app.get('/attributes',
+    { preHandler: requirePermission(database, 'catalogue.product.read', globalScope) },
+    async (request, reply) => {
+      if (!database) return reply.code(503).send({ error: { code: 'DATABASE_NOT_CONFIGURED', message: 'Attribute catalogue is unavailable' } });
+      const parsed = attributeListQuerySchema.safeParse(request.query);
+      if (!parsed.success) return reply.code(400).send({ error: { code: 'VALIDATION_ERROR', message: 'Invalid attribute filters' } });
+      const result = await database.query(
+        `SELECT d.id, d.code, d.label, d.data_type AS "dataType", d.applies_to AS "appliesTo",
+          d.filterable, d.variant_defining AS "variantDefining", d.required,
+          COALESCE((SELECT jsonb_agg(jsonb_build_object('id', av.id, 'code', av.code, 'label', av.label)
+            ORDER BY av.sort_order, av.label) FROM public.attribute_values av
+            WHERE av.attribute_id = d.id AND av.active = true), '[]'::jsonb) AS values
+         FROM public.attribute_definitions d
+         WHERE d.active = true AND ($1::text IS NULL OR d.applies_to = $1)
+         ORDER BY d.sort_order, d.label`,
+        [parsed.data.appliesTo ?? null],
+      );
+      return reply.send({ data: result.rows });
+    });
+
+  app.post('/attributes',
+    { preHandler: requirePermission(database, 'catalogue.attribute.write', globalScope) },
+    async (request, reply) => {
+      if (!database || !request.identity) return reply.code(503).send({ error: { code: 'DATABASE_NOT_CONFIGURED', message: 'Attribute authoring is unavailable' } });
+      const parsed = attributeDefinitionSchema.safeParse(request.body);
+      if (!parsed.success) return reply.code(400).send({ error: { code: 'VALIDATION_ERROR', message: 'Invalid attribute definition', fields: parsed.error.flatten().fieldErrors } });
+      const client = await database.connect();
+      try {
+        await client.query('BEGIN');
+        const actorId = await findStaffActor(client, request.identity);
+        if (!actorId) { await client.query('ROLLBACK'); return reply.code(403).send({ error: { code: 'ACTOR_NOT_PROVISIONED', message: 'Staff account is not provisioned' } }); }
+        const created = await client.query<{ id: string }>(
+          `INSERT INTO public.attribute_definitions (code, label, data_type, applies_to, filterable, variant_defining, required)
+           VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+          [parsed.data.code, parsed.data.label, parsed.data.dataType, parsed.data.appliesTo,
+            parsed.data.filterable, parsed.data.variantDefining, parsed.data.required],
+        );
+        const attributeId = created.rows[0]?.id;
+        if (!attributeId) throw new Error('Attribute insert returned no id');
+        const values: Array<{ id: string; code: string; label: string }> = [];
+        for (const value of parsed.data.values) {
+          const inserted = await client.query<{ id: string; code: string; label: string }>(
+            'INSERT INTO public.attribute_values (attribute_id, code, label) VALUES ($1,$2,$3) RETURNING id, code, label',
+            [attributeId, value.code, value.label],
+          );
+          if (inserted.rows[0]) values.push(inserted.rows[0]);
+        }
+        await client.query(
+          `INSERT INTO public.audit_logs (actor_id, action, entity_type, entity_id, after_json, reason, correlation_id)
+           VALUES ($1,'ATTRIBUTE_CREATED','ATTRIBUTE',$2,$3::jsonb,'Catalogue attribute created',$4)`,
+          [actorId, attributeId, JSON.stringify({ ...parsed.data, values }), request.id],
+        );
+        await client.query('COMMIT');
+        return reply.code(201).send({ data: { id: attributeId, ...parsed.data, values } });
+      } catch (error) {
+        await client.query('ROLLBACK').catch(() => undefined);
+        const code = (error as { code?: string }).code;
+        if (code === '23505') return reply.code(409).send({ error: { code: 'ATTRIBUTE_CONFLICT', message: 'Attribute code or enum option already exists' } });
+        request.log.error({ err: error }, 'Attribute creation failed');
+        return reply.code(500).send({ error: { code: 'ATTRIBUTE_CREATE_FAILED', message: 'Could not create attribute' } });
+      } finally { client.release(); }
+    });
+
+  app.get<{ Params: { productId: string } }>('/products/:productId/variants',
+    { preHandler: requirePermission(database, 'catalogue.product.read', globalScope) },
+    async (request, reply) => {
+      if (!database) return reply.code(503).send({ error: { code: 'DATABASE_NOT_CONFIGURED', message: 'Variant list is unavailable' } });
+      const productId = z.string().uuid().safeParse(request.params.productId);
+      if (!productId.success) return reply.code(400).send({ error: { code: 'VALIDATION_ERROR', message: 'Invalid product id' } });
+      const product = await database.query('SELECT id FROM public.products WHERE id = $1', [productId.data]);
+      if (!product.rows[0]) return reply.code(404).send({ error: { code: 'PRODUCT_NOT_FOUND', message: 'Product not found' } });
+      const result = await database.query(
+        `SELECT pv.id, pv.sku, pv.barcode, pv.variant_name AS "variantName", pv.weight_g AS "weightGrams",
+          pv.dimensions_json AS dimensions, pv.status, pv.created_at AS "createdAt",
+          (SELECT jsonb_build_object('priceMinor', pp.amount_minor::text, 'compareAtMinor', pp.compare_at_minor::text)
+           FROM public.product_prices pp WHERE pp.variant_id = pv.id AND pp.approved_at IS NOT NULL
+             AND pp.effective_from <= now() AND (pp.effective_to IS NULL OR pp.effective_to > now())
+           ORDER BY pp.effective_from DESC LIMIT 1) AS "currentPrice",
+          COALESCE((SELECT jsonb_agg(jsonb_build_object('attributeId', d.id, 'code', d.code, 'label', d.label,
+            'value', COALESCE(vav.value_text, vav.value_number::text, vav.value_boolean::text,
+              vav.value_date::text, av.label)) ORDER BY d.sort_order, d.label)
+            FROM public.variant_attribute_values vav JOIN public.attribute_definitions d ON d.id = vav.attribute_id
+            LEFT JOIN public.attribute_values av ON av.id = vav.attribute_value_id
+            WHERE vav.variant_id = pv.id), '[]'::jsonb) AS attributes
+         FROM public.product_variants pv WHERE pv.product_id = $1 ORDER BY pv.created_at, pv.sku`,
+        [productId.data],
+      );
+      return reply.send({ data: result.rows });
+    });
+
+  app.patch<{ Params: { productId: string; variantId: string } }>(
+    '/products/:productId/variants/:variantId',
+    { preHandler: requirePermission(database, 'catalogue.product.write', globalScope) },
+    async (request, reply) => {
+      if (!database || !request.identity) return reply.code(503).send({ error: { code: 'DATABASE_NOT_CONFIGURED', message: 'Variant authoring is unavailable' } });
+      const productId = z.string().uuid().safeParse(request.params.productId);
+      const variantId = z.string().uuid().safeParse(request.params.variantId);
+      const parsed = updateVariantSchema.safeParse(request.body);
+      if (!productId.success || !variantId.success || !parsed.success) return reply.code(400).send({ error: { code: 'VALIDATION_ERROR', message: 'Invalid variant update' } });
+      const client = await database.connect();
+      try {
+        await client.query('BEGIN');
+        const actorId = await findStaffActor(client, request.identity);
+        if (!actorId) { await client.query('ROLLBACK'); return reply.code(403).send({ error: { code: 'ACTOR_NOT_PROVISIONED', message: 'Staff account is not provisioned' } }); }
+        const product = await client.query<{ id: string; status: string }>(
+          'SELECT id, status FROM public.products WHERE id = $1 FOR UPDATE', [productId.data],
+        );
+        if (!product.rows[0]) { await client.query('ROLLBACK'); return reply.code(404).send({ error: { code: 'PRODUCT_NOT_FOUND', message: 'Product not found' } }); }
+        if (product.rows[0].status === 'ARCHIVED') { await client.query('ROLLBACK'); return reply.code(409).send({ error: { code: 'PRODUCT_ARCHIVED', message: 'Archived products cannot be edited' } }); }
+        const updated = await client.query(
+          `UPDATE public.product_variants SET
+            barcode = CASE WHEN $3 THEN $4 ELSE barcode END,
+            variant_name = CASE WHEN $5 THEN $6 ELSE variant_name END,
+            weight_g = CASE WHEN $7 THEN $8 ELSE weight_g END,
+            dimensions_json = CASE WHEN $9 THEN COALESCE($10::jsonb, '{}'::jsonb) ELSE dimensions_json END,
+            updated_at = now()
+           WHERE id = $1 AND product_id = $2
+           RETURNING id, sku, barcode, variant_name AS "variantName", weight_g AS "weightGrams",
+             dimensions_json AS dimensions, status`,
+          [variantId.data, productId.data,
+            Object.hasOwn(parsed.data, 'barcode'), parsed.data.barcode ?? null,
+            Object.hasOwn(parsed.data, 'variantName'), parsed.data.variantName ?? null,
+            Object.hasOwn(parsed.data, 'weightGrams'), parsed.data.weightGrams ?? null,
+            Object.hasOwn(parsed.data, 'dimensions'), parsed.data.dimensions === undefined ? null : JSON.stringify(parsed.data.dimensions)],
+        );
+        if (!updated.rows[0]) { await client.query('ROLLBACK'); return reply.code(404).send({ error: { code: 'VARIANT_NOT_FOUND', message: 'Variant not found' } }); }
+        await client.query(
+          `UPDATE public.products SET updated_by = $2,
+            status = CASE WHEN status = 'ACTIVE' THEN 'IN_REVIEW' ELSE status END,
+            approved_by = NULL, approved_at = NULL, updated_at = now()
+           WHERE id = $1`,
+          [productId.data, actorId],
+        );
+        await client.query(
+          `INSERT INTO public.audit_logs (actor_id, action, entity_type, entity_id, after_json, reason, correlation_id)
+           VALUES ($1,'PRODUCT_VARIANT_UPDATED','PRODUCT_VARIANT',$2,$3::jsonb,'Variant metadata updated',$4)`,
+          [actorId, variantId.data, JSON.stringify(updated.rows[0]), request.id],
+        );
+        await client.query('COMMIT');
+        return reply.send({ data: updated.rows[0] });
+      } catch (error) {
+        await client.query('ROLLBACK').catch(() => undefined);
+        const code = (error as { code?: string }).code;
+        if (code === '23505') return reply.code(409).send({ error: { code: 'VARIANT_CONFLICT', message: 'Barcode already exists' } });
+        request.log.error({ err: error }, 'Variant update failed');
+        return reply.code(500).send({ error: { code: 'VARIANT_UPDATE_FAILED', message: 'Could not update variant' } });
+      } finally { client.release(); }
+    });
+
+  app.put<{ Params: { productId: string } }>('/products/:productId/attributes',
+    { preHandler: requirePermission(database, 'catalogue.product.write', globalScope) },
+    async (request, reply) => {
+      if (!database || !request.identity) return reply.code(503).send({ error: { code: 'DATABASE_NOT_CONFIGURED', message: 'Product attribute authoring is unavailable' } });
+      const productId = z.string().uuid().safeParse(request.params.productId);
+      const parsed = attributeAssignmentsSchema.safeParse(request.body);
+      if (!productId.success || !parsed.success) return reply.code(400).send({ error: { code: 'VALIDATION_ERROR', message: 'Invalid product attribute assignments' } });
+      const client = await database.connect();
+      try {
+        await client.query('BEGIN');
+        const actorId = await findStaffActor(client, request.identity);
+        if (!actorId) { await client.query('ROLLBACK'); return reply.code(403).send({ error: { code: 'ACTOR_NOT_PROVISIONED', message: 'Staff account is not provisioned' } }); }
+        const product = await client.query<{ id: string; status: string }>('SELECT id, status FROM public.products WHERE id = $1 FOR UPDATE', [productId.data]);
+        if (!product.rows[0]) { await client.query('ROLLBACK'); return reply.code(404).send({ error: { code: 'PRODUCT_NOT_FOUND', message: 'Product not found' } }); }
+        if (product.rows[0].status === 'ARCHIVED') { await client.query('ROLLBACK'); return reply.code(409).send({ error: { code: 'PRODUCT_ARCHIVED', message: 'Archived products cannot be edited' } }); }
+        const error = await replaceAttributeAssignments(client, 'PRODUCT', productId.data, parsed.data);
+        if (error) { await client.query('ROLLBACK'); return reply.code(422).send({ error: { code: 'ATTRIBUTE_ASSIGNMENT_INVALID', message: error } }); }
+        await client.query(
+          `UPDATE public.products SET updated_by = $2,
+            status = CASE WHEN status = 'ACTIVE' THEN 'IN_REVIEW' ELSE status END,
+            approved_by = NULL, approved_at = NULL, updated_at = now() WHERE id = $1`,
+          [productId.data, actorId],
+        );
+        await client.query(
+          `INSERT INTO public.audit_logs (actor_id, action, entity_type, entity_id, after_json, reason, correlation_id)
+           VALUES ($1,'PRODUCT_ATTRIBUTES_REPLACED','PRODUCT',$2,$3::jsonb,'Product attributes replaced',$4)`,
+          [actorId, productId.data, JSON.stringify({ attributeCount: parsed.data.length }), request.id],
+        );
+        await client.query('COMMIT');
+        return reply.send({ data: { productId: productId.data, attributeCount: parsed.data.length } });
+      } catch (error) {
+        await client.query('ROLLBACK').catch(() => undefined);
+        request.log.error({ err: error }, 'Product attribute replacement failed');
+        return reply.code(500).send({ error: { code: 'PRODUCT_ATTRIBUTES_FAILED', message: 'Could not update product attributes' } });
+      } finally { client.release(); }
+    });
+
+  app.put<{ Params: { productId: string; variantId: string } }>(
+    '/products/:productId/variants/:variantId/attributes',
+    { preHandler: requirePermission(database, 'catalogue.product.write', globalScope) },
+    async (request, reply) => {
+      if (!database || !request.identity) return reply.code(503).send({ error: { code: 'DATABASE_NOT_CONFIGURED', message: 'Variant attribute authoring is unavailable' } });
+      const productId = z.string().uuid().safeParse(request.params.productId);
+      const variantId = z.string().uuid().safeParse(request.params.variantId);
+      const parsed = attributeAssignmentsSchema.safeParse(request.body);
+      if (!productId.success || !variantId.success || !parsed.success) return reply.code(400).send({ error: { code: 'VALIDATION_ERROR', message: 'Invalid variant attribute assignments' } });
+      const client = await database.connect();
+      try {
+        await client.query('BEGIN');
+        const actorId = await findStaffActor(client, request.identity);
+        if (!actorId) { await client.query('ROLLBACK'); return reply.code(403).send({ error: { code: 'ACTOR_NOT_PROVISIONED', message: 'Staff account is not provisioned' } }); }
+        const product = await client.query<{ id: string; status: string }>('SELECT id, status FROM public.products WHERE id = $1 FOR UPDATE', [productId.data]);
+        if (!product.rows[0]) { await client.query('ROLLBACK'); return reply.code(404).send({ error: { code: 'PRODUCT_NOT_FOUND', message: 'Product not found' } }); }
+        if (product.rows[0].status === 'ARCHIVED') { await client.query('ROLLBACK'); return reply.code(409).send({ error: { code: 'PRODUCT_ARCHIVED', message: 'Archived products cannot be edited' } }); }
+        const variant = await client.query('SELECT id FROM public.product_variants WHERE id = $1 AND product_id = $2 FOR UPDATE', [variantId.data, productId.data]);
+        if (!variant.rows[0]) { await client.query('ROLLBACK'); return reply.code(404).send({ error: { code: 'VARIANT_NOT_FOUND', message: 'Variant not found' } }); }
+        const error = await replaceAttributeAssignments(client, 'VARIANT', variantId.data, parsed.data);
+        if (error) { await client.query('ROLLBACK'); return reply.code(422).send({ error: { code: 'ATTRIBUTE_ASSIGNMENT_INVALID', message: error } }); }
+        await client.query(
+          `UPDATE public.products SET updated_by = $2,
+            status = CASE WHEN status = 'ACTIVE' THEN 'IN_REVIEW' ELSE status END,
+            approved_by = NULL, approved_at = NULL, updated_at = now() WHERE id = $1`,
+          [productId.data, actorId],
+        );
+        await client.query(
+          `INSERT INTO public.audit_logs (actor_id, action, entity_type, entity_id, after_json, reason, correlation_id)
+           VALUES ($1,'VARIANT_ATTRIBUTES_REPLACED','PRODUCT_VARIANT',$2,$3::jsonb,'Variant attributes replaced',$4)`,
+          [actorId, variantId.data, JSON.stringify({ attributeCount: parsed.data.length }), request.id],
+        );
+        await client.query('COMMIT');
+        return reply.send({ data: { productId: productId.data, variantId: variantId.data, attributeCount: parsed.data.length } });
+      } catch (error) {
+        await client.query('ROLLBACK').catch(() => undefined);
+        request.log.error({ err: error }, 'Variant attribute replacement failed');
+        return reply.code(500).send({ error: { code: 'VARIANT_ATTRIBUTES_FAILED', message: 'Could not update variant attributes' } });
+      } finally { client.release(); }
+    });
+
   app.get('/products', { preHandler: requirePermission(database, 'catalogue.product.read', globalScope) }, async (request, reply) => {
     if (!database) return reply.code(503).send({ error: { code: 'DATABASE_NOT_CONFIGURED', message: 'Catalogue admin is unavailable' } });
     const parsed = productListQuerySchema.safeParse(request.query);
