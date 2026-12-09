@@ -2,6 +2,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 import { requireIdentity } from '../identity/oidc.js';
+import { calculateGst } from '../checkout-pricing/gst.js';
 
 type Options = { database: Pool | null };
 const preflightSchema = z.strictObject({
@@ -29,11 +30,34 @@ export const checkoutRoutes: FastifyPluginAsync<Options> = async (app, { databas
 
     try {
       const addressIds = [...new Set([parsed.data.shippingAddressId, parsed.data.billingAddressId ?? parsed.data.shippingAddressId])];
-      const addresses = await database.query<{ id: string; address_type: string }>(
-        "SELECT id, address_type FROM public.customer_addresses WHERE customer_id = $1 AND status = 'ACTIVE' AND id = ANY($2::uuid[])",
+      const addresses = await database.query<{ id: string; address_type: string; state_id: string }>(
+        `SELECT a.id, a.address_type, s.id AS state_id
+         FROM public.customer_addresses a
+         JOIN public.post_offices po ON po.id = a.post_office_id
+         JOIN public.districts d ON d.id = po.district_id
+         JOIN public.states s ON s.id = d.state_id
+         WHERE a.customer_id = $1 AND a.status = 'ACTIVE' AND a.id = ANY($2::uuid[])`,
         [customerId, addressIds],
       );
       if (addresses.rows.length !== addressIds.length) return reply.code(422).send({ error: { code: 'CHECKOUT_ADDRESS_INVALID', message: 'Select active saved shipping and billing addresses' } });
+
+      const shippingAddress = addresses.rows.find((address) => address.id === parsed.data.shippingAddressId);
+      const policyResult = await database.query<{
+        id: string; code: string; seller_state_id: string; price_tax_mode: 'INCLUSIVE' | 'EXCLUSIVE';
+        shipping_tax_category_code: string; shipping_gst_rate: string;
+      }>(
+        `SELECT p.id, p.code, p.seller_state_id, p.price_tax_mode,
+          tc.code AS shipping_tax_category_code, tc.gst_rate::text AS shipping_gst_rate
+         FROM public.checkout_pricing_policies p
+         JOIN public.tax_categories tc ON tc.id = p.shipping_tax_category_id
+         WHERE p.status = 'ACTIVE' AND p.effective_from <= CURRENT_DATE
+           AND (p.effective_to IS NULL OR p.effective_to >= CURRENT_DATE)
+           AND tc.active = true
+           AND (tc.effective_from IS NULL OR tc.effective_from <= CURRENT_DATE)
+           AND (tc.effective_to IS NULL OR tc.effective_to >= CURRENT_DATE)
+         LIMIT 1`,
+      );
+      const taxPolicy = policyResult.rows[0] ?? null;
 
       const cart = await database.query<{ id: string }>(
         "SELECT id FROM public.carts WHERE customer_id = $1 AND status = 'ACTIVE' AND expires_at > now() ORDER BY created_at DESC LIMIT 1",
@@ -42,12 +66,13 @@ export const checkoutRoutes: FastifyPluginAsync<Options> = async (app, { databas
       if (!cart.rows[0]) return reply.code(422).send({ error: { code: 'CART_EMPTY', message: 'Your cart is empty' } });
 
       const lines = await database.query<{
-        variantId: string; sku: string; productName: string; variantName: string | null;
+        variantId: string; sku: string | null; productName: string | null; variantName: string | null;
+        variantStatus: string | null; productStatus: string | null;
         quantity: number; unitPriceMinor: string | null; gstRate: string | null; taxCategoryCode: string | null;
         availableQuantity: string;
       }>(
-        `SELECT pv.id AS "variantId", pv.sku, p.name AS "productName", pv.variant_name AS "variantName",
-          ci.quantity,
+        `SELECT ci.variant_id AS "variantId", pv.sku, p.name AS "productName", pv.variant_name AS "variantName",
+          pv.status AS "variantStatus", p.status AS "productStatus", ci.quantity,
           (SELECT pp.amount_minor FROM public.product_prices pp
            WHERE pp.variant_id = pv.id AND pp.effective_from <= now()
              AND (pp.effective_to IS NULL OR pp.effective_to > now())
@@ -57,8 +82,8 @@ export const checkoutRoutes: FastifyPluginAsync<Options> = async (app, { databas
             JOIN public.warehouses w ON w.id = sb.warehouse_id AND w.active = true
             WHERE sb.variant_id = pv.id), 0)::text AS "availableQuantity"
          FROM public.cart_items ci
-         JOIN public.product_variants pv ON pv.id = ci.variant_id AND pv.status = 'ACTIVE'
-         JOIN public.products p ON p.id = pv.product_id AND p.status = 'ACTIVE'
+         LEFT JOIN public.product_variants pv ON pv.id = ci.variant_id
+         LEFT JOIN public.products p ON p.id = pv.product_id
          LEFT JOIN public.tax_categories tc ON tc.id = p.tax_category_id AND tc.active = true
            AND (tc.effective_from IS NULL OR tc.effective_from <= CURRENT_DATE)
            AND (tc.effective_to IS NULL OR tc.effective_to >= CURRENT_DATE)
@@ -69,32 +94,63 @@ export const checkoutRoutes: FastifyPluginAsync<Options> = async (app, { databas
       const blockers: { code: string; message: string; variantId?: string }[] = [];
       if (lines.rows.length === 0) blockers.push({ code: 'CART_EMPTY', message: 'Your cart is empty' });
       let subtotalMinor = 0;
+      let taxMinor = 0;
+      let taxCalculationComplete = taxPolicy !== null;
       const items = lines.rows.map((line) => {
         const quantity = Number(line.quantity);
         const unitPriceMinor = line.unitPriceMinor === null ? null : Number(line.unitPriceMinor);
         const availableQuantity = Number(line.availableQuantity);
+        let lineSubtotalMinor: number | null = null;
+        let gstBreakdown: ReturnType<typeof calculateGst> | null = null;
+        if (line.variantStatus !== 'ACTIVE' || line.productStatus !== 'ACTIVE') {
+          blockers.push({ code: 'PRODUCT_UNAVAILABLE', message: 'A cart item is no longer available', variantId: line.variantId });
+        }
         if (unitPriceMinor === null || !Number.isSafeInteger(unitPriceMinor) || unitPriceMinor <= 0) {
           blockers.push({ code: 'PRICE_UNAVAILABLE', message: 'A current price is unavailable', variantId: line.variantId });
         } else {
           const lineSubtotal = unitPriceMinor * quantity;
           if (!Number.isSafeInteger(lineSubtotal) || !Number.isSafeInteger(subtotalMinor + lineSubtotal)) {
             blockers.push({ code: 'PRICE_OUT_OF_RANGE', message: 'A cart total exceeds the supported range', variantId: line.variantId });
-          } else subtotalMinor += lineSubtotal;
+          } else {
+            lineSubtotalMinor = lineSubtotal;
+            subtotalMinor += lineSubtotal;
+            if (taxPolicy && line.gstRate !== null && shippingAddress) {
+              gstBreakdown = calculateGst({ amountMinor: lineSubtotal, gstRate: line.gstRate,
+                priceTaxMode: taxPolicy.price_tax_mode, intraState: shippingAddress.state_id === taxPolicy.seller_state_id });
+              if (!Number.isSafeInteger(taxMinor + gstBreakdown.taxMinor)) {
+                blockers.push({ code: 'TAX_OUT_OF_RANGE', message: 'Calculated tax exceeds the supported range', variantId: line.variantId });
+                taxCalculationComplete = false;
+              } else taxMinor += gstBreakdown.taxMinor;
+            } else taxCalculationComplete = false;
+          }
         }
         if (availableQuantity < quantity) blockers.push({ code: 'INSUFFICIENT_STOCK', message: 'One or more items do not have sufficient available stock', variantId: line.variantId });
-        if (line.gstRate === null || line.taxCategoryCode === null) blockers.push({ code: 'TAX_CATEGORY_UNCONFIGURED', message: 'A product is missing an active GST tax category', variantId: line.variantId });
+        if (line.gstRate === null || line.taxCategoryCode === null) {
+          blockers.push({ code: 'TAX_CATEGORY_UNCONFIGURED', message: 'A product is missing an active GST tax category', variantId: line.variantId });
+          taxCalculationComplete = false;
+        }
         return { variantId: line.variantId, sku: line.sku, productName: line.productName, variantName: line.variantName,
-          quantity, unitPriceMinor, lineSubtotalMinor: unitPriceMinor === null ? null : unitPriceMinor * quantity,
-          availableQuantity, taxCategoryCode: line.taxCategoryCode, configuredGstRate: line.gstRate };
+          quantity, unitPriceMinor, lineSubtotalMinor, availableQuantity,
+          taxCategoryCode: line.taxCategoryCode, configuredGstRate: line.gstRate,
+          taxableMinor: gstBreakdown?.taxableMinor ?? null, taxMinor: gstBreakdown?.taxMinor ?? null,
+          cgstMinor: gstBreakdown?.cgstMinor ?? null, sgstMinor: gstBreakdown?.sgstMinor ?? null,
+          igstMinor: gstBreakdown?.igstMinor ?? null, grossMinor: gstBreakdown?.grossMinor ?? null };
       });
 
-      // Tax inclusion/place-of-supply policy and courier serviceability/rates are not configured.
-      // Deliberately do not manufacture a payable total or create an order until these rules exist.
-      blockers.push({ code: 'TAX_TREATMENT_NOT_CONFIGURED', message: 'Finance must configure GST inclusive/exclusive treatment and place-of-supply rules before checkout can be priced' });
+      if (!taxPolicy) {
+        taxCalculationComplete = false;
+        blockers.push({ code: 'TAX_TREATMENT_NOT_CONFIGURED', message: 'Finance must activate an effective checkout tax policy before checkout can be priced' });
+      }
       blockers.push({ code: 'SHIPPING_RATE_UNAVAILABLE', message: 'A live courier serviceability and shipping-rate quote is required before checkout' });
 
       return reply.send({ data: {
-        currency: 'INR', subtotalMinor, items,
+        currency: 'INR', subtotalMinor, taxMinor: taxCalculationComplete ? taxMinor : null,
+        amountBeforeShippingMinor: taxCalculationComplete
+          ? (taxPolicy?.price_tax_mode === 'INCLUSIVE' ? subtotalMinor : subtotalMinor + taxMinor) : null,
+        taxPolicy: taxPolicy ? { code: taxPolicy.code, priceTaxMode: taxPolicy.price_tax_mode,
+          sellerStateId: taxPolicy.seller_state_id, shippingTaxCategoryCode: taxPolicy.shipping_tax_category_code,
+          shippingGstRate: taxPolicy.shipping_gst_rate } : null,
+        items,
         addressSelection: { shippingAddressId: parsed.data.shippingAddressId, billingAddressId: parsed.data.billingAddressId ?? parsed.data.shippingAddressId },
         pricingStatus: 'PREVIEW_ONLY', canPlaceOrder: false, grandTotalMinor: null, blockers,
       } });
