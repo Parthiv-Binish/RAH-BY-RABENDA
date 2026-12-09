@@ -660,11 +660,20 @@ export const adminCatalogueRoutes: FastifyPluginAsync<Options> = async (app, { d
           await client.query('ROLLBACK');
           return reply.code(409).send({ error: { code: 'MAKER_CHECKER_REQUIRED', message: 'A different staff member must approve this product' } });
         }
-        const completeness = await client.query<{ variant_count: number; priced_count: number; weighted_count: number; category_count: number }>(
+        const completeness = await client.query<{ variant_count: number; priced_count: number; weighted_count: number; category_count: number; missing_product_attributes: number; missing_variant_attributes: number }>(
           `SELECT count(DISTINCT pv.id)::int AS variant_count,
             count(DISTINCT CASE WHEN pp.id IS NOT NULL THEN pv.id END)::int AS priced_count,
             count(DISTINCT CASE WHEN pv.weight_g IS NOT NULL THEN pv.id END)::int AS weighted_count,
-            (SELECT count(*)::int FROM public.product_category_map pcm WHERE pcm.product_id = p.id) AS category_count
+            (SELECT count(*)::int FROM public.product_category_map pcm WHERE pcm.product_id = p.id) AS category_count,
+            (SELECT count(*)::int FROM public.attribute_definitions ad
+             WHERE ad.applies_to = 'PRODUCT' AND ad.active = true AND ad.required = true
+               AND NOT EXISTS (SELECT 1 FROM public.product_attribute_values pav
+                 WHERE pav.product_id = p.id AND pav.attribute_id = ad.id)) AS missing_product_attributes,
+            (SELECT count(*)::int FROM public.product_variants v
+             JOIN public.attribute_definitions ad ON ad.applies_to = 'VARIANT' AND ad.active = true AND ad.required = true
+             WHERE v.product_id = p.id AND v.status = 'ACTIVE'
+               AND NOT EXISTS (SELECT 1 FROM public.variant_attribute_values vav
+                 WHERE vav.variant_id = v.id AND vav.attribute_id = ad.id)) AS missing_variant_attributes
            FROM public.products p
            LEFT JOIN public.product_variants pv ON pv.product_id = p.id AND pv.status = 'ACTIVE'
            LEFT JOIN public.product_prices pp ON pp.variant_id = pv.id AND pp.approved_at IS NOT NULL
@@ -674,9 +683,10 @@ export const adminCatalogueRoutes: FastifyPluginAsync<Options> = async (app, { d
         );
         const complete = completeness.rows[0];
         if (!complete || complete.variant_count < 1 || complete.priced_count !== complete.variant_count
-          || complete.weighted_count !== complete.variant_count || complete.category_count < 1) {
+          || complete.weighted_count !== complete.variant_count || complete.category_count < 1
+          || complete.missing_product_attributes > 0 || complete.missing_variant_attributes > 0) {
           await client.query('ROLLBACK');
-          return reply.code(422).send({ error: { code: 'PRODUCT_INCOMPLETE', message: 'Product needs approved active prices, shipping weights and category membership for every active variant' } });
+          return reply.code(422).send({ error: { code: 'PRODUCT_INCOMPLETE', message: 'Product needs approved prices, shipping weights, category membership and all required product/variant attributes' } });
         }
         const updated = await client.query(
           `UPDATE public.products SET status = 'ACTIVE', approved_by = $2, approved_at = now(),
