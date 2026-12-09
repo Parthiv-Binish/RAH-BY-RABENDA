@@ -17,6 +17,9 @@ export type OrderTotals = {
   subtotalMinor: number;
   discountMinor: number;
   taxMinor: number;
+  itemTaxMinor: number;
+  shippingTaxMinor: number;
+  shippingTaxInclusive: boolean;
   itemsTotalMinor: number;
   shippingMinor: number;
   grandTotalMinor: number;
@@ -26,8 +29,11 @@ export function calculateOrderTotals(
   items: readonly Pick<OrderLineInput, 'quantity' | 'unitPriceMinor' | 'discountMinor' | 'taxMinor'>[],
   shippingMinor: number,
   priceTaxMode: 'INCLUSIVE' | 'EXCLUSIVE' = 'EXCLUSIVE',
+  shippingTaxMinor = 0,
+  shippingTaxMode: 'INCLUSIVE' | 'EXCLUSIVE' = 'EXCLUSIVE',
 ): OrderTotals {
   if (!Number.isSafeInteger(shippingMinor) || shippingMinor < 0) throw new TypeError('Shipping amount must be a non-negative integer in paise');
+  if (!Number.isSafeInteger(shippingTaxMinor) || shippingTaxMinor < 0) throw new TypeError('Shipping tax must be a non-negative integer in paise');
   let subtotalMinor = 0;
   let discountMinor = 0;
   let taxMinor = 0;
@@ -44,12 +50,14 @@ export function calculateOrderTotals(
   }
   if (items.length === 0) throw new TypeError('An order must contain at least one item');
   if (discountMinor > subtotalMinor) throw new TypeError('Order discount cannot exceed subtotal');
-  const itemsTotalMinor = subtotalMinor - discountMinor + (priceTaxMode === 'INCLUSIVE' ? 0 : taxMinor);
-  const grandTotalMinor = itemsTotalMinor + shippingMinor;
-  if (!Number.isSafeInteger(itemsTotalMinor) || !Number.isSafeInteger(grandTotalMinor) || grandTotalMinor <= 0) {
+  const itemTaxMinor = taxMinor;
+  const totalTaxMinor = itemTaxMinor + shippingTaxMinor;
+  const itemsTotalMinor = subtotalMinor - discountMinor + (priceTaxMode === 'INCLUSIVE' ? 0 : itemTaxMinor);
+  const grandTotalMinor = itemsTotalMinor + shippingMinor + (shippingTaxMode === 'INCLUSIVE' ? 0 : shippingTaxMinor);
+  if (!Number.isSafeInteger(totalTaxMinor) || !Number.isSafeInteger(itemsTotalMinor) || !Number.isSafeInteger(grandTotalMinor) || grandTotalMinor <= 0) {
     throw new RangeError('Order total is outside the supported range');
   }
-  return { subtotalMinor, discountMinor, taxMinor, itemsTotalMinor, shippingMinor, grandTotalMinor };
+  return { subtotalMinor, discountMinor, taxMinor: totalTaxMinor, itemTaxMinor, shippingTaxMinor, shippingTaxInclusive: shippingTaxMode === 'INCLUSIVE', itemsTotalMinor, shippingMinor, grandTotalMinor };
 }
 
 export type CreateOrderInput = {
@@ -61,6 +69,7 @@ export type CreateOrderInput = {
   items: OrderLineInput[];
   totals: OrderTotals;
   priceTaxMode: 'INCLUSIVE' | 'EXCLUSIVE';
+  shippingTaxMode: 'INCLUSIVE' | 'EXCLUSIVE';
   shippingAddressSnapshot: Record<string, unknown>;
   billingAddressSnapshot: Record<string, unknown>;
   reservations: ReservationRequest[];
@@ -75,7 +84,7 @@ export async function createOrderFromValidatedCheckout(
   input: CreateOrderInput,
 ): Promise<CreatedOrder> {
   if (!input.idempotencyKey || input.idempotencyKey.length > 200) throw new TypeError('Order idempotency key is invalid');
-  const recomputed = calculateOrderTotals(input.items, input.totals.shippingMinor, input.priceTaxMode);
+  const recomputed = calculateOrderTotals(input.items, input.totals.shippingMinor, input.priceTaxMode, input.totals.shippingTaxMinor, input.shippingTaxMode);
   if (Object.keys(recomputed).some((key) => recomputed[key as keyof OrderTotals] !== input.totals[key as keyof OrderTotals])) throw new TypeError('Order totals do not match line items');
   if (!(input.reservationExpiresAt instanceof Date) || !Number.isFinite(input.reservationExpiresAt.getTime()) || input.reservationExpiresAt.getTime() <= Date.now()) throw new TypeError('Stock reservation expiry must be in the future');
   const reservationQuantity = new Map<string, number>();
@@ -91,12 +100,12 @@ export async function createOrderFromValidatedCheckout(
   const inserted = await client.query<{ id: string; order_number: string }>(
     `INSERT INTO public.orders
       (order_number, customer_id, channel, subtotal_minor, discount_minor, tax_minor, shipping_minor,
-       grand_total_minor, customer_note, idempotency_key, prices_tax_inclusive)
-     VALUES ($1,$2,'WEB',$3,$4,$5,$6,$7,$8,$9,$10)
+       grand_total_minor, customer_note, idempotency_key, prices_tax_inclusive, shipping_tax_minor, shipping_tax_inclusive)
+     VALUES ($1,$2,'WEB',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
      RETURNING id, order_number`,
     [input.orderNumber, input.customerId, input.totals.subtotalMinor, input.totals.discountMinor,
       input.totals.taxMinor, input.totals.shippingMinor, input.totals.grandTotalMinor,
-      input.customerNote ?? null, input.idempotencyKey, input.priceTaxMode === 'INCLUSIVE'],
+      input.customerNote ?? null, input.idempotencyKey, input.priceTaxMode === 'INCLUSIVE', input.totals.shippingTaxMinor, input.totals.shippingTaxInclusive],
   );
   const order = inserted.rows[0];
   if (!order) throw new Error('Order insert returned no row');
