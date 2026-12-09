@@ -30,7 +30,7 @@ export function CookieConsent() {
   async function save(next: Preferences) {
     setPreferences(next);
     setDraft(next);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...next, policyVersion: POLICY_VERSION, savedAt: new Date().toISOString() }));
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...next, policyVersion: POLICY_VERSION, savedAt: new Date().toISOString() })); } catch { setReceipt('Your browser could not store this preference. Optional trackers remain disabled.'); }
     setEditing(false);
     setReceipt('');
     try {
