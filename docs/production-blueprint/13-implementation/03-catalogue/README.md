@@ -1,26 +1,30 @@
-# Phase 4 — Product catalogue
+# Phase 4 — Catalogue
 
 ## Implemented
-- Product and sellable variant/SKU separation.
-- Unique product code, slug, SKU and optional barcode constraints.
-- Hierarchical category mapping with exactly one primary category per product.
-- Product and variant attribute values with typed value columns.
-- Effective-dated INR prices in integer paise, with historical price rows preserved.
-- Product media references store object keys only; signed/public URLs are issued by a future media adapter.
-- Collections and product ordering.
-- RLS enabled and browser role grants revoked for all catalogue tables.
-- Public category list, filterable product list with keyset cursor pagination, and product detail API.
-- API tests for opaque cursor encoding and invalid cursor rejection.
+- PostgreSQL schema for products, categories, brands, attributes, variants, effective-dated prices, media and collections.
+- Public category, product listing/search and product detail APIs with cursor pagination.
+- MFA-protected admin product list and transactional product creation.
+- Strict validation for product code, slug, SKU, barcode, INR minor-unit price and compare-at price.
+- Active category, brand and tax-category checks before creation.
+- Product creation starts in DRAFT; publish is a separate permission and checks active priced variants plus category mapping.
+- Audit event records actor, product, variants and request correlation ID.
 
-## Rules
-- Product is not a sellable SKU; all stock and order lines reference a variant.
-- SKU is unique and never reused. Barcode is unique when present.
-- Prices are integer minor units and effective-dated; do not float or rewrite completed order snapshots.
-- Publishing requires active variants, category, tax category, approved media/alt text and validated price.
-- Uploaded assets must be validated, scanned where appropriate, re-encoded and stripped of EXIF metadata.
+## API routes
+- GET /api/v1/catalogue/categories
+- GET /api/v1/catalogue/products?q=&category=&department=&limit=&cursor=
+- GET /api/v1/catalogue/products/:slug
+- GET /api/v1/admin/catalogue/products
+- POST /api/v1/admin/catalogue/products
+- POST /api/v1/admin/catalogue/products/:productId/publish
+
+## Security
+- Public APIs return only ACTIVE products and PUBLIC media.
+- Admin authoring requires verified OIDC identity, MFA authentication context and server-side global permissions.
+- Client cannot set product status or actor identity.
+- SKU/barcode uniqueness is enforced by PostgreSQL constraints.
 
 ## Pending
-- Admin CRUD/import/validation and approval workflow.
-- Storefront PLP/PDP integration, search facets, sorting and collections endpoints.
-- Object-storage adapter and responsive image derivatives.
-- PostgreSQL integration tests, including duplicate SKU/barcode and primary category constraints.
+- Product edit/archive, bulk import with dry-run validation and maker-checker approval.
+- Admin UI, media upload pipeline, object storage/CDN and responsive derivatives.
+- Attribute/variant matrix editor, collections and merchandising rules.
+- Search facets, sorting and ranking; PostgreSQL integration tests for duplicate SKU/barcode and publish races.
