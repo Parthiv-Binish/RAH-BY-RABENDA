@@ -130,7 +130,7 @@ export function OperationsAdminClient() {
         <section className="admin-panel admin-product-list">
           <div className="admin-list-heading"><div><p className="eyebrow">WAREHOUSE CONTROL</p><h2>Stock balances</h2></div><span>{stockBalances.length}</span></div>
           {warehouses.length > 0 && <label>Warehouse scope<select value={selectedWarehouseId} onChange={(event) => setSelectedWarehouseId(event.target.value)}>{warehouses.map((warehouse) => <option key={warehouse.id} value={warehouse.id}>{warehouse.name} ({warehouse.code})</option>)}</select></label>}
-          {stockBalances.length === 0 ? <p>No inventory balances are recorded for this warehouse.</p> : <div className="admin-table-wrap"><table><thead><tr><th>Product / SKU</th><th>Warehouse</th><th>On hand / reserved</th><th>Available</th></tr></thead><tbody>
+          {stockBalances.length === 0 ? <p>{warehouses.length === 0 ? 'No inventory warehouse access is assigned to this staff account.' : 'No inventory balances are recorded for this warehouse.'}</p> : <div className="admin-table-wrap"><table><thead><tr><th>Product / SKU</th><th>Warehouse</th><th>On hand / reserved</th><th>Available</th></tr></thead><tbody>
             {stockBalances.map((item) => <tr key={item.id}><td><strong>{item.productName}</strong><small>{item.productCode} · {item.sku}</small></td><td>{item.warehouseName}<small>{item.warehouseCode}</small></td><td>{item.onHandQty} / {item.reservedQty}<small>{item.blockedQty} blocked</small></td><td>{item.lowStock ? <span className="admin-status admin-status-error">{item.availableQty} · Low stock</span> : item.availableQty}</td></tr>)}
           </tbody></table></div>}
         </section>
