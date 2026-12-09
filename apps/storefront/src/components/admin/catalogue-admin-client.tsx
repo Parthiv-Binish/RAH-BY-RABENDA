@@ -14,6 +14,7 @@ export function CatalogueAdminClient() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [approvals, setApprovals] = useState<PriceApproval[]>([]);
   const [approvalBusy, setApprovalBusy] = useState<string | null>(null);
+  const [productActionBusy, setProductActionBusy] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -69,6 +70,27 @@ export function CatalogueAdminClient() {
   }, [categoryId, router]);
 
   useEffect(() => { void load(); }, [load]);
+
+  async function changeProductState(product: Product, action: 'publish' | 'archive') {
+    if (action === 'archive' && !window.confirm(`Archive ${product.name}? This removes it from the active catalogue.`)) return;
+    setProductActionBusy(product.id);
+    setError('');
+    setSuccess('');
+    try {
+      const response = await fetch(`/api/admin/catalogue/products/${product.id}/${action}`, { method: 'POST' });
+      const result = await response.json() as ApiEnvelope<unknown>;
+      if (!response.ok) {
+        setError(result.error?.message ?? `Product could not be ${action === 'publish' ? 'published' : 'archived'}.`);
+      } else {
+        setSuccess(`${product.productCode} was ${action === 'publish' ? 'submitted for publication' : 'archived'} successfully.`);
+        await load();
+      }
+    } catch {
+      setError('Could not connect to the catalogue API.');
+    } finally {
+      setProductActionBusy(null);
+    }
+  }
 
   async function approvePrice(item: PriceApproval) {
     setApprovalBusy(item.priceId);
@@ -157,8 +179,8 @@ export function CatalogueAdminClient() {
       </section>
       <section className="admin-panel admin-product-list">
         <div className="admin-list-heading"><div><p className="eyebrow">PRODUCT RECORDS</p><h2>Recent catalogue</h2></div><span>{products.length} records</span></div>
-        {loading ? <p>Loading catalogue…</p> : products.length === 0 ? <p>No products are available to this staff account yet.</p> : <div className="admin-table-wrap"><table><thead><tr><th>Product</th><th>Code / SKU count</th><th>Status</th></tr></thead><tbody>
-          {products.map((product) => <tr key={product.id}><td><strong>{product.name}</strong><small>/{product.slug}</small></td><td>{product.productCode}<small>{product.variantCount} variants</small></td><td><span className={`admin-status admin-status-${product.status.toLowerCase()}`}>{product.status.replace('_',' ')}</span></td></tr>)}
+        {loading ? <p>Loading catalogue…</p> : products.length === 0 ? <p>No products are available to this staff account yet.</p> : <div className="admin-table-wrap"><table><thead><tr><th>Product</th><th>Code / SKU count</th><th>Status</th><th>Workflow</th></tr></thead><tbody>
+          {products.map((product) => <tr key={product.id}><td><strong>{product.name}</strong><small>/{product.slug}</small></td><td>{product.productCode}<small>{product.variantCount} variants</small></td><td><span className={`admin-status admin-status-${product.status.toLowerCase()}`}>{product.status.replace('_',' ')}</span></td><td>{product.status === 'DRAFT' || product.status === 'IN_REVIEW' ? <button className="admin-secondary-button" type="button" disabled={productActionBusy !== null} onClick={() => void changeProductState(product, 'publish')}>{productActionBusy === product.id ? 'Working…' : 'Publish'}</button> : product.status === 'ACTIVE' ? <button className="admin-secondary-button" type="button" disabled={productActionBusy !== null} onClick={() => void changeProductState(product, 'archive')}>{productActionBusy === product.id ? 'Working…' : 'Archive'}</button> : <span>—</span>}</td></tr>)}
         </tbody></table></div>}
       </section>
     </div>
