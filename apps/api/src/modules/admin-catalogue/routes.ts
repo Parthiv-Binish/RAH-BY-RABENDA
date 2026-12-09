@@ -22,7 +22,7 @@ async function replaceAttributeAssignments(
      WHERE active = true AND applies_to = $1 AND (id = ANY($2::uuid[]) OR required = true)`,
     [appliesTo, assignments.map((item) => item.attributeId)],
   );
-  const byId = new Map(definitions.rows.map((item) => [item.id, item]));
+  const byId = new Map(definitions.rows.map((item) => [item.id, item] as const));
   for (const item of assignments) {
     if (!byId.has(item.attributeId)) return 'Attribute is inactive, unknown or not applicable to this record';
   }
