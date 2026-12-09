@@ -1,0 +1,22 @@
+import { describe, expect, it } from 'vitest';
+import { decidePaymentAttempt } from './payment-attempt-policy.js';
+
+describe('Razorpay payment attempt retry policy', () => {
+  it('creates the first attempt when no prior transaction exists', () => {
+    expect(decidePaymentAttempt(null, 25000)).toBe('CREATE_FIRST');
+  });
+  it('reuses an open pending provider order for safe idempotent retries', () => {
+    expect(decidePaymentAttempt({ status: 'PENDING', providerOrderId: 'order_1', amountMinor: 25000 }, 25000)).toBe('REUSE_PENDING');
+  });
+  it('creates a new attempt after a failed or cancelled payment', () => {
+    expect(decidePaymentAttempt({ status: 'FAILED', providerOrderId: 'order_1', amountMinor: 25000 }, 25000)).toBe('CREATE_RETRY');
+    expect(decidePaymentAttempt({ status: 'CANCELLED', providerOrderId: 'order_2', amountMinor: 25000 }, 25000)).toBe('CREATE_RETRY');
+  });
+  it('blocks retries after an authorized/captured attempt or when the amount changes', () => {
+    expect(decidePaymentAttempt({ status: 'AUTHORIZED', providerOrderId: 'order_3', amountMinor: 25000 }, 25000)).toBe('CONFLICT');
+    expect(decidePaymentAttempt({ status: 'FAILED', providerOrderId: 'order_4', amountMinor: 25000 }, 26000)).toBe('CONFLICT');
+  });
+  it('does not reuse a pending record without a provider order id', () => {
+    expect(decidePaymentAttempt({ status: 'PENDING', providerOrderId: null, amountMinor: 25000 }, 25000)).toBe('CONFLICT');
+  });
+});
