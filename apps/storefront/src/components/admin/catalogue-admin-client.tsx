@@ -6,11 +6,14 @@ import { useRouter } from 'next/navigation';
 type Category = { id: string; name: string; slug: string; departmentCode?: string | null };
 type Product = { id: string; productCode: string; slug: string; name: string; status: string; variantCount: number; createdAt: string };
 type ApiEnvelope<T> = { data?: T; error?: { code?: string; message?: string } };
+type PriceApproval = { priceId: string; productId: string; productCode: string; productName: string; variantId: string; sku: string; variantName?: string | null; priceMinor: string; compareAtMinor?: string | null; submittedAt: string; makerEmployeeCode?: string | null };
 
 export function CatalogueAdminClient() {
   const router = useRouter();
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
+  const [approvals, setApprovals] = useState<PriceApproval[]>([]);
+  const [approvalBusy, setApprovalBusy] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -33,12 +36,14 @@ export function CatalogueAdminClient() {
         router.replace('/admin/login');
         return;
       }
-      const [productResponse, categoryResponse] = await Promise.all([
+      const [productResponse, categoryResponse, approvalResponse] = await Promise.all([
         fetch('/api/admin/catalogue/products', { cache: 'no-store' }),
         fetch('/api/admin/catalogue/categories', { cache: 'no-store' }),
+        fetch('/api/admin/catalogue/price-approvals', { cache: 'no-store' }),
       ]);
       const productPayload = await productResponse.json() as ApiEnvelope<Product[]>;
       const categoryPayload = await categoryResponse.json() as ApiEnvelope<Category[]>;
+      const approvalPayload = await approvalResponse.json() as ApiEnvelope<PriceApproval[]>;
       if (productResponse.status === 401) {
         router.replace('/admin/login');
         return;
@@ -55,6 +60,7 @@ export function CatalogueAdminClient() {
         setCategories(nextCategories);
         if (!categoryId && nextCategories[0]) setCategoryId(nextCategories[0].id);
       }
+      setApprovals(approvalResponse.ok ? approvalPayload.data ?? [] : []);
     } catch {
       setError('Could not connect to the catalogue API.');
     } finally {
@@ -63,6 +69,26 @@ export function CatalogueAdminClient() {
   }, [categoryId, router]);
 
   useEffect(() => { void load(); }, [load]);
+
+  async function approvePrice(item: PriceApproval) {
+    setApprovalBusy(item.priceId);
+    setError('');
+    setSuccess('');
+    try {
+      const response = await fetch(`/api/admin/catalogue/products/${item.productId}/variants/${item.variantId}/price/${item.priceId}/approve`, { method: 'POST' });
+      const result = await response.json() as ApiEnvelope<unknown>;
+      if (!response.ok) {
+        setError(result.error?.message ?? 'Price approval could not be completed. A different authorised staff member may be required.');
+      } else {
+        setSuccess(`Price approval recorded for ${item.productCode} / ${item.sku}.`);
+        await load();
+      }
+    } catch {
+      setError('Could not connect to the catalogue API.');
+    } finally {
+      setApprovalBusy(null);
+    }
+  }
 
   async function createProduct(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -136,5 +162,22 @@ export function CatalogueAdminClient() {
         </tbody></table></div>}
       </section>
     </div>
+    <section className="admin-panel admin-product-list" aria-labelledby="price-approvals-heading">
+      <div className="admin-list-heading">
+        <div><p className="eyebrow">MAKER-CHECKER CONTROL</p><h2 id="price-approvals-heading">Pending price approvals</h2></div>
+        <span>{approvals.length} pending</span>
+      </div>
+      {approvals.length === 0 ? <p>No pending price approvals are available to this account, or this role does not have approval permission.</p> : (
+        <div className="admin-table-wrap"><table><thead><tr><th>Product / SKU</th><th>Proposed price</th><th>Submitted by</th><th>Action</th></tr></thead><tbody>
+          {approvals.map((item) => <tr key={item.priceId}>
+            <td><strong>{item.productName}</strong><small>{item.productCode} · {item.sku}</small></td>
+            <td>₹{(Number(item.priceMinor) / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+            <td>{item.makerEmployeeCode ?? 'Staff account'}</td>
+            <td><button className="admin-secondary-button" type="button" disabled={approvalBusy !== null} onClick={() => void approvePrice(item)}>{approvalBusy === item.priceId ? 'Approving…' : 'Approve price'}</button></td>
+          </tr>)}
+        </tbody></table></div>
+      )}
+      <p className="admin-hint">The API enforces that the approver differs from the maker. Approval actions are audited server-side.</p>
+    </section>
   </div>;
 }
