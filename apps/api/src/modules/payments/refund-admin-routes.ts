@@ -105,10 +105,10 @@ export const refundAdminRoutes: FastifyPluginAsync<Options> = async (app, { data
         await client.query('BEGIN');
         const result = await client.query<{
           id: string; status: string; amount_minor: string; provider: string; provider_payment_id: string | null; provider_refund_id: string | null;
-          payment_transaction_id: string; order_id: string; order_status: OrderStatus; grand_total_minor: string; payment_amount_minor: string; reason_code: string;
+          payment_transaction_id: string; order_id: string; order_status: OrderStatus; grand_total_minor: string; payment_amount_minor: string; reason_code: string; return_request_id: string | null;
         }>(
           `SELECT rr.id, rr.status, rr.amount_minor::text, pt.provider, pt.provider_payment_id, pt.provider_refund_id,
-            rr.payment_transaction_id, rr.order_id, o.order_status, o.grand_total_minor::text, pt.amount_minor::text AS payment_amount_minor, rr.reason_code
+            rr.payment_transaction_id, rr.order_id, o.order_status, o.grand_total_minor::text, pt.amount_minor::text AS payment_amount_minor, rr.reason_code, rr.return_request_id
            FROM public.refund_requests rr
            JOIN public.payment_transactions pt ON pt.id = rr.payment_transaction_id
            JOIN public.orders o ON o.id = rr.order_id
@@ -181,10 +181,10 @@ export const refundAdminRoutes: FastifyPluginAsync<Options> = async (app, { data
         await finalize.query('BEGIN');
         const locked = await finalize.query<{
           order_id: string; payment_transaction_id: string; amount_minor: string; status: string; reason_code: string;
-          grand_total_minor: string; order_status: OrderStatus;
+          grand_total_minor: string; order_status: OrderStatus; return_request_id: string | null;
         }>(
           `SELECT rr.order_id, rr.payment_transaction_id, rr.amount_minor::text, rr.status, rr.reason_code,
-            o.grand_total_minor::text, o.order_status
+            o.grand_total_minor::text, o.order_status, rr.return_request_id
            FROM public.refund_requests rr JOIN public.orders o ON o.id = rr.order_id
            WHERE rr.id = $1 FOR UPDATE OF rr, o`,
           [refundId.data],
@@ -208,6 +208,12 @@ export const refundAdminRoutes: FastifyPluginAsync<Options> = async (app, { data
             'UPDATE public.orders SET payment_status = $1, updated_at = now() WHERE id = $2',
             [fullyRefunded ? 'REFUNDED' : 'PARTIALLY_REFUNDED', row.order_id],
           );
+          if (row.reason_code === 'CUSTOMER_RETURN' && row.return_request_id) {
+            await finalize.query(
+              "UPDATE public.return_requests SET status = 'COMPLETED', resolved_at = now(), updated_at = now() WHERE id = $1 AND status = 'REFUND_PENDING'",
+              [row.return_request_id],
+            );
+          }
           if (fullyRefunded && row.order_status === 'CANCEL_REQUESTED' && row.reason_code === 'ORDER_CANCELLATION') {
             const reservations = await finalize.query<{ id: string; status: string }>(
               'SELECT id, status FROM public.stock_reservations WHERE order_id = $1 ORDER BY id FOR UPDATE',
