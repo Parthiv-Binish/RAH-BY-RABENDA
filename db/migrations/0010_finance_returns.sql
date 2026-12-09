@@ -149,6 +149,7 @@ CREATE TABLE IF NOT EXISTS public.finance_journals (
   description text NOT NULL,
   status text NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT', 'POSTED', 'REVERSED')),
   idempotency_key text NOT NULL UNIQUE,
+  payload_hash text NOT NULL,
   posted_by uuid REFERENCES public.app_users(id) ON DELETE RESTRICT,
   posted_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now()
