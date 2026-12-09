@@ -241,6 +241,27 @@ export const adminCatalogueRoutes: FastifyPluginAsync<Options> = async (app, { d
       } finally { client.release(); }
     });
 
+  app.get('/price-approvals',
+    { preHandler: requirePermission(database, 'catalogue.price.approve', globalScope) },
+    async (request, reply) => {
+      if (!database) return reply.code(503).send({ error: { code: 'DATABASE_NOT_CONFIGURED', message: 'Price approval queue is unavailable' } });
+      const result = await database.query(
+        `SELECT pp.id AS "priceId", p.id AS "productId", p.product_code AS "productCode",
+          p.name AS "productName", pv.id AS "variantId", pv.sku, pv.variant_name AS "variantName",
+          pp.amount_minor::text AS "priceMinor", pp.compare_at_minor::text AS "compareAtMinor",
+          pp.effective_from AS "effectiveFrom", pp.created_at AS "submittedAt",
+          maker.id AS "makerId", maker.display_name AS "makerName"
+         FROM public.product_prices pp
+         JOIN public.product_variants pv ON pv.id = pp.variant_id
+         JOIN public.products p ON p.id = pv.product_id
+         LEFT JOIN public.app_users maker ON maker.id = pp.created_by
+         WHERE pp.approved_at IS NULL AND pp.effective_to IS NULL
+         ORDER BY pp.created_at ASC, pp.id ASC
+         LIMIT 100`,
+      );
+      return reply.send({ data: result.rows });
+    });
+
   app.post<{ Params: { productId: string; variantId: string; priceId: string } }>(
     '/products/:productId/variants/:variantId/price/:priceId/approve',
     { preHandler: requirePermission(database, 'catalogue.price.approve', globalScope) },
