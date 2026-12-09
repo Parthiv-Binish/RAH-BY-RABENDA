@@ -62,3 +62,5 @@ Implementation is tracked separately from the production blueprint. Each phase m
 - Phase 24 India e-commerce compliance readiness: DPDP staged commencement, 1 Jan 2027 E-Commerce Amendment Rules, Dark Patterns, Legal Metrology, GST invoice and CERT-In controls documented. Catalogue APIs/storefront expose a 30-day prior price derived from approved effective-dated price history; legal and operational sign-off remains a launch gate.
 
 - Phase 25 customer grievance intake: authenticated ticket create/list/detail APIs, order ownership checks, idempotency, complaint-copy receipt, 48-hour acknowledgement and one-month resolution due timestamps, customer/internal-note separation and SLA indexes implemented; staff acknowledgement queue, outbound notifications and legal officer contact details remain pending.
+
+- Phase 26 grievance operations: MFA/permission-protected support queue ordered by overdue acknowledgement/resolution SLAs and priority; staff acknowledgement, customer-visible/internal messaging and resolution status APIs with audit events implemented. Outbound notifications, grievance officer details and operational staffing remain launch gates.
