@@ -11,5 +11,5 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Invalid request origin' }, { status: 403 });
   }
   await clearAuthCookies();
-  return NextResponse.json({ signedOut: true }, { headers: { 'Cache-Control': 'no-store' } });
+  return NextResponse.redirect(new URL('/admin/login?signed_out=1', request.url), 303);
 }
