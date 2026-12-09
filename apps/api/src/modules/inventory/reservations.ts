@@ -189,12 +189,13 @@ export async function restockReturnItem(
   if (existing.rows[0]) return false;
   const quantity = Number(item.quantity);
   const quarantine = item.disposition === 'QUARANTINE' || item.disposition === 'REPAIR';
-  await client.query(
+  const balance = await client.query(
     `UPDATE public.stock_balances SET on_hand_qty = on_hand_qty + $1,
        blocked_qty = blocked_qty + $2, version = version + 1, updated_at = now()
      WHERE variant_id = $3 AND warehouse_id = $4 RETURNING id`,
     [quantity, quarantine ? quantity : 0, item.variant_id, source.warehouse_id],
   );
+  if (!balance.rows[0]) throw new ReservationStateError('Stock balance is missing for returned item');
   await client.query(
     `INSERT INTO public.stock_ledger
       (variant_id, warehouse_id, movement_type, quantity_delta, blocked_delta, reference_type, reference_id, idempotency_key, actor_id, reason_code)
