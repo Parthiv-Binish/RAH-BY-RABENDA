@@ -42,3 +42,5 @@ Implementation is tracked separately from the production blueprint. Each phase m
 - Phase 14 product media: optional S3-compatible signed upload URLs, MIME/size/magic-byte verification, private pending records, verified public delivery, soft deletion, audit events and deployment/env documentation implemented; provider bucket/CDN credentials and image processing remain unconfigured.
 
 - Phase 15 media operations: hourly cleanup worker for expired pending/failed uploads and retries of soft-deleted object cleanup, with row locking, audit events and staging cron configuration implemented; CI validation pending.
+
+- Phase 16 staff authentication and catalogue UI: generic OIDC Authorization Code + PKCE, state/nonce validation, encrypted HttpOnly JWE sessions, server-side refresh, same-origin API proxies, MFA/RBAC enforcement and staff catalogue list/create UI implemented; real IdP registration, secrets and end-to-end MFA validation remain launch gates.
