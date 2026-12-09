@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { config } from '../../config.js';
 import type { FastifyPluginAsync } from 'fastify';
 import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
@@ -85,7 +86,7 @@ export const productMediaAdminRoutes: FastifyPluginAsync<Options> = async (app, 
         );
         await client.query('COMMIT');
         return reply.code(201).send({ data: { mediaId, uploadUrl, method: 'PUT',
-          headers: { 'Content-Type': parsed.data.contentType }, expiresIn: 300 } });
+          headers: { 'Content-Type': parsed.data.contentType }, expiresIn: config.MEDIA_UPLOAD_URL_TTL_SECONDS } });
       } catch (error) {
         await client.query('ROLLBACK').catch(() => undefined);
         request.log.error({ err: error }, 'Media upload intent failed');
