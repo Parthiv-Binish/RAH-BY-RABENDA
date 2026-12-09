@@ -12,6 +12,7 @@ export function hasPermission(
     if (grant.permission !== permission) return false;
     if (grant.expiresAt && new Date(grant.expiresAt).getTime() <= now.getTime()) return false;
     if (grant.scopeType === 'GLOBAL') return grant.scopeId === null;
-    return requestedScope.type === grant.scopeType && requestedScope.type !== 'GLOBAL' && grant.scopeId === requestedScope.id;
+    if (requestedScope.type === 'GLOBAL') return false;
+    return requestedScope.type === grant.scopeType && grant.scopeId === requestedScope.id;
   });
 }
