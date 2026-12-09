@@ -59,19 +59,24 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(cartRoutes, { prefix: '/api/v1/cart', database });
   await app.register(customerAddressRoutes, { prefix: '/api/v1/customer/addresses', database });
   await app.register(checkoutRoutes, { prefix: '/api/v1/checkout', database });
-  await app.register(razorpayWebhookRoutes, { prefix: '/api/v1/payments/razorpay', database });
-  await app.register(razorpayCheckoutRoutes, { prefix: '/api/v1/payments/razorpay', database });
+  // Payment endpoints are not mounted until the business deliberately enables and configures a provider.
+  if (config.PAYMENTS_ENABLED) {
+    await app.register(razorpayWebhookRoutes, { prefix: '/api/v1/payments/razorpay', database });
+    await app.register(razorpayCheckoutRoutes, { prefix: '/api/v1/payments/razorpay', database });
+  }
   await app.register(customerOrderRoutes, { prefix: '/api/v1/orders', database });
   await app.register(customerSupportRoutes, { prefix: '/api/v1/customer/support', database });
   await app.register(supportAdminRoutes, { prefix: '/api/v1/admin/support', database });
   await app.register(cancellationAdminRoutes, { prefix: '/api/v1/admin/orders', database });
-  await app.register(refundAdminRoutes, { prefix: '/api/v1/admin/refunds', database });
+  if (config.PAYMENTS_ENABLED) {
+    await app.register(refundAdminRoutes, { prefix: '/api/v1/admin/refunds', database });
+  }
   await app.register(returnAdminRoutes, { prefix: '/api/v1/admin/returns', database });
   await app.register(shipmentAdminRoutes, { prefix: '/api/v1/admin/shipments', database });
   await app.register(adminOrderRoutes, { prefix: '/api/v1/admin/orders', database });
   await app.register(checkoutPricingPolicyRoutes, { prefix: '/api/v1/admin/checkout-pricing', database });
   await app.register(warehouseShippingProfileRoutes, { prefix: '/api/v1/admin/warehouses', database });
-  await app.register(shippingQuoteRoutes, { prefix: '/api/v1/checkout/shipping', database, courierProvider: null });
+  await app.register(shippingQuoteRoutes, { prefix: '/api/v1/checkout/shipping', database });
   await app.register(placeOrderRoutes, { prefix: '/api/v1/checkout', database });
   await app.register(cookieConsentRoutes, { prefix: '/api/v1/privacy/cookie-consent', database });
   await app.register(customerConsentRoutes, { prefix: '/api/v1/customer/consent', database });
