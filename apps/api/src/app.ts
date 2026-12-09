@@ -18,6 +18,7 @@ import { checkoutPricingPolicyRoutes } from './modules/checkout-pricing/routes.j
 import { warehouseShippingProfileRoutes } from './modules/shipping/warehouse-profile-routes.js';
 import { shippingQuoteRoutes } from './modules/shipping/quote-routes.js';
 import { placeOrderRoutes } from './modules/checkout/place-order-routes.js';
+import { razorpayCheckoutRoutes } from './modules/payments/razorpay-checkout-routes.js';
 
 export async function buildApp(): Promise<FastifyInstance> {
   const app = Fastify({
@@ -49,6 +50,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(customerAddressRoutes, { prefix: '/api/v1/customer/addresses', database });
   await app.register(checkoutRoutes, { prefix: '/api/v1/checkout', database });
   await app.register(razorpayWebhookRoutes, { prefix: '/api/v1/payments/razorpay', database });
+  await app.register(razorpayCheckoutRoutes, { prefix: '/api/v1/payments/razorpay', database });
   await app.register(checkoutPricingPolicyRoutes, { prefix: '/api/v1/admin/checkout-pricing', database });
   await app.register(warehouseShippingProfileRoutes, { prefix: '/api/v1/admin/warehouses', database });
   await app.register(shippingQuoteRoutes, { prefix: '/api/v1/checkout/shipping', database, courierProvider: null });
