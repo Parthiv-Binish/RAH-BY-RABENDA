@@ -106,6 +106,10 @@ export const cancellationAdminRoutes: FastifyPluginAsync<Options> = async (app, 
         );
         const paymentTransaction = payment.rows[0] ?? null;
         const paymentState = paymentTransaction?.status ?? 'NO_PAYMENT';
+        if (paymentState === 'CAPTURED' && cancellation.payment_status !== 'CAPTURED') {
+          await client.query('ROLLBACK');
+          return reply.code(409).send({ error: { code: 'PAYMENT_STATE_MISMATCH', message: 'Payment records require reconciliation before cancellation' } });
+        }
         if (paymentState === 'CAPTURED' && cancellation.payment_status === 'CAPTURED') {
           const refundKey = hashIdempotencyRequest({ cancellationRequestId: cancellation.id, kind: 'FULL_ORDER_CANCELLATION_REFUND' });
           const refund = await client.query<{ id: string }>(
@@ -130,6 +134,11 @@ export const cancellationAdminRoutes: FastifyPluginAsync<Options> = async (app, 
             [actorId, parsed.data.resolutionNote, cancellation.id],
           );
           await client.query(
+            `INSERT INTO public.order_events (order_id, event_type, actor_id, note, metadata)
+             VALUES ($1,'ORDER_CANCELLATION_APPROVED_REFUND_PENDING',$2,'Cancellation approved pending refund',$3::jsonb)`,
+            [cancellation.order_id, actorId, JSON.stringify({ cancellationRequestId: cancellation.id, refundRequestId: refundId })],
+          );
+          await client.query(
             `INSERT INTO public.audit_logs (actor_id, action, entity_type, entity_id, after_json, reason, correlation_id)
              VALUES ($1,'ORDER_CANCELLATION_APPROVED_REFUND_PENDING','ORDER_CANCELLATION_REQUEST',$2,$3::jsonb,$4,$5)`,
             [actorId, cancellation.id, JSON.stringify({ orderId: cancellation.order_id, refundRequestId: refundId }), parsed.data.resolutionNote, request.id],
@@ -144,6 +153,14 @@ export const cancellationAdminRoutes: FastifyPluginAsync<Options> = async (app, 
           return reply.code(409).send({ error: { code: 'PAYMENT_ACTION_REQUIRED', message: 'Payment must be voided or refunded through the payment workflow before cancellation can complete' } });
         }
 
+        const consumed = await client.query<{ count: string }>(
+          "SELECT count(*)::text AS count FROM public.stock_reservations WHERE order_id = $1 AND status = 'CONSUMED'",
+          [cancellation.order_id],
+        );
+        if (Number(consumed.rows[0]?.count ?? 0) > 0) {
+          await client.query('ROLLBACK');
+          return reply.code(409).send({ error: { code: 'STOCK_REVERSAL_REQUIRED', message: 'Consumed stock requires a separate controlled stock-reversal workflow' } });
+        }
         const activeReservations = await client.query<{ id: string }>(
           "SELECT id FROM public.stock_reservations WHERE order_id = $1 AND status = 'ACTIVE' ORDER BY id FOR UPDATE",
           [cancellation.order_id],
