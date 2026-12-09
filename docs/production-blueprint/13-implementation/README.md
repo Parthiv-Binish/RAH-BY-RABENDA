@@ -60,3 +60,5 @@ Implementation is tracked separately from the production blueprint. Each phase m
 - Phase 23 frozen dependency enforcement: committed root lockfile is now mandatory for CI and every Render staging service; removed the temporary bootstrap and automatic lockfile-write job after the first canonical lockfile commit.
 
 - Phase 24 India e-commerce compliance readiness: DPDP staged commencement, 1 Jan 2027 E-Commerce Amendment Rules, Dark Patterns, Legal Metrology, GST invoice and CERT-In controls documented. Catalogue APIs/storefront expose a 30-day prior price derived from approved effective-dated price history; legal and operational sign-off remains a launch gate.
+
+- Phase 25 customer grievance intake: authenticated ticket create/list/detail APIs, order ownership checks, idempotency, complaint-copy receipt, 48-hour acknowledgement and one-month resolution due timestamps, customer/internal-note separation and SLA indexes implemented; staff acknowledgement queue, outbound notifications and legal officer contact details remain pending.
