@@ -14,6 +14,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   });
   const database = createDatabasePool();
   await app.register(cors, { origin: config.WEB_BASE_URL, credentials: true, methods: ['GET','POST','PUT','PATCH','DELETE','OPTIONS'] });
+  app.decorateRequest('identity', null);
   app.addHook('onClose', async () => { await database?.end(); });
 
   app.get('/health/live', async () => ({ status: 'ok', service: 'rah-api', timestamp: new Date().toISOString() }));
