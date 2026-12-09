@@ -5,6 +5,7 @@ import { config } from '../../config.js';
 import { claimIdempotency, completeIdempotency, IdempotencyConflictError, hashIdempotencyRequest } from '../checkout/idempotency.js';
 import { createRazorpayOrder, RazorpayApiError } from './razorpay-client.js';
 import { verifyRazorpayCheckoutSignature } from './razorpay-signature.js';
+import { decidePaymentAttempt } from './payment-attempt-policy.js';
 import { requireIdentity } from '../identity/oidc.js';
 
 type Options = { database: Pool | null };
@@ -61,7 +62,7 @@ export const razorpayCheckoutRoutes: FastifyPluginAsync<Options> = async (app, {
         await client.query('ROLLBACK');
         return reply.code(404).send({ error: { code: 'ORDER_NOT_FOUND', message: 'Order not found' } });
       }
-      if (order.order_status !== 'PLACED' || order.payment_status !== 'PENDING') {
+      if (order.order_status !== 'PLACED' || !['PENDING', 'FAILED'].includes(order.payment_status)) {
         await client.query('ROLLBACK');
         return reply.code(409).send({ error: { code: 'ORDER_NOT_PAYABLE', message: 'Order is not in a payable state' } });
       }
@@ -88,9 +89,9 @@ export const razorpayCheckoutRoutes: FastifyPluginAsync<Options> = async (app, {
       );
 
       const existing = await client.query<{
-        id: string; provider_order_id: string | null; amount_minor: string; status: string;
+        id: string; provider_order_id: string | null; amount_minor: string; status: string; attempt_count: string;
       }>(
-        `SELECT id, provider_order_id, amount_minor::text, status
+        `SELECT id, provider_order_id, amount_minor::text, status, count(*) OVER()::text AS attempt_count
          FROM public.payment_transactions WHERE order_id = $1 AND provider = 'RAZORPAY'
          ORDER BY created_at DESC LIMIT 1 FOR UPDATE`,
         [order.id],
@@ -98,14 +99,18 @@ export const razorpayCheckoutRoutes: FastifyPluginAsync<Options> = async (app, {
       let paymentTransactionId: string;
       let providerOrderId: string;
       const payment = existing.rows[0];
-      if (payment) {
-        if (payment.status !== 'PENDING' || !payment.provider_order_id || Number(payment.amount_minor) !== amountMinor) {
-          await client.query('ROLLBACK');
-          return reply.code(409).send({ error: { code: 'PAYMENT_ATTEMPT_EXISTS', message: 'This order already has a payment attempt that cannot be reused; contact support before retrying' } });
-        }
+      const attemptDecision = decidePaymentAttempt(payment ? {
+        status: payment.status, providerOrderId: payment.provider_order_id, amountMinor: Number(payment.amount_minor), attemptCount: Number(payment.attempt_count),
+      } : null, amountMinor);
+      if (attemptDecision === 'REUSE_PENDING' && payment?.provider_order_id) {
+        // A repeated request with a new HTTP idempotency key can safely reuse an open provider order.
         paymentTransactionId = payment.id;
         providerOrderId = payment.provider_order_id;
       } else {
+        if (attemptDecision === 'CONFLICT') {
+          await client.query('ROLLBACK');
+          return reply.code(409).send({ error: { code: 'PAYMENT_ATTEMPT_EXISTS', message: 'This order already has a payment attempt that cannot be retried or reused' } });
+        }
         const paymentKey = hashIdempotencyRequest({ customerId, orderId: order.id, idempotencyKey });
         const created = await client.query<{ id: string }>(
           `INSERT INTO public.payment_transactions
@@ -127,10 +132,21 @@ export const razorpayCheckoutRoutes: FastifyPluginAsync<Options> = async (app, {
            WHERE id = $2`,
           [providerOrderId, paymentTransactionId],
         );
+        if (order.payment_status === 'FAILED') {
+          await client.query(
+            "UPDATE public.orders SET payment_status = 'PENDING', updated_at = now() WHERE id = $1 AND payment_status = 'FAILED'",
+            [order.id],
+          );
+          await client.query(
+            `INSERT INTO public.order_events (order_id, event_type, note, metadata)
+             VALUES ($1,'PAYMENT_RETRY_INITIATED','Customer initiated a new payment attempt after failure',$2::jsonb)`,
+            [order.id, JSON.stringify({ paymentTransactionId, previousPaymentTransactionId: payment?.id ?? null })],
+          );
+        }
         await client.query(
           `INSERT INTO public.audit_logs (actor_id, action, entity_type, entity_id, after_json, reason, correlation_id)
            VALUES ($1,'RAZORPAY_ORDER_CREATED','PAYMENT_TRANSACTION',$2,$3::jsonb,'Customer payment order created',$4)`,
-          [customerId, paymentTransactionId, JSON.stringify({ providerOrderId, amountMinor, currency: 'INR' }), request.id],
+          [customerId, paymentTransactionId, JSON.stringify({ providerOrderId, amountMinor, currency: 'INR', retry: Boolean(payment) }), request.id],
         );
       }
 
