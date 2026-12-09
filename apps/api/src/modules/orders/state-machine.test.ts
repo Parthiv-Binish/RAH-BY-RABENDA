@@ -19,6 +19,13 @@ describe('order state machine', () => {
     expect(canTransitionOrder('RTO_INITIATED', 'RTO_RECEIVED')).toBe(true);
   });
 
+  it('restores the original fulfilment state when a cancellation request is rejected', () => {
+    expect(canTransitionOrder('CANCEL_REQUESTED', 'PLACED')).toBe(true);
+    expect(canTransitionOrder('CANCEL_REQUESTED', 'CONFIRMED')).toBe(true);
+    expect(canTransitionOrder('CANCEL_REQUESTED', 'PROCESSING')).toBe(true);
+    expect(canTransitionOrder('CANCEL_REQUESTED', 'PACKED')).toBe(true);
+  });
+
   it('rejects skipped, reversed and terminal-state transitions', () => {
     expect(canTransitionOrder('PLACED', 'SHIPPED')).toBe(false);
     expect(canTransitionOrder('DELIVERED', 'CANCELLED')).toBe(false);
