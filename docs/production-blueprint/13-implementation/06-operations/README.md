@@ -5,7 +5,9 @@
 - Append-only stock movement ledger with idempotency keys and separate quantity/reservation/block deltas.
 - Time-limited order stock reservations.
 - Warehouse transfer and stock-count schema.
-- Transactional stock reservation helper that locks through conditional balance updates and fails the caller's transaction when any line is short.
+- Procurement, supplier, goods-receipt, supplier-invoice, manufacturing/BOM, QC, shipment and POS session schema.
+- Transactional stock reservation helper with idempotent reservation, release and consume operations.
+- Scheduled reservation-expiry worker entrypoint.
 - RLS enabled and browser table grants revoked.
 
 ## Rules
@@ -15,10 +17,12 @@
 - Checkout must reserve all lines in one transaction and roll back the entire reservation if any SKU is short.
 - Reservation expiry, consumption and release must be idempotent.
 - A physical count variance requires reason and approval before a ledger adjustment.
+- POS cashier sessions require explicit open/close and cash variance reconciliation.
+- Procurement receipts do not become sellable stock until accepted through QC.
 
 ## Pending
-- Reservation release/consume jobs and reconciliation reports.
+- Wire worker as a scheduled Render job with retry/alerting and operational runbook.
 - Goods receipt, purchase order, transfer, cycle-count and adjustment APIs.
-- Multi-warehouse allocation policy and shipment integration.
-- POS session/sale/return/cash reconciliation.
+- Multi-warehouse allocation policy and courier provider integration.
+- POS session/sale/return/cash reconciliation APIs.
 - Concurrency tests against PostgreSQL for last-unit contention and duplicate reservation events.
