@@ -13,9 +13,8 @@ const cookieConsentSchema = z.strictObject({
 });
 function getVisitorKey(cookieHeader: string | undefined): { raw: string; hash: string; isNew: boolean } {
   const candidate = cookieHeader?.split(';').map((part) => part.trim()).find((part) => part.startsWith('rah_visitor_id='))?.slice('rah_visitor_id='.length);
-  const valid = candidate && /^[0-9a-f-]{36}$/i.test(candidate);
-  const raw = valid ? candidate : randomUUID();
-  return { raw, hash: createHash('sha256').update(raw).digest('hex'), isNew: !valid };
+  const raw = candidate && /^[0-9a-f-]{36}$/i.test(candidate) ? candidate : randomUUID();
+  return { raw, hash: createHash('sha256').update(raw).digest('hex'), isNew: raw !== candidate };
 }
 
 export const cookieConsentRoutes: FastifyPluginAsync<Options> = async (app, { database }) => {
