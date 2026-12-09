@@ -58,3 +58,5 @@ Implementation is tracked separately from the production blueprint. Each phase m
 - Phase 22 dependency reproducibility: CI now generates and commits the canonical pnpm lockfile to main after successful validation, then enforces frozen installs on subsequent runs; branch protection may require a maintainer fallback.
 
 - Phase 23 frozen dependency enforcement: committed root lockfile is now mandatory for CI and every Render staging service; removed the temporary bootstrap and automatic lockfile-write job after the first canonical lockfile commit.
+
+- Phase 24 India e-commerce compliance readiness: DPDP staged commencement, 1 Jan 2027 E-Commerce Amendment Rules, Dark Patterns, Legal Metrology, GST invoice and CERT-In controls documented. Catalogue APIs/storefront expose a 30-day prior price derived from approved effective-dated price history; legal and operational sign-off remains a launch gate.
