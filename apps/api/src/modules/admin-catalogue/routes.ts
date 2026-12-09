@@ -34,7 +34,7 @@ export const adminCatalogueRoutes: FastifyPluginAsync<Options> = async (app, { d
     try {
       await client.query('BEGIN');
       const actor = await client.query<{ id: string }>(
-        "SELECT id FROM public.app_users WHERE auth_issuer = $1 AND auth_subject = $2 AND status = 'ACTIVE' FOR SHARE",
+        "SELECT id FROM public.app_users WHERE auth_issuer = $1 AND auth_subject = $2 AND user_type = 'STAFF' AND status = 'ACTIVE' FOR SHARE",
         [request.identity.issuer, request.identity.subject],
       );
       if (!actor.rows[0]) { await client.query('ROLLBACK'); return reply.code(403).send({ error: { code: 'ACTOR_NOT_PROVISIONED', message: 'Staff account is not provisioned' } }); }
