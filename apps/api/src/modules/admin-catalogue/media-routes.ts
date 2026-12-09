@@ -114,7 +114,8 @@ export const productMediaAdminRoutes: FastifyPluginAsync<Options> = async (app, 
         if (!media) { await client.query('ROLLBACK'); return reply.code(404).send({ error: { code: 'MEDIA_NOT_FOUND', message: 'Media record not found' } }); }
         if (media.upload_status !== 'PENDING') { await client.query('ROLLBACK'); return reply.code(409).send({ error: { code: 'MEDIA_NOT_PENDING', message: 'Media is not awaiting upload confirmation' } }); }
         const object = await inspectMediaObject(media.storage_key);
-        if (object.contentType !== media.content_type || object.contentLength !== Number(media.byte_size)) {
+        if (object.contentType !== media.content_type || object.detectedContentType !== media.content_type
+          || object.contentLength !== Number(media.byte_size) || !object.contentLength || object.contentLength > 10 * 1024 * 1024) {
           await client.query("UPDATE public.product_media SET upload_status = 'FAILED' WHERE id = $1", [media.id]);
           await client.query('COMMIT');
           return reply.code(422).send({ error: { code: 'MEDIA_OBJECT_MISMATCH', message: 'Uploaded image type or size does not match the upload intent' } });
