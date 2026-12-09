@@ -5,9 +5,9 @@ import { calculateGst } from '../checkout-pricing/gst.js';
 import { hashIdempotencyRequest } from '../checkout/idempotency.js';
 import { requireIdentity } from '../identity/oidc.js';
 import { findWarehouseForCart } from '../inventory/warehouse-allocation.js';
-import { requestShippingQuote, type CourierProvider } from './courier.js';
+import { config } from '../../config.js';
 
-type Options = { database: Pool | null; courierProvider: CourierProvider | null };
+type Options = { database: Pool | null };
 const quoteSchema = z.strictObject({
   shippingAddressId: z.string().uuid(),
   paymentMode: z.enum(['PREPAID', 'COD']).default('PREPAID'),
@@ -21,7 +21,7 @@ async function resolveCustomer(database: Pool, issuer: string, subject: string):
   return result.rows[0]?.id ?? null;
 }
 
-export const shippingQuoteRoutes: FastifyPluginAsync<Options> = async (app, { database, courierProvider }) => {
+export const shippingQuoteRoutes: FastifyPluginAsync<Options> = async (app, { database }) => {
   app.addHook('preHandler', requireIdentity);
 
   app.post('/quote', async (request, reply) => {
@@ -109,21 +109,21 @@ export const shippingQuoteRoutes: FastifyPluginAsync<Options> = async (app, { da
       }
 
       const cartSnapshotHash = hashIdempotencyRequest(merchandise.rows.map((item) => ({ variantId: item.variantId, quantity: item.quantity, unitPriceMinor: item.unitPriceMinor, gstRate: item.gstRate })));
-      const shipping = await requestShippingQuote(courierProvider, {
-        pickupPostalCode: allocation.pickupPostalCode,
-        deliveryPostalCode: address.rows[0].postalCode,
-        weightGrams: allocation.totalWeightGrams,
-        declaredValueMinor,
-        paymentMode: parsed.data.paymentMode,
-      });
-      if (!shipping.available) {
-        const code = shipping.reason === 'PROVIDER_NOT_CONFIGURED' ? 'COURIER_PROVIDER_NOT_CONFIGURED' : 'DESTINATION_NOT_SERVICEABLE';
-        return reply.code(shipping.reason === 'PROVIDER_NOT_CONFIGURED' ? 503 : 422)
-          .send({ error: { code, message: shipping.reason === 'PROVIDER_NOT_CONFIGURED' ? 'No courier provider is configured' : 'No courier service is available for this destination' } });
+      // Provider-free shipping: a business-approved flat rate is configured in server secrets.
+      // No carrier API is called. If no explicit rate is configured, checkout fails closed.
+      if (config.MANUAL_SHIPPING_FEE_MINOR === undefined) {
+        return reply.code(503).send({ error: { code: 'MANUAL_SHIPPING_POLICY_NOT_CONFIGURED', message: 'Shipping is not configured yet; please contact support' } });
       }
+      const shippingQuote = {
+        provider: 'MANUAL',
+        quoteReference: null,
+        serviceCode: config.MANUAL_SHIPPING_SERVICE_CODE,
+        amountMinor: config.MANUAL_SHIPPING_FEE_MINOR,
+        expiresAt: new Date(Date.now() + 30 * 60 * 1000).toISOString(),
+      };
 
       const shippingTax = calculateGst({
-        amountMinor: shipping.quote.amountMinor as number,
+        amountMinor: shippingQuote.amountMinor,
         gstRate: policy.rows[0].shippingGstRate,
         priceTaxMode: policy.rows[0].shippingTaxMode,
         intraState: address.rows[0].stateId === policy.rows[0].sellerStateId,
@@ -140,12 +140,12 @@ export const shippingQuoteRoutes: FastifyPluginAsync<Options> = async (app, { da
            shipping_tax_minor AS "shippingTaxMinor", shipping_tax_inclusive AS "shippingTaxInclusive",
            cgst_minor AS "cgstMinor", sgst_minor AS "sgstMinor", igst_minor AS "igstMinor",
            expires_at AS "expiresAt"`,
-        [customerId, cart.rows[0].id, allocation.warehouseId, shipping.quote.provider,
-          shipping.quote.quoteReference, shipping.quote.serviceCode, allocation.pickupPostalCode,
+        [customerId, cart.rows[0].id, allocation.warehouseId, shippingQuote.provider,
+          shippingQuote.quoteReference, shippingQuote.serviceCode, allocation.pickupPostalCode,
           address.rows[0].postalCode, allocation.totalWeightGrams, declaredValueMinor,
-          shipping.quote.amountMinor, shippingTax.taxMinor, policy.rows[0].shippingTaxMode === 'INCLUSIVE',
+          shippingQuote.amountMinor, shippingTax.taxMinor, policy.rows[0].shippingTaxMode === 'INCLUSIVE',
           policy.rows[0].shippingTaxCategoryId, policy.rows[0].shippingGstRate, shippingTax.taxableMinor,
-          shippingTax.cgstMinor, shippingTax.sgstMinor, shippingTax.igstMinor, shipping.quote.expiresAt, policy.rows[0].id,
+          shippingTax.cgstMinor, shippingTax.sgstMinor, shippingTax.igstMinor, shippingQuote.expiresAt, policy.rows[0].id,
           policy.rows[0].priceTaxMode, policy.rows[0].shippingTaxMode, cartSnapshotHash],
       );
       return reply.code(201).send({ data: { ...created.rows[0], totalShippingDueMinor: shippingTax.grossMinor, currency: 'INR' } });
