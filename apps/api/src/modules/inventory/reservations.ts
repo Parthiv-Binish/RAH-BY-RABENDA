@@ -100,3 +100,26 @@ export function releaseStockReservation(client: PoolClient, reservationId: strin
 export function consumeStockReservation(client: PoolClient, reservationId: string): Promise<boolean> {
   return transitionReservation(client, reservationId, 'CONSUMED');
 }
+
+
+/** Batch expiry worker. Each batch runs atomically and can be safely retried. */
+export async function releaseExpiredReservations(database: import('pg').Pool, batchSize = 100): Promise<number> {
+  if (!Number.isInteger(batchSize) || batchSize < 1 || batchSize > 1000) throw new TypeError('Invalid expiry batch size');
+  const client = await database.connect();
+  try {
+    await client.query('BEGIN');
+    const due = await client.query<{ id: string }>(
+      "SELECT id FROM public.stock_reservations WHERE status = 'ACTIVE' AND expires_at <= now() ORDER BY expires_at FOR UPDATE SKIP LOCKED LIMIT $1",
+      [batchSize],
+    );
+    let released = 0;
+    for (const reservation of due.rows) {
+      if (await releaseStockReservation(client, reservation.id, true)) released += 1;
+    }
+    await client.query('COMMIT');
+    return released;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
+  } finally { client.release(); }
+}
