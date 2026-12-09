@@ -35,7 +35,7 @@ export function validateCatalogCsv(source: string): ValidatedImportProduct[] {
       ...(optionalString(data.description) ? { description: data.description } : {}),
       ...(optionalString(data.brandId) ? { brandId: data.brandId } : {}),
       ...(optionalString(data.taxCategoryId) ? { taxCategoryId: data.taxCategoryId } : {}),
-      ...(optionalString(data.sourceStrategy) ? { sourceStrategy: data.sourceStrategy } : {}),
+      sourceStrategy: optionalString(data.sourceStrategy) ?? 'SUPPLIER_PURCHASE',
     };
     const variant: Record<string, unknown> = {
       sku: data.sku ?? '', priceMinor: numeric(data.priceMinor),
