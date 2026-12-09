@@ -130,8 +130,8 @@ export const customerOrderRoutes: FastifyPluginAsync<Options> = async (app, { da
     }>(
       `SELECT o.id, o.order_number, o.order_status, o.payment_status,
         o.grand_total_minor::text, 'INR'::text AS currency, o.created_at,
-        (SELECT s.status FROM public.shipments s WHERE s.order_id = o.id LIMIT 1) AS "shipmentStatus",
-        (SELECT s.tracking_number FROM public.shipments s WHERE s.order_id = o.id LIMIT 1) AS "trackingNumber"
+        (SELECT s.status FROM public.shipments s WHERE s.order_id = o.id ORDER BY s.created_at DESC LIMIT 1) AS "shipmentStatus",
+        (SELECT s.tracking_number FROM public.shipments s WHERE s.order_id = o.id ORDER BY s.created_at DESC LIMIT 1) AS "trackingNumber"
        FROM public.orders o
        WHERE o.customer_id = $1
          AND ($2::timestamptz IS NULL OR (o.created_at, o.id) < ($2::timestamptz, $3::uuid))
@@ -239,7 +239,7 @@ export const customerOrderRoutes: FastifyPluginAsync<Options> = async (app, { da
       [orderId.data, customerId],
     );
     if (!order.rows[0]) return reply.code(404).send({ error: { code: 'ORDER_NOT_FOUND', message: 'Order not found' } });
-    const [items, addresses, events, shipments] = await Promise.all([
+    const [items, addresses, shipments, timeline, payments, returns, cancellation] = await Promise.all([
       database.query(
         `SELECT sku_snapshot AS sku, product_name_snapshot AS "productName",
           variant_snapshot AS "variantSnapshot", quantity, unit_price_minor::text AS "unitPriceMinor",
@@ -268,12 +268,36 @@ export const customerOrderRoutes: FastifyPluginAsync<Options> = async (app, { da
          FROM public.order_events
          WHERE order_id = $1 AND event_type IN (
            'ORDER_PLACED','ORDER_STATUS_CHANGED','PAYMENT_AUTHORIZED','PAYMENT_CAPTURED',
-           'SHIPMENT_DISPATCHED','DELIVERY_ATTEMPT_FAILED','ORDER_DELIVERED','ORDER_CANCELLED','RETURN_REQUESTED','REFUND_SUCCEEDED','REFUND_FAILED'
+           'PAYMENT_RETRY_INITIATED','SHIPMENT_DISPATCHED','DELIVERY_ATTEMPT_FAILED','ORDER_DELIVERED',
+           'ORDER_CANCELLED','RETURN_REQUESTED','REFUND_SUCCEEDED','REFUND_FAILED'
          )
          ORDER BY created_at`,
         [orderId.data],
       ),
+      database.query(
+        `SELECT provider, amount_minor::text AS "amountMinor", currency, status,
+          created_at AS "createdAt", updated_at AS "updatedAt"
+         FROM public.payment_transactions WHERE order_id = $1
+         ORDER BY created_at`,
+        [orderId.data],
+      ),
+      database.query(
+        `SELECT return_number AS "returnNumber", status, reason_code AS "reasonCode",
+          requested_at AS "requestedAt", resolved_at AS "resolvedAt"
+         FROM public.return_requests WHERE order_id = $1
+         ORDER BY requested_at DESC`,
+        [orderId.data],
+      ),
+      database.query(
+        `SELECT status, reason_code AS "reasonCode", requested_at AS "requestedAt",
+          completed_at AS "completedAt"
+         FROM public.order_cancellation_requests WHERE order_id = $1
+         ORDER BY requested_at DESC LIMIT 1`,
+        [orderId.data],
+      ),
     ]);
-    return reply.send({ data: { ...order.rows[0], items: items.rows, addresses: addresses.rows, timeline: events.rows, shipments: shipments.rows } });
+    return reply.send({ data: { ...order.rows[0], items: items.rows, addresses: addresses.rows,
+      timeline: timeline.rows, shipments: shipments.rows, payments: payments.rows,
+      returns: returns.rows, cancellation: cancellation.rows[0] ?? null } });
   });
 };

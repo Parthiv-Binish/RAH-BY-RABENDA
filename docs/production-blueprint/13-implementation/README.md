@@ -48,3 +48,5 @@ Implementation is tracked separately from the production blueprint. Each phase m
 - Phase 17 customer address book: full replacement update endpoint with ownership locking, active Indian postal/post-office validation, safe default shipping/billing switching, immutable order address snapshots and schema validation tests implemented; customer UI and integration testing against a configured identity provider remain pending.
 
 - Phase 18 privacy-safe address audit: create, update and deactivate operations now append transactional audit records containing only address IDs, address type and default flags; recipient names, phone numbers and address lines are excluded from audit metadata.
+
+- Phase 19 customer order history: order detail now returns safe payment-attempt summaries, return/cancellation status and timeline events; shipment summary uses the latest shipment consistently. Corrected a response mapping bug that had swapped shipment records and order timeline data. Provider IDs and payment secrets are never exposed.
