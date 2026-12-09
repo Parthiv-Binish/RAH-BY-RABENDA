@@ -1,5 +1,7 @@
 # Phase 10 — Hardening, deployment and launch
 
+<badge>Deployment scaffold — not production ready</badge>
+
 ## Implemented
 - Render staging Blueprint for API, PostgreSQL, Redis-compatible Key Value and reservation-expiry cron job.
 - Vercel storefront build configuration for the monorepo.
@@ -22,7 +24,7 @@
 - [ ] Runtime and migration database roles separated; least privilege and RLS/authz negative tests pass.
 - [ ] Payment provider test and live account approvals; webhook signature/replay/idempotency and settlement reconciliation tested.
 - [ ] Inventory reservation concurrency, expiry, consume/release and warehouse reconciliation tested.
-- [ ] GST/H SN/SAC, invoice sequence, credit notes, returns and refund policy approved by finance/CA.
+- [ ] GST/HSN/SAC, invoice sequence, credit notes, returns and refund policy approved by finance/CA.
 - [ ] Courier serviceability, shipping rates, COD and RTO policies tested.
 - [ ] Cookie scan confirms no optional tracker before consent; privacy/cookie/terms/shipping/returns/grievance notices approved.
 - [ ] Indian privacy, consumer e-commerce, IT/security, messaging/DLT and retention obligations reviewed by qualified counsel.
