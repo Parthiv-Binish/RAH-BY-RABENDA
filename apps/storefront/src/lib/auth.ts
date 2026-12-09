@@ -109,7 +109,7 @@ export async function getOidcConfiguration(): Promise<OidcDiscovery> {
   const env = environment();
   if (!authIsConfigured() || !env.issuer) throw new Error('OIDC authentication is not configured');
   if (!discoveryPromise) {
-    const discoveryUrl = new URL(`${env.issuer.replace(/\\/$/, '')}/.well-known/openid-configuration`);
+    const discoveryUrl = new URL(`${env.issuer.replace(/\/$/, '')}/.well-known/openid-configuration`);
     discoveryPromise = fetch(discoveryUrl, { cache: 'no-store' }).then(async (response) => {
       if (!response.ok) throw new Error('OIDC discovery failed');
       const value = await response.json() as Partial<OidcDiscovery>;
