@@ -6,7 +6,7 @@ export default function AdminCataloguePage() {
   return <main className="admin-page">
     <header className="admin-header">
       <a href="/" className="admin-wordmark">RAH <span>BY RABENDA</span></a>
-      <span>STAFF WORKSPACE / CATALOGUE</span>
+      <nav aria-label="Staff workspace"><span>Catalogue</span><a href="/admin/operations">Operations</a></nav>
       <form action="/api/auth/logout" method="post"><button className="admin-logout" type="submit">Sign out</button></form>
     </header>
     <CatalogueAdminClient />
