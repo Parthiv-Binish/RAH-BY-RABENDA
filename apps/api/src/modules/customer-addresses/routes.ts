@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { requireIdentity } from '../identity/oidc.js';
 
 type Options = { database: Pool | null };
-const createAddressSchema = z.strictObject({
+export const createAddressSchema = z.strictObject({
   addressType: z.enum(['HOME', 'WORK', 'OTHER']).default('HOME'),
   recipientName: z.string().trim().min(2).max(120),
   phone: z.string().trim().regex(/^\+?[1-9]\d{9,14}$/),
@@ -106,6 +106,77 @@ export const customerAddressRoutes: FastifyPluginAsync<Options> = async (app, { 
       await client.query('ROLLBACK').catch(() => undefined);
       request.log.error({ err: error }, 'Customer address creation failed');
       return reply.code(500).send({ error: { code: 'ADDRESS_CREATE_FAILED', message: 'Could not save address' } });
+    } finally { client.release(); }
+  });
+
+  app.put<{ Params: { addressId: string } }>('/:addressId', async (request, reply) => {
+    if (!database || !request.identity) return reply.code(503).send({ error: { code: 'ADDRESS_UNAVAILABLE', message: 'Address book is unavailable' } });
+    const parsedId = idSchema.safeParse(request.params.addressId);
+    const parsed = createAddressSchema.safeParse(request.body);
+    if (!parsedId.success || !parsed.success) return reply.code(400).send({ error: { code: 'VALIDATION_ERROR', message: 'Invalid address id or address data' } });
+    const customerId = await resolveCustomer(database, request.identity.issuer, request.identity.subject);
+    if (!customerId) return reply.code(403).send({ error: { code: 'CUSTOMER_NOT_PROVISIONED', message: 'Customer account is not provisioned' } });
+    const client = await database.connect();
+    try {
+      await client.query('BEGIN');
+      const current = await client.query(
+        "SELECT id FROM public.customer_addresses WHERE id = $1 AND customer_id = $2 AND status = 'ACTIVE' FOR UPDATE",
+        [parsedId.data, customerId],
+      );
+      if (!current.rows[0]) {
+        await client.query('ROLLBACK');
+        return reply.code(404).send({ error: { code: 'ADDRESS_NOT_FOUND', message: 'Address not found' } });
+      }
+      const locality = await client.query<{
+        postal_code_id: string; post_office_id: string; country_id: string;
+        locality: string; city: string; district: string; state: string;
+      }>(
+        `SELECT pc.id AS postal_code_id, po.id AS post_office_id, c.id AS country_id,
+          po.name AS locality, COALESCE(ci.name, d.name) AS city, d.name AS district, s.name AS state
+         FROM public.postal_codes pc
+         JOIN public.post_offices po ON po.postal_code_id = pc.id
+         JOIN public.districts d ON d.id = po.district_id
+         JOIN public.states s ON s.id = d.state_id
+         JOIN public.countries c ON c.id = s.country_id
+         LEFT JOIN public.cities ci ON ci.id = po.city_id
+         WHERE pc.id = $1 AND po.id = $2 AND pc.active = true AND po.active = true
+           AND d.active = true AND s.active = true AND c.active = true AND c.iso2 = 'IN'
+         FOR SHARE OF pc, po`,
+        [parsed.data.postalCodeId, parsed.data.postOfficeId],
+      );
+      const place = locality.rows[0];
+      if (!place) {
+        await client.query('ROLLBACK');
+        return reply.code(422).send({ error: { code: 'ADDRESS_LOCATION_INVALID', message: 'Select a valid Indian postal code and matching active post office' } });
+      }
+      if (parsed.data.isDefaultShipping) {
+        await client.query("UPDATE public.customer_addresses SET is_default_shipping = false WHERE customer_id = $1 AND status = 'ACTIVE'", [customerId]);
+      }
+      if (parsed.data.isDefaultBilling) {
+        await client.query("UPDATE public.customer_addresses SET is_default_billing = false WHERE customer_id = $1 AND status = 'ACTIVE'", [customerId]);
+      }
+      const updated = await client.query(
+        `UPDATE public.customer_addresses SET
+          address_type = $3, recipient_name = $4, phone = $5, line1 = $6, line2 = $7, landmark = $8,
+          postal_code_id = $9, post_office_id = $10, locality_snapshot = $11, city_snapshot = $12,
+          district_snapshot = $13, state_snapshot = $14, country_id = $15,
+          is_default_shipping = $16, is_default_billing = $17, updated_at = now()
+         WHERE id = $1 AND customer_id = $2
+         RETURNING id, address_type AS "addressType", recipient_name AS "recipientName", phone,
+           line1, line2, landmark, locality_snapshot AS locality, city_snapshot AS city,
+           district_snapshot AS district, state_snapshot AS state,
+           is_default_shipping AS "isDefaultShipping", is_default_billing AS "isDefaultBilling"`,
+        [parsedId.data, customerId, parsed.data.addressType, parsed.data.recipientName, parsed.data.phone,
+          parsed.data.line1, parsed.data.line2 ?? null, parsed.data.landmark ?? null, place.postal_code_id,
+          place.post_office_id, place.locality, place.city, place.district, place.state, place.country_id,
+          parsed.data.isDefaultShipping, parsed.data.isDefaultBilling],
+      );
+      await client.query('COMMIT');
+      return reply.send({ data: updated.rows[0] });
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      request.log.error({ err: error }, 'Customer address update failed');
+      return reply.code(500).send({ error: { code: 'ADDRESS_UPDATE_FAILED', message: 'Could not update address' } });
     } finally { client.release(); }
   });
 
