@@ -2,7 +2,8 @@ import type { FastifyPluginAsync } from 'fastify';
 import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
 import { requirePermission } from '../access/guards.js';
-import { createProductSchema, productListQuerySchema, updateProductSchema, updatePriceSchema, attributeDefinitionSchema, attributeListQuerySchema, attributeAssignmentsSchema, updateVariantSchema } from './schemas.js';
+import { validateCatalogCsv } from './import-validation.js';
+import { createProductSchema, productListQuerySchema, updateProductSchema, updatePriceSchema, attributeDefinitionSchema, attributeListQuerySchema, attributeAssignmentsSchema, updateVariantSchema, catalogueImportPreviewSchema } from './schemas.js';
 
 type Options = { database: Pool | null };
 const globalScope = () => ({ type: 'GLOBAL' as const });
@@ -86,6 +87,230 @@ async function findStaffActor(client: PoolClient, identity: { issuer: string; su
 }
 
 export const adminCatalogueRoutes: FastifyPluginAsync<Options> = async (app, { database }) => {
+
+
+  app.post('/imports/preview',
+    { preHandler: requirePermission(database, 'catalogue.import.commit', globalScope) },
+    async (request, reply) => {
+      if (!database || !request.identity) return reply.code(503).send({ error: { code: 'DATABASE_NOT_CONFIGURED', message: 'Catalogue import is unavailable' } });
+      const parsed = catalogueImportPreviewSchema.safeParse(request.body);
+      if (!parsed.success) return reply.code(400).send({ error: { code: 'VALIDATION_ERROR', message: 'Invalid import preview payload' } });
+      let products;
+      try { products = validateCatalogCsv(parsed.data.csv); }
+      catch (error) {
+        return reply.code(400).send({ error: { code: 'CSV_INVALID', message: error instanceof Error ? error.message : 'CSV could not be parsed' } });
+      }
+      const validProducts = products.filter((item) => item.product !== null);
+      if (validProducts.length > 0) {
+        const categoryIds = [...new Set(validProducts.map((item) => item.product!.categoryId))];
+        const brandIds = [...new Set(validProducts.map((item) => item.product!.brandId).filter((id): id is string => Boolean(id)))];
+        const taxIds = [...new Set(validProducts.map((item) => item.product!.taxCategoryId).filter((id): id is string => Boolean(id)))];
+        const codes = validProducts.map((item) => item.product!.productCode);
+        const slugs = validProducts.map((item) => item.product!.slug);
+        const skus = validProducts.flatMap((item) => item.product!.variants.map((variant) => variant.sku));
+        const [categories, brands, taxes, productConflicts, variantConflicts] = await Promise.all([
+          database.query<{ id: string }>('SELECT id FROM public.categories WHERE active = true AND id = ANY($1::uuid[])', [categoryIds]),
+          database.query<{ id: string }>('SELECT id FROM public.brands WHERE active = true AND id = ANY($1::uuid[])', [brandIds]),
+          database.query<{ id: string }>('SELECT id FROM public.tax_categories WHERE active = true AND id = ANY($1::uuid[])', [taxIds]),
+          database.query<{ product_code: string; slug: string }>(
+            'SELECT product_code, slug FROM public.products WHERE product_code = ANY($1::text[]) OR slug = ANY($2::text[])',
+            [codes, slugs],
+          ),
+          database.query<{ sku: string }>('SELECT sku FROM public.product_variants WHERE sku = ANY($1::text[])', [skus]),
+        ]);
+        const categorySet = new Set(categories.rows.map((row) => row.id));
+        const brandSet = new Set(brands.rows.map((row) => row.id));
+        const taxSet = new Set(taxes.rows.map((row) => row.id));
+        const productConflictSet = new Set(productConflicts.rows.flatMap((row) => [row.product_code, row.slug]));
+        const variantConflictSet = new Set(variantConflicts.rows.map((row) => row.sku));
+        for (const item of validProducts) {
+          const product = item.product!;
+          if (!categorySet.has(product.categoryId)) item.errors.push('Category is inactive or does not exist');
+          if (product.brandId && !brandSet.has(product.brandId)) item.errors.push('Brand is inactive or does not exist');
+          if (product.taxCategoryId && !taxSet.has(product.taxCategoryId)) item.errors.push('Tax category is inactive or does not exist');
+          if (productConflictSet.has(product.productCode)) item.errors.push('Product code already exists');
+          if (productConflictSet.has(product.slug)) item.errors.push('Product slug already exists');
+          for (const variant of product.variants) if (variantConflictSet.has(variant.sku)) item.errors.push(`SKU ${variant.sku} already exists`);
+          if (item.errors.length) item.product = null;
+        }
+      }
+      const client = await database.connect();
+      try {
+        await client.query('BEGIN');
+        const actorId = await findStaffActor(client, request.identity);
+        if (!actorId) { await client.query('ROLLBACK'); return reply.code(403).send({ error: { code: 'ACTOR_NOT_PROVISIONED', message: 'Staff account is not provisioned' } }); }
+        const validCount = products.filter((item) => item.product !== null).length;
+        const invalidCount = products.length - validCount;
+        const job = await client.query<{ id: string }>(
+          `INSERT INTO public.catalogue_import_jobs (file_name, status, created_by, total_products, valid_products, invalid_products)
+           VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+          [parsed.data.fileName, invalidCount ? 'HAS_ERRORS' : 'VALIDATED', actorId, products.length, validCount, invalidCount],
+        );
+        const jobId = job.rows[0]?.id;
+        if (!jobId) throw new Error('Import job insert returned no id');
+        for (const item of products) {
+          await client.query(
+            `INSERT INTO public.catalogue_import_rows (job_id, product_code, first_csv_row, payload, status, errors)
+             VALUES ($1,$2,$3,$4::jsonb,$5,$6::jsonb)`,
+            [jobId, item.productCode, item.firstCsvRow, JSON.stringify(item.payload),
+              item.product ? 'VALID' : 'INVALID', JSON.stringify(item.errors)],
+          );
+        }
+        await client.query(
+          `INSERT INTO public.audit_logs (actor_id, action, entity_type, entity_id, after_json, reason, correlation_id)
+           VALUES ($1,'CATALOGUE_IMPORT_VALIDATED','CATALOGUE_IMPORT',$2,$3::jsonb,'CSV import validation completed',$4)`,
+          [actorId, jobId, JSON.stringify({ totalProducts: products.length, validProducts: validCount, invalidProducts: invalidCount }), request.id],
+        );
+        await client.query('COMMIT');
+        return reply.code(201).send({ data: { jobId, status: invalidCount ? 'HAS_ERRORS' : 'VALIDATED',
+          totalProducts: products.length, validProducts: validCount, invalidProducts: invalidCount,
+          products: products.map(({ productCode, firstCsvRow, errors }) => ({ productCode, firstCsvRow, errors })) } });
+      } catch (error) {
+        await client.query('ROLLBACK').catch(() => undefined);
+        request.log.error({ err: error }, 'Catalogue import preview failed');
+        return reply.code(500).send({ error: { code: 'IMPORT_PREVIEW_FAILED', message: 'Could not save import validation' } });
+      } finally { client.release(); }
+    });
+
+  app.get('/imports',
+    { preHandler: requirePermission(database, 'catalogue.import.read', globalScope) },
+    async (_request, reply) => {
+      if (!database) return reply.code(503).send({ error: { code: 'DATABASE_NOT_CONFIGURED', message: 'Catalogue imports are unavailable' } });
+      const result = await database.query(
+        `SELECT j.id, j.file_name AS "fileName", j.status, j.total_products AS "totalProducts",
+          j.valid_products AS "validProducts", j.invalid_products AS "invalidProducts",
+          j.created_at AS "createdAt", j.committed_at AS "committedAt",
+          sp.employee_code AS "creatorEmployeeCode"
+         FROM public.catalogue_import_jobs j
+         LEFT JOIN public.staff_profiles sp ON sp.user_id = j.created_by
+         ORDER BY j.created_at DESC LIMIT 50`,
+      );
+      return reply.send({ data: result.rows });
+    });
+
+  app.get<{ Params: { jobId: string } }>('/imports/:jobId',
+    { preHandler: requirePermission(database, 'catalogue.import.read', globalScope) },
+    async (request, reply) => {
+      if (!database) return reply.code(503).send({ error: { code: 'DATABASE_NOT_CONFIGURED', message: 'Catalogue import is unavailable' } });
+      const jobId = z.string().uuid().safeParse(request.params.jobId);
+      if (!jobId.success) return reply.code(400).send({ error: { code: 'VALIDATION_ERROR', message: 'Invalid import id' } });
+      const [job, rows] = await Promise.all([
+        database.query('SELECT id, file_name AS "fileName", status, total_products AS "totalProducts", valid_products AS "validProducts", invalid_products AS "invalidProducts", created_at AS "createdAt", committed_at AS "committedAt" FROM public.catalogue_import_jobs WHERE id = $1', [jobId.data]),
+        database.query('SELECT product_code AS "productCode", first_csv_row AS "firstCsvRow", status, errors, product_id AS "productId" FROM public.catalogue_import_rows WHERE job_id = $1 ORDER BY first_csv_row', [jobId.data]),
+      ]);
+      if (!job.rows[0]) return reply.code(404).send({ error: { code: 'IMPORT_NOT_FOUND', message: 'Import job not found' } });
+      return reply.send({ data: { ...job.rows[0], rows: rows.rows } });
+    });
+
+  app.post<{ Params: { jobId: string } }>('/imports/:jobId/commit',
+    { preHandler: requirePermission(database, 'catalogue.import.commit', globalScope) },
+    async (request, reply) => {
+      if (!database || !request.identity) return reply.code(503).send({ error: { code: 'DATABASE_NOT_CONFIGURED', message: 'Catalogue import commit is unavailable' } });
+      const jobId = z.string().uuid().safeParse(request.params.jobId);
+      if (!jobId.success) return reply.code(400).send({ error: { code: 'VALIDATION_ERROR', message: 'Invalid import id' } });
+      const client = await database.connect();
+      try {
+        await client.query('BEGIN');
+        const actorId = await findStaffActor(client, request.identity);
+        if (!actorId) { await client.query('ROLLBACK'); return reply.code(403).send({ error: { code: 'ACTOR_NOT_PROVISIONED', message: 'Staff account is not provisioned' } }); }
+        const jobResult = await client.query<{ id: string; created_by: string; status: string }>(
+          'SELECT id, created_by, status FROM public.catalogue_import_jobs WHERE id = $1 FOR UPDATE',
+          [jobId.data],
+        );
+        const job = jobResult.rows[0];
+        if (!job) { await client.query('ROLLBACK'); return reply.code(404).send({ error: { code: 'IMPORT_NOT_FOUND', message: 'Import job not found' } }); }
+        if (job.status !== 'VALIDATED') {
+          await client.query('ROLLBACK');
+          return reply.code(409).send({ error: { code: 'IMPORT_NOT_READY', message: 'Import must be fully valid and not previously committed' } });
+        }
+        if (job.created_by === actorId) {
+          await client.query('ROLLBACK');
+          return reply.code(409).send({ error: { code: 'IMPORT_MAKER_CHECKER_REQUIRED', message: 'A different staff member must commit this import' } });
+        }
+        const rows = await client.query<{ id: string; payload: unknown }>(
+          "SELECT id, payload FROM public.catalogue_import_rows WHERE job_id = $1 AND status = 'VALID' ORDER BY first_csv_row FOR UPDATE",
+          [jobId.data],
+        );
+        for (const row of rows.rows) {
+          const parsedProduct = createProductSchema.safeParse(row.payload);
+          if (!parsedProduct.success) throw new Error('Stored import payload failed validation');
+          const product = parsedProduct.data;
+          const category = await client.query('SELECT id FROM public.categories WHERE id = $1 AND active = true FOR SHARE', [product.categoryId]);
+          if (!category.rows[0]) {
+            await client.query('ROLLBACK');
+            return reply.code(409).send({ error: { code: 'IMPORT_REFERENCE_CHANGED', message: `Category for product ${product.productCode} is no longer active` } });
+          }
+          if (product.brandId) {
+            const brand = await client.query('SELECT id FROM public.brands WHERE id = $1 AND active = true FOR SHARE', [product.brandId]);
+            if (!brand.rows[0]) {
+              await client.query('ROLLBACK');
+              return reply.code(409).send({ error: { code: 'IMPORT_REFERENCE_CHANGED', message: `Brand for product ${product.productCode} is no longer active` } });
+            }
+          }
+          if (product.taxCategoryId) {
+            const tax = await client.query('SELECT id FROM public.tax_categories WHERE id = $1 AND active = true FOR SHARE', [product.taxCategoryId]);
+            if (!tax.rows[0]) {
+              await client.query('ROLLBACK');
+              return reply.code(409).send({ error: { code: 'IMPORT_REFERENCE_CHANGED', message: `Tax category for product ${product.productCode} is no longer active` } });
+            }
+          }
+          const productResult = await client.query<{ id: string; product_code: string; slug: string; name: string }>(
+            `INSERT INTO public.products (product_code, slug, name, description, brand_id, tax_category_id,
+              source_strategy, seo_title, seo_description, created_by)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+             RETURNING id, product_code, slug, name`,
+            [product.productCode, product.slug, product.name, product.description ?? null, product.brandId ?? null,
+              product.taxCategoryId ?? null, product.sourceStrategy, product.seoTitle ?? null, product.seoDescription ?? null, job.created_by],
+          );
+          const productRow = productResult.rows[0];
+          if (!productRow) throw new Error('Imported product insert returned no row');
+          await client.query('INSERT INTO public.product_category_map (product_id, category_id, is_primary) VALUES ($1,$2,true)', [productRow.id, product.categoryId]);
+          const variants: Array<{ id: string; sku: string }> = [];
+          for (const variant of product.variants) {
+            const insertedVariant = await client.query<{ id: string; sku: string }>(
+              `INSERT INTO public.product_variants (product_id, sku, barcode, variant_name, weight_g, status)
+               VALUES ($1,$2,$3,$4,$5,'ACTIVE') RETURNING id, sku`,
+              [productRow.id, variant.sku, variant.barcode ?? null, variant.variantName ?? null, variant.weightGrams ?? null],
+            );
+            const variantRow = insertedVariant.rows[0];
+            if (!variantRow) throw new Error('Imported variant insert returned no row');
+            await client.query(
+              'INSERT INTO public.product_prices (variant_id, amount_minor, compare_at_minor, created_by) VALUES ($1,$2,$3,$4)',
+              [variantRow.id, variant.priceMinor, variant.compareAtMinor ?? null, job.created_by],
+            );
+            variants.push(variantRow);
+          }
+          await client.query(
+            `INSERT INTO public.audit_logs (actor_id, action, entity_type, entity_id, after_json, reason, correlation_id)
+             VALUES ($1,'PRODUCT_CREATED','PRODUCT',$2,$3::jsonb,$4,$5)`,
+            [actorId, productRow.id, JSON.stringify({ ...productRow, variants, importJobId: jobId.data }),
+              `Imported from catalogue job ${jobId.data}`, request.id],
+          );
+          await client.query(
+            "UPDATE public.catalogue_import_rows SET status = 'IMPORTED', product_id = $2 WHERE id = $1",
+            [row.id, productRow.id],
+          );
+        }
+        await client.query(
+          `UPDATE public.catalogue_import_jobs SET status = 'COMMITTED', committed_by = $2,
+            committed_at = now() WHERE id = $1`,
+          [jobId.data, actorId],
+        );
+        await client.query(
+          `INSERT INTO public.audit_logs (actor_id, action, entity_type, entity_id, after_json, reason, correlation_id)
+           VALUES ($1,'CATALOGUE_IMPORT_COMMITTED','CATALOGUE_IMPORT',$2,$3::jsonb,'Second-person import commit',$4)`,
+          [actorId, jobId.data, JSON.stringify({ importedProducts: rows.rows.length, makerId: job.created_by }), request.id],
+        );
+        await client.query('COMMIT');
+        return reply.send({ data: { jobId: jobId.data, status: 'COMMITTED', importedProducts: rows.rows.length } });
+      } catch (error) {
+        await client.query('ROLLBACK').catch(() => undefined);
+        const code = (error as { code?: string }).code;
+        if (code === '23505') return reply.code(409).send({ error: { code: 'IMPORT_CONFLICT', message: 'A product code, slug, SKU or barcode now conflicts with existing catalogue data' } });
+        request.log.error({ err: error }, 'Catalogue import commit failed');
+        return reply.code(500).send({ error: { code: 'IMPORT_COMMIT_FAILED', message: 'Could not commit catalogue import' } });
+      } finally { client.release(); }
+    });
 
   app.get('/attributes',
     { preHandler: requirePermission(database, 'catalogue.product.read', globalScope) },
