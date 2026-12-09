@@ -10,6 +10,7 @@ type Ticket = { id: string; ticketNumber: string; subject: string; category: str
 type Shipment = { id: string; shipmentNumber: string; orderNumber: string; courierCode: string; trackingNumber?: string | null; status: string; createdAt: string };
 type ReturnRequest = { returnRequestId: string; returnNumber: string; orderNumber: string; reason: string; status: string; requestedAt: string; itemCount: number };
 type Cancellation = { requestId: string; orderNumber: string; orderStatus: string; paymentStatus: string; grandTotalMinor: string; reason: string; status: string; requestedAt: string };
+type StockBalance = { id: string; productCode: string; productName: string; sku: string; warehouseCode: string; warehouseName: string; onHandQty: number; reservedQty: number; blockedQty: number; availableQty: number; lowStock: boolean; updatedAt: string };
 
 function date(value: string) {
   const parsed = new Date(value);
@@ -27,6 +28,7 @@ export function OperationsAdminClient() {
   const [shipments, setShipments] = useState<Shipment[]>([]);
   const [returns, setReturns] = useState<ReturnRequest[]>([]);
   const [cancellations, setCancellations] = useState<Cancellation[]>([]);
+  const [stockBalances, setStockBalances] = useState<StockBalance[]>([]);
   const [unavailable, setUnavailable] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -47,6 +49,7 @@ export function OperationsAdminClient() {
         ['Shipments', '/api/admin/operations/shipments'],
         ['Returns', '/api/admin/operations/returns'],
         ['Cancellations', '/api/admin/operations/orders/cancellations'],
+        ['Inventory', '/api/admin/operations/inventory/balances?limit=200'],
       ] as const;
       const responses = await Promise.all(endpoints.map(async ([label, url]) => {
         try {
@@ -65,6 +68,7 @@ export function OperationsAdminClient() {
       setShipments((byLabel.get('Shipments') ?? []) as Shipment[]);
       setReturns((byLabel.get('Returns') ?? []) as ReturnRequest[]);
       setCancellations((byLabel.get('Cancellations') ?? []) as Cancellation[]);
+      setStockBalances((byLabel.get('Inventory') ?? []) as StockBalance[]);
     } catch {
       setError('Could not load the operations workspace.');
     } finally {
@@ -113,9 +117,15 @@ export function OperationsAdminClient() {
             {cancellations.map((item) => <tr key={item.requestId}><td><strong>{item.orderNumber}</strong><small>{date(item.requestedAt)}</small></td><td>{item.reason}</td><td>{item.paymentStatus}<small>{item.orderStatus} / {item.status}</small></td></tr>)}
           </tbody></table></div>}
         </section>
+        <section className="admin-panel admin-product-list">
+          <div className="admin-list-heading"><div><p className="eyebrow">WAREHOUSE CONTROL</p><h2>Stock balances</h2></div><span>{stockBalances.length}</span></div>
+          {stockBalances.length === 0 ? <p>No inventory balances are available to this account, or warehouse scope is required.</p> : <div className="admin-table-wrap"><table><thead><tr><th>Product / SKU</th><th>Warehouse</th><th>On hand / reserved</th><th>Available</th></tr></thead><tbody>
+            {stockBalances.map((item) => <tr key={item.id}><td><strong>{item.productName}</strong><small>{item.productCode} · {item.sku}</small></td><td>{item.warehouseName}<small>{item.warehouseCode}</small></td><td>{item.onHandQty} / {item.reservedQty}<small>{item.blockedQty} blocked</small></td><td>{item.lowStock ? <span className="admin-status admin-status-error">{item.availableQty} · Low stock</span> : item.availableQty}</td></tr>)}
+          </tbody></table></div>}
+        </section>
       </div>
     )}
-    <p className="admin-hint">Operational queues are currently read-only in this workspace. Status changes, refund processing, return inspection and support replies remain governed by separate API permissions and controlled workflows.</p>
+    <p className="admin-hint">Operational and inventory queues are currently read-only in this workspace. Status changes, refund processing, return inspection and support replies remain governed by separate API permissions and controlled workflows.</p>
     <p><Link href="/admin/catalogue" className="admin-back-link">Back to catalogue workspace</Link></p>
   </div>;
 }
