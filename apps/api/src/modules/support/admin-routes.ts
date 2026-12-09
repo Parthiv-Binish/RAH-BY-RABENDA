@@ -48,7 +48,8 @@ export const supportAdminRoutes: FastifyPluginAsync<Options> = async (app, { dat
        ORDER BY
          (t.acknowledged_at IS NULL AND t.acknowledgement_due_at < now()) DESC,
          (t.resolved_at IS NULL AND t.resolution_due_at < now()) DESC,
-         t.priority DESC, t.acknowledgement_due_at ASC, t.created_at ASC
+         CASE t.priority WHEN 'URGENT' THEN 1 WHEN 'HIGH' THEN 2 WHEN 'NORMAL' THEN 3 ELSE 4 END,
+         t.acknowledgement_due_at ASC, t.created_at ASC
        LIMIT $2`,
       [parsed.data.status ?? null, parsed.data.limit],
     );
