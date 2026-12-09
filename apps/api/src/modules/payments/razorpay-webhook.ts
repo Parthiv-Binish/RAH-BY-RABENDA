@@ -3,13 +3,14 @@ import type { Pool } from 'pg';
 import { z } from 'zod';
 import { config } from '../../config.js';
 import { verifyRazorpayWebhookSignature } from './razorpay-signature.js';
-import { consumeStockReservation } from '../inventory/reservations.js';
+import { consumeStockReservation, releaseStockReservation, restockConsumedReservation } from '../inventory/reservations.js';
 import { canTransitionOrder, transitionOrderStatus, type OrderStatus } from '../orders/state-machine.js';
 
 type Options = { database: Pool | null };
 const paymentWebhookSchema = z.object({
   event: z.string().min(1).max(120),
   payload: z.object({
+    refund: z.object({ entity: z.object({ id: z.string().min(1).max(120), payment_id: z.string().min(1).max(120), amount: z.number().int().positive(), status: z.string().optional() }).passthrough() }).optional(),
     payment: z.object({
       entity: z.object({
         id: z.string().min(1).max(120),
@@ -48,7 +49,8 @@ export const razorpayWebhookRoutes: FastifyPluginAsync<Options> = async (app, { 
 
     const event = parsed.data;
     const payment = event.payload?.payment?.entity;
-    const entityId = payment?.id ?? null;
+    const refund = event.payload?.refund?.entity;
+    const entityId = payment?.id ?? refund?.id ?? null;
     const client = await database.connect();
     try {
       await client.query('BEGIN');
@@ -170,11 +172,98 @@ export const razorpayWebhookRoutes: FastifyPluginAsync<Options> = async (app, { 
         }
       }
 
+      const refundTarget = event.event === 'refund.processed' ? 'SUCCEEDED'
+        : event.event === 'refund.failed' ? 'FAILED' : null;
+      if (refundTarget && refund?.payment_id && refund.amount) {
+        const refundMatch = await client.query<{
+          refund_request_id: string; refund_status: string; reason_code: string;
+          payment_transaction_id: string; order_id: string; provider_refund_id: string | null;
+          order_status: OrderStatus; grand_total_minor: string;
+        }>(
+          `SELECT rr.id AS refund_request_id, rr.status AS refund_status, rr.reason_code,
+            pt.id AS payment_transaction_id, rr.order_id, pt.provider_refund_id,
+            o.order_status, o.grand_total_minor::text
+           FROM public.payment_transactions pt
+           JOIN public.refund_requests rr ON rr.payment_transaction_id = pt.id
+           JOIN public.orders o ON o.id = rr.order_id
+           WHERE pt.provider = 'RAZORPAY' AND pt.provider_payment_id = $1
+             AND rr.amount_minor = $2 AND rr.status = 'PROCESSING'
+           FOR UPDATE OF pt, rr, o`,
+          [refund.payment_id, refund.amount],
+        );
+        const matched = refundMatch.rows[0];
+        if (!matched) {
+          processingStatus = 'IGNORED';
+          failureCode = 'REFUND_REQUEST_NOT_FOUND';
+        } else if (matched.provider_refund_id && matched.provider_refund_id !== refund.id) {
+          processingStatus = 'FAILED';
+          failureCode = 'REFUND_ID_MISMATCH';
+        } else if (refundTarget === 'SUCCEEDED') {
+          const fullyRefunded = refund.amount >= Number(matched.grand_total_minor);
+          await client.query(
+            "UPDATE public.refund_requests SET status = 'SUCCEEDED', updated_at = now() WHERE id = $1",
+            [matched.refund_request_id],
+          );
+          await client.query(
+            `UPDATE public.payment_transactions SET provider_refund_id = $1, status = $2, updated_at = now()
+             WHERE id = $3`,
+            [refund.id, fullyRefunded ? 'REFUNDED' : 'PARTIALLY_REFUNDED', matched.payment_transaction_id],
+          );
+          await client.query(
+            'UPDATE public.orders SET payment_status = $1, updated_at = now() WHERE id = $2',
+            [fullyRefunded ? 'REFUNDED' : 'PARTIALLY_REFUNDED', matched.order_id],
+          );
+          if (fullyRefunded && matched.reason_code === 'ORDER_CANCELLATION' && matched.order_status === 'CANCEL_REQUESTED') {
+            const reservations = await client.query<{ id: string; status: string }>(
+              'SELECT id, status FROM public.stock_reservations WHERE order_id = $1 ORDER BY id FOR UPDATE',
+              [matched.order_id],
+            );
+            for (const reservation of reservations.rows) {
+              if (reservation.status === 'CONSUMED') await restockConsumedReservation(client, reservation.id, matched.refund_request_id, null);
+              else if (reservation.status === 'ACTIVE') await releaseStockReservation(client, reservation.id);
+            }
+            if (canTransitionOrder(matched.order_status, 'CANCELLED')) {
+              await transitionOrderStatus(client, matched.order_id, 'CANCELLED', {
+                note: 'Cancellation completed after provider refund webhook',
+                metadata: { refundRequestId: matched.refund_request_id, providerRefundId: refund.id },
+              });
+            }
+            await client.query(
+              "UPDATE public.order_cancellation_requests SET status = 'COMPLETED', completed_at = now() WHERE order_id = $1 AND status = 'APPROVED'",
+              [matched.order_id],
+            );
+          }
+          await client.query(
+            `INSERT INTO public.order_events (order_id, event_type, note, metadata)
+             VALUES ($1,'REFUND_SUCCEEDED','Provider confirmed refund by webhook',$2::jsonb)`,
+            [matched.order_id, JSON.stringify({ refundRequestId: matched.refund_request_id, providerRefundId: refund.id, amountMinor: refund.amount })],
+          );
+          processingStatus = 'PROCESSED';
+          failureCode = null;
+        } else {
+          await client.query(
+            "UPDATE public.refund_requests SET status = 'FAILED', updated_at = now() WHERE id = $1",
+            [matched.refund_request_id],
+          );
+          await client.query(
+            `UPDATE public.payment_transactions SET provider_refund_id = $1, status = 'CAPTURED', updated_at = now()
+             WHERE id = $2`,
+            [refund.id, matched.payment_transaction_id],
+          );
+          await client.query(
+            `INSERT INTO public.order_events (order_id, event_type, note, metadata)
+             VALUES ($1,'REFUND_FAILED','Provider reported refund failure',$2::jsonb)`,
+            [matched.order_id, JSON.stringify({ refundRequestId: matched.refund_request_id, providerRefundId: refund.id })],
+          );
+          processingStatus = 'PROCESSED';
+        }
+      }
+
       await client.query(
         `INSERT INTO public.payment_webhook_events
           (provider, provider_event_id, event_type, entity_id, amount_minor, payment_status, signature_verified, processing_status, error_code, processed_at)
          VALUES ('RAZORPAY',$1,$2,$3,$4,$5,true,$6,$7,now())`,
-        [eventId, event.event, entityId, payment?.amount ?? null, targetStatus ?? null, processingStatus, failureCode],
+        [eventId, event.event, entityId, payment?.amount ?? refund?.amount ?? null, targetStatus ?? refundTarget, processingStatus, failureCode],
       );
       await client.query('COMMIT');
       return reply.send({ received: true, processingStatus });
