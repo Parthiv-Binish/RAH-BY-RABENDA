@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import type { FastifyPluginAsync } from 'fastify';
 import type { Pool } from 'pg';
 import { z } from 'zod';
@@ -22,6 +23,98 @@ async function resolveCustomer(database: Pool, issuer: string, subject: string):
 
 export const customerOrderRoutes: FastifyPluginAsync<Options> = async (app, { database }) => {
   app.addHook('preHandler', requireIdentity);
+
+  app.post<{ Params: { orderId: string } }>('/:orderId/returns', async (request, reply) => {
+    if (!database || !request.identity) return reply.code(503).send({ error: { code: 'RETURNS_UNAVAILABLE', message: 'Returns are unavailable' } });
+    const orderId = z.string().uuid().safeParse(request.params.orderId);
+    const bodySchema = z.strictObject({
+      reason: z.enum(['DAMAGED','DEFECTIVE','WRONG_ITEM','NOT_AS_DESCRIBED','SIZE_OR_FIT','OTHER']),
+      note: z.string().trim().max(500).optional(),
+      items: z.array(z.strictObject({ orderItemId: z.string().uuid(), quantity: z.number().int().min(1).max(10) }))
+        .min(1).max(20).refine((items) => new Set(items.map((item) => item.orderItemId)).size === items.length),
+    });
+    const parsed = bodySchema.safeParse(request.body);
+    if (!orderId.success || !parsed.success) return reply.code(400).send({ error: { code: 'VALIDATION_ERROR', message: 'Invalid return request' } });
+    const header = request.headers['idempotency-key'];
+    const idempotencyKey = Array.isArray(header) ? header[0] : header;
+    if (!idempotencyKey || !/^[A-Za-z0-9._:-]{8,128}$/.test(idempotencyKey)) return reply.code(400).send({ error: { code: 'IDEMPOTENCY_KEY_REQUIRED', message: 'A valid Idempotency-Key header is required' } });
+    const customerId = await resolveCustomer(database, request.identity.issuer, request.identity.subject);
+    if (!customerId) return reply.code(403).send({ error: { code: 'CUSTOMER_NOT_PROVISIONED', message: 'Customer account is not provisioned' } });
+    const client = await database.connect();
+    try {
+      await client.query('BEGIN');
+      const idempotency = await claimIdempotency(client, `orders:return:${customerId}:${orderId.data}`, idempotencyKey, parsed.data);
+      if (idempotency.replay) {
+        await client.query('COMMIT');
+        return reply.code(idempotency.status).send(idempotency.body);
+      }
+      const orderResult = await client.query<{ id: string; order_number: string; order_status: string; payment_status: string }>(
+        'SELECT id, order_number, order_status, payment_status FROM public.orders WHERE id = $1 AND customer_id = $2 FOR UPDATE',
+        [orderId.data, customerId],
+      );
+      const order = orderResult.rows[0];
+      if (!order) { await client.query('ROLLBACK'); return reply.code(404).send({ error: { code: 'ORDER_NOT_FOUND', message: 'Order not found' } }); }
+      if (order.order_status !== 'DELIVERED' || !['CAPTURED','PARTIALLY_REFUNDED'].includes(order.payment_status)) {
+        await client.query('ROLLBACK');
+        return reply.code(409).send({ error: { code: 'ORDER_NOT_RETURNABLE', message: 'Only delivered and paid orders can be submitted for return' } });
+      }
+      const requestedIds = parsed.data.items.map((item) => item.orderItemId);
+      const orderItems = await client.query<{ id: string; quantity: number }>(
+        'SELECT id, quantity FROM public.order_items WHERE order_id = $1 AND id = ANY($2::uuid[]) ORDER BY id FOR UPDATE',
+        [order.id, requestedIds],
+      );
+      if (orderItems.rows.length !== requestedIds.length) {
+        await client.query('ROLLBACK');
+        return reply.code(422).send({ error: { code: 'RETURN_ITEM_INVALID', message: 'One or more items do not belong to this order' } });
+      }
+      const existing = await client.query<{ order_item_id: string; returned_quantity: string }>(
+        `SELECT ri.order_item_id, SUM(ri.quantity)::text AS returned_quantity
+         FROM public.return_items ri JOIN public.return_requests rr ON rr.id = ri.return_request_id
+         WHERE rr.order_id = $1 AND rr.status NOT IN ('REJECTED','CANCELLED')
+           AND ri.order_item_id = ANY($2::uuid[])
+         GROUP BY ri.order_item_id`,
+        [order.id, requestedIds],
+      );
+      const alreadyReturned = new Map(existing.rows.map((row) => [row.order_item_id, Number(row.returned_quantity)]));
+      const quantityById = new Map(orderItems.rows.map((row) => [row.id, row.quantity]));
+      for (const item of parsed.data.items) {
+        const remaining = (quantityById.get(item.orderItemId) ?? 0) - (alreadyReturned.get(item.orderItemId) ?? 0);
+        if (item.quantity > remaining) {
+          await client.query('ROLLBACK');
+          return reply.code(422).send({ error: { code: 'RETURN_QUANTITY_EXCEEDED', message: 'Requested return quantity exceeds the unreturned quantity' } });
+        }
+      }
+      const returnNumber = `RET${new Date().toISOString().slice(0,10).replace(/-/g,'')}${randomBytes(4).toString('hex').toUpperCase()}`;
+      const created = await client.query<{ id: string }>(
+        `INSERT INTO public.return_requests (return_number, order_id, customer_id, reason_code, customer_note)
+         VALUES ($1,$2,$3,$4,$5) RETURNING id`,
+        [returnNumber, order.id, customerId, parsed.data.reason, parsed.data.note ?? null],
+      );
+      const returnRequest = created.rows[0];
+      if (!returnRequest) throw new Error('Return request insert returned no row');
+      for (const item of parsed.data.items) {
+        await client.query(
+          'INSERT INTO public.return_items (return_request_id, order_item_id, quantity) VALUES ($1,$2,$3)',
+          [returnRequest.id, item.orderItemId, item.quantity],
+        );
+      }
+      await client.query(
+        `INSERT INTO public.order_events (order_id, event_type, actor_id, note, metadata)
+         VALUES ($1,'RETURN_REQUESTED',$2,'Customer requested a return',$3::jsonb)`,
+        [order.id, customerId, JSON.stringify({ returnRequestId: returnRequest.id, reasonCode: parsed.data.reason, itemCount: parsed.data.items.length })],
+      );
+      const responseBody = { data: { returnRequestId: returnRequest.id, returnNumber, status: 'REQUESTED' } };
+      await completeIdempotency(client, idempotency.recordId, 201, responseBody);
+      await client.query('COMMIT');
+      return reply.code(201).send(responseBody);
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      if (error instanceof IdempotencyConflictError) return reply.code(409).send({ error: { code: 'IDEMPOTENCY_CONFLICT', message: error.message } });
+      if ((error as { code?: string }).code === '23505') return reply.code(409).send({ error: { code: 'RETURN_REQUEST_CONFLICT', message: 'A conflicting return request already exists' } });
+      request.log.error({ err: error }, 'Customer return request failed');
+      return reply.code(500).send({ error: { code: 'RETURN_REQUEST_FAILED', message: 'Could not submit return request' } });
+    } finally { client.release(); }
+  });
 
   app.get('/', async (request, reply) => {
     if (!database || !request.identity) return reply.code(503).send({ error: { code: 'ORDERS_UNAVAILABLE', message: 'Orders are unavailable' } });
