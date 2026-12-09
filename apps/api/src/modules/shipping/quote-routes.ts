@@ -6,6 +6,7 @@ import { hashIdempotencyRequest } from '../checkout/idempotency.js';
 import { requireIdentity } from '../identity/oidc.js';
 import { findWarehouseForCart } from '../inventory/warehouse-allocation.js';
 import { config } from '../../config.js';
+import { createManualShippingQuote } from './manual-policy.js';
 
 type Options = { database: Pool | null };
 const quoteSchema = z.strictObject({
@@ -111,16 +112,13 @@ export const shippingQuoteRoutes: FastifyPluginAsync<Options> = async (app, { da
       const cartSnapshotHash = hashIdempotencyRequest(merchandise.rows.map((item) => ({ variantId: item.variantId, quantity: item.quantity, unitPriceMinor: item.unitPriceMinor, gstRate: item.gstRate })));
       // Provider-free shipping: a business-approved flat rate is configured in server secrets.
       // No carrier API is called. If no explicit rate is configured, checkout fails closed.
-      if (config.MANUAL_SHIPPING_FEE_MINOR === undefined) {
+      const shippingQuote = createManualShippingQuote(
+        config.MANUAL_SHIPPING_FEE_MINOR,
+        config.MANUAL_SHIPPING_SERVICE_CODE,
+      );
+      if (!shippingQuote) {
         return reply.code(503).send({ error: { code: 'MANUAL_SHIPPING_POLICY_NOT_CONFIGURED', message: 'Shipping is not configured yet; please contact support' } });
       }
-      const shippingQuote = {
-        provider: 'MANUAL',
-        quoteReference: null,
-        serviceCode: config.MANUAL_SHIPPING_SERVICE_CODE,
-        amountMinor: config.MANUAL_SHIPPING_FEE_MINOR,
-        expiresAt: new Date(Date.now() + 30 * 60 * 1000).toISOString(),
-      };
 
       const shippingTax = calculateGst({
         amountMinor: shippingQuote.amountMinor,
