@@ -125,8 +125,10 @@ export const productMediaAdminRoutes: FastifyPluginAsync<Options> = async (app, 
               expectedBytes: media.byte_size, actualBytes: object.contentLength }), request.id],
           );
           await client.query('COMMIT');
-          try { await deleteMediaObject(media.storage_key); }
-          catch (error) { request.log.warn({ err: error, mediaId: media.id }, 'Rejected media object cleanup failed'); }
+          try {
+            await deleteMediaObject(media.storage_key);
+            await database.query('UPDATE public.product_media SET object_deleted_at = now() WHERE id = $1', [media.id]);
+          } catch (error) { request.log.warn({ err: error, mediaId: media.id }, 'Rejected media object cleanup failed'); }
           return reply.code(422).send({ error: { code: 'MEDIA_OBJECT_MISMATCH', message: 'Uploaded image type or size does not match the upload intent' } });
         }
         await client.query(
@@ -198,8 +200,10 @@ export const productMediaAdminRoutes: FastifyPluginAsync<Options> = async (app, 
         return reply.code(500).send({ error: { code: 'MEDIA_DELETE_FAILED', message: 'Could not remove media' } });
       } finally { client.release(); }
       if (storageKey && mediaStorageEnabled()) {
-        try { await deleteMediaObject(storageKey); }
-        catch (error) { request.log.warn({ err: error, mediaId: mediaId.data }, 'Media object cleanup failed; object is no longer publicly referenced'); }
+        try {
+          await deleteMediaObject(storageKey);
+          await database.query('UPDATE public.product_media SET object_deleted_at = now() WHERE id = $1', [mediaId.data]);
+        } catch (error) { request.log.warn({ err: error, mediaId: mediaId.data }, 'Media object cleanup failed; background cleanup will retry'); }
       }
       return reply.send({ data: { mediaId: mediaId.data, uploadStatus: 'DELETED' } });
     });
