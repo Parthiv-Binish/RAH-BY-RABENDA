@@ -20,7 +20,7 @@ const environmentSchema = z.object({
   RAZORPAY_KEY_ID: z.string().min(1).optional(),
   RAZORPAY_KEY_SECRET: z.string().min(1).optional(),
   MEDIA_S3_ENDPOINT: z.string().url().optional(),
-  MEDIA_S3_REGION: z.string().min(1).default('auto'),
+  MEDIA_S3_REGION: z.string().min(1).default('ap-south-1'),
   MEDIA_S3_BUCKET: z.string().min(1).optional(),
   MEDIA_S3_ACCESS_KEY_ID: z.string().min(1).optional(),
   MEDIA_S3_SECRET_ACCESS_KEY: z.string().min(1).optional(),
