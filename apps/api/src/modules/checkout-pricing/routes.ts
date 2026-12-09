@@ -45,7 +45,7 @@ export const checkoutPricingPolicyRoutes: FastifyPluginAsync<Options> = async (a
     );
     if (!actor.rows[0]) return reply.code(403).send({ error: { code: 'ACTOR_NOT_PROVISIONED', message: 'Staff account is not provisioned' } });
     const state = await database.query(
-      "SELECT id FROM public.states s JOIN public.countries c ON c.id = s.country_id WHERE s.id = $1 AND s.active = true AND c.iso2 = 'IN' AND c.active = true",
+      "SELECT s.id FROM public.states s JOIN public.countries c ON c.id = s.country_id WHERE s.id = $1 AND s.active = true AND c.iso2 = 'IN' AND c.active = true",
       [parsed.data.sellerStateId],
     );
     if (!state.rows[0]) return reply.code(422).send({ error: { code: 'SELLER_STATE_INVALID', message: 'Select an active Indian seller registration state' } });
@@ -94,6 +94,20 @@ export const checkoutPricingPolicyRoutes: FastifyPluginAsync<Options> = async (a
       if (policy.effective_from > today || (policy.effective_to !== null && policy.effective_to < today)) {
         await client.query('ROLLBACK');
         return reply.code(422).send({ error: { code: 'POLICY_NOT_EFFECTIVE', message: 'Policy effective dates must include today before activation' } });
+      }
+      const configuration = await client.query(
+        `SELECT 1 FROM public.checkout_pricing_policies p
+         JOIN public.states s ON s.id = p.seller_state_id AND s.active = true
+         JOIN public.countries c ON c.id = s.country_id AND c.iso2 = 'IN' AND c.active = true
+         JOIN public.tax_categories tc ON tc.id = p.shipping_tax_category_id AND tc.active = true AND tc.gst_rate IS NOT NULL
+           AND (tc.effective_from IS NULL OR tc.effective_from <= CURRENT_DATE)
+           AND (tc.effective_to IS NULL OR tc.effective_to >= CURRENT_DATE)
+         WHERE p.id = $1`,
+        [policyId.data],
+      );
+      if (!configuration.rows[0]) {
+        await client.query('ROLLBACK');
+        return reply.code(422).send({ error: { code: 'POLICY_CONFIGURATION_INVALID', message: 'Seller state or shipping GST category is no longer active and valid' } });
       }
       await client.query("UPDATE public.checkout_pricing_policies SET status = 'RETIRED' WHERE status = 'ACTIVE'");
       const activated = await client.query(
