@@ -85,10 +85,19 @@ export const catalogueRoutes: FastifyPluginAsync<Options> = async (app, { databa
       );
       const product = productResult.rows[0];
       if (!product) return reply.code(404).send({ error: { code: 'PRODUCT_NOT_FOUND', message: 'Product not found' } });
-      const [categories, variants, media] = await Promise.all([
+      const [categories, productAttributes, variants, media] = await Promise.all([
         database.query(
           `SELECT c.name, c.slug FROM public.product_category_map pcm JOIN public.categories c ON c.id = pcm.category_id
            WHERE pcm.product_id = $1 AND c.active = true ORDER BY pcm.is_primary DESC, c.name`, [product.id],
+        ),
+        database.query(
+          `SELECT ad.code, ad.label,
+            COALESCE(av.label, pav.value_text, pav.value_number::text, pav.value_boolean::text, pav.value_date::text) AS value
+           FROM public.product_attribute_values pav
+           JOIN public.attribute_definitions ad ON ad.id = pav.attribute_id
+           LEFT JOIN public.attribute_values av ON av.id = pav.attribute_value_id
+           WHERE pav.product_id = $1 ORDER BY ad.sort_order, ad.label`,
+          [product.id],
         ),
         database.query(
           `SELECT pv.id, pv.sku, pv.variant_name AS "variantName", pv.weight_g AS "weightG",
@@ -106,7 +115,7 @@ export const catalogueRoutes: FastifyPluginAsync<Options> = async (app, { databa
            FROM public.product_media WHERE product_id = $1 AND visibility = 'PUBLIC' ORDER BY sort_order`, [product.id],
         ),
       ]);
-      return reply.header('Cache-Control', 'public, s-maxage=30, stale-while-revalidate=120').send({ data: { ...product, categories: categories.rows, variants: variants.rows, media: media.rows } });
+      return reply.header('Cache-Control', 'public, s-maxage=30, stale-while-revalidate=120').send({ data: { ...product, categories: categories.rows, attributes: productAttributes.rows, variants: variants.rows, media: media.rows } });
     } catch (error) {
       app.log.error({ err: error }, 'Failed to read product detail');
       return reply.code(503).send({ error: { code: 'CATALOGUE_UNAVAILABLE', message: 'Catalogue is temporarily unavailable' } });
