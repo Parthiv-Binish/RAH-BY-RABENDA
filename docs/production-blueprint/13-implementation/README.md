@@ -72,3 +72,5 @@ Implementation is tracked separately from the production blueprint. Each phase m
 - Phase 29 production release gates: added an evidence-driven go/no-go checklist covering business-owned Neon provisioning, least-privilege roles, backup/restore, OIDC/MFA verification, application security, privacy/India compliance, commerce UAT, observability and rollback. Production remains blocked until each gate has owner-reviewed evidence; this phase does not claim legal compliance or production readiness.
 
 - Phase 30 admin workspace completion: added a protected catch-all catalogue proxy, a maker-checker price approval queue, and an accurate OIDC implementation guide. Product editing, variants, media, attributes, CSV import, publish/archive, operations dashboards and end-to-end IdP UAT remain open.
+
+- Phase 31 operations workspace: added protected staff API proxy and read-only order, support/SLA, shipment, return and cancellation queues. Dedicated operational write forms, privacy case dashboard and role-specific UAT remain open.
