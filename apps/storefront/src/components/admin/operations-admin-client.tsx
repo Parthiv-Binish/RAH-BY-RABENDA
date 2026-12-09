@@ -10,6 +10,7 @@ type Ticket = { id: string; ticketNumber: string; subject: string; category: str
 type Shipment = { id: string; shipmentNumber: string; orderNumber: string; courierCode: string; trackingNumber?: string | null; status: string; createdAt: string };
 type ReturnRequest = { returnRequestId: string; returnNumber: string; orderNumber: string; reason: string; status: string; requestedAt: string; itemCount: number };
 type Cancellation = { requestId: string; orderNumber: string; orderStatus: string; paymentStatus: string; grandTotalMinor: string; reason: string; status: string; requestedAt: string };
+type Warehouse = { id: string; code: string; name: string };
 type StockBalance = { id: string; productCode: string; productName: string; sku: string; warehouseCode: string; warehouseName: string; onHandQty: number; reservedQty: number; blockedQty: number; availableQty: number; lowStock: boolean; updatedAt: string };
 
 function date(value: string) {
@@ -29,6 +30,8 @@ export function OperationsAdminClient() {
   const [returns, setReturns] = useState<ReturnRequest[]>([]);
   const [cancellations, setCancellations] = useState<Cancellation[]>([]);
   const [stockBalances, setStockBalances] = useState<StockBalance[]>([]);
+  const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
+  const [selectedWarehouseId, setSelectedWarehouseId] = useState('');
   const [unavailable, setUnavailable] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -43,14 +46,20 @@ export function OperationsAdminClient() {
         router.replace('/admin/login');
         return;
       }
-      const endpoints = [
+      const warehouseResponse = await fetch('/api/admin/operations/inventory/warehouses', { cache: 'no-store' });
+      const warehousePayload = await warehouseResponse.json() as Envelope<Warehouse[]>;
+      const accessibleWarehouses = warehouseResponse.ok ? warehousePayload.data ?? [] : [];
+      setWarehouses(accessibleWarehouses);
+      const selectedWarehouse = accessibleWarehouses.find((item) => item.id === selectedWarehouseId) ?? accessibleWarehouses[0];
+      if (selectedWarehouse && selectedWarehouse.id !== selectedWarehouseId) setSelectedWarehouseId(selectedWarehouse.id);
+      const endpoints: Array<[string, string]> = [
         ['Orders', '/api/admin/operations/orders'],
         ['Support', '/api/admin/operations/support/tickets'],
         ['Shipments', '/api/admin/operations/shipments'],
         ['Returns', '/api/admin/operations/returns'],
         ['Cancellations', '/api/admin/operations/orders/cancellations'],
-        ['Inventory', '/api/admin/operations/inventory/balances?limit=200'],
-      ] as const;
+      ];
+      if (selectedWarehouse) endpoints.push(['Inventory', `/api/admin/operations/inventory/balances?warehouseId=${encodeURIComponent(selectedWarehouse.id)}&limit=200`]);
       const responses = await Promise.all(endpoints.map(async ([label, url]) => {
         try {
           const response = await fetch(url, { cache: 'no-store' });
@@ -61,6 +70,7 @@ export function OperationsAdminClient() {
         }
       }));
       const missing = responses.filter((item) => !item.ok).map((item) => item.label);
+      if (!warehouseResponse.ok && !missing.includes('Inventory')) missing.push('Inventory');
       setUnavailable(missing);
       const byLabel = new Map(responses.map((item) => [item.label, item.data]));
       setOrders((byLabel.get('Orders') ?? []) as Order[]);
@@ -74,7 +84,7 @@ export function OperationsAdminClient() {
     } finally {
       setLoading(false);
     }
-  }, [router]);
+  }, [router, selectedWarehouseId]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -119,7 +129,8 @@ export function OperationsAdminClient() {
         </section>
         <section className="admin-panel admin-product-list">
           <div className="admin-list-heading"><div><p className="eyebrow">WAREHOUSE CONTROL</p><h2>Stock balances</h2></div><span>{stockBalances.length}</span></div>
-          {stockBalances.length === 0 ? <p>No inventory balances are available to this account, or warehouse scope is required.</p> : <div className="admin-table-wrap"><table><thead><tr><th>Product / SKU</th><th>Warehouse</th><th>On hand / reserved</th><th>Available</th></tr></thead><tbody>
+          {warehouses.length > 0 && <label>Warehouse scope<select value={selectedWarehouseId} onChange={(event) => setSelectedWarehouseId(event.target.value)}>{warehouses.map((warehouse) => <option key={warehouse.id} value={warehouse.id}>{warehouse.name} ({warehouse.code})</option>)}</select></label>}
+          {stockBalances.length === 0 ? <p>No inventory balances are recorded for this warehouse.</p> : <div className="admin-table-wrap"><table><thead><tr><th>Product / SKU</th><th>Warehouse</th><th>On hand / reserved</th><th>Available</th></tr></thead><tbody>
             {stockBalances.map((item) => <tr key={item.id}><td><strong>{item.productName}</strong><small>{item.productCode} · {item.sku}</small></td><td>{item.warehouseName}<small>{item.warehouseCode}</small></td><td>{item.onHandQty} / {item.reservedQty}<small>{item.blockedQty} blocked</small></td><td>{item.lowStock ? <span className="admin-status admin-status-error">{item.availableQty} · Low stock</span> : item.availableQty}</td></tr>)}
           </tbody></table></div>}
         </section>
