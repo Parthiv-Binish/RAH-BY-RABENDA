@@ -24,7 +24,7 @@ export function parseCsv(source: string): ParsedCsv {
       records.push({ rowNumber: rowStart, values });
     }
     values = [];
-    rowStart = line + 1;
+    rowStart = line;
   };
 
   for (let index = 0; index < input.length; index += 1) {
