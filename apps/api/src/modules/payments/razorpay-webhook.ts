@@ -96,7 +96,6 @@ export const razorpayWebhookRoutes: FastifyPluginAsync<Options> = async (app, { 
                  status = $2, updated_at = now() WHERE id = $3`,
               [payment.id, targetStatus, row.id],
             );
-            const orderPaymentStatus = targetStatus;
             if (targetStatus === 'CAPTURED') {
               await client.query(
                 "UPDATE public.orders SET payment_status = 'CAPTURED', updated_at = now() WHERE id = $1 AND payment_status IN ('PENDING','AUTHORIZED')",
@@ -113,7 +112,6 @@ export const razorpayWebhookRoutes: FastifyPluginAsync<Options> = async (app, { 
                 [row.order_id],
               );
             }
-            void orderPaymentStatus;
             processingStatus = 'PROCESSED';
           } else {
             processingStatus = 'IGNORED';
