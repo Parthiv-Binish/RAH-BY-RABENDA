@@ -13,7 +13,10 @@ const environmentSchema = z.object({
   HOST: z.string().default('0.0.0.0'),
   LOG_LEVEL: z.string().default('info'),
   WEB_BASE_URL: z.string().url().default('http://localhost:3000'),
+  // Neon DATABASE_URL is the pooled endpoint for application traffic.
   DATABASE_URL: z.string().min(1).optional(),
+  // Direct/unpooled endpoint is reserved for schema migrations and maintenance.
+  DATABASE_URL_UNPOOLED: z.preprocess((value) => value === '' ? undefined : value, z.string().min(1).optional()),
   DATABASE_SSL: z.enum(['true','false']).default('false').transform((value) => value === 'true'),
   REDIS_URL: z.string().url().optional(),
   OIDC_ISSUER_URL: z.string().url().optional(),
@@ -44,6 +47,9 @@ const environmentSchema = z.object({
   }
   if (value.NODE_ENV === 'production' && value.MEDIA_PUBLIC_BASE_URL && !value.MEDIA_PUBLIC_BASE_URL.startsWith('https://')) {
     context.addIssue({ code: 'custom', path: ['MEDIA_PUBLIC_BASE_URL'], message: 'Public media base URL must use HTTPS in production' });
+  }
+  if (value.NODE_ENV === 'production' && !value.DATABASE_URL) {
+    context.addIssue({ code: 'custom', path: ['DATABASE_URL'], message: 'A Neon pooled DATABASE_URL is required in production' });
   }
   if (value.NODE_ENV === 'production' && value.DATABASE_URL && !value.DATABASE_SSL) {
     context.addIssue({ code: 'custom', path: ['DATABASE_SSL'], message: 'Database TLS is required in production' });
