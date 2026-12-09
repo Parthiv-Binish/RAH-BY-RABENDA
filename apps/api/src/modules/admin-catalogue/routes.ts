@@ -250,11 +250,12 @@ export const adminCatalogueRoutes: FastifyPluginAsync<Options> = async (app, { d
           p.name AS "productName", pv.id AS "variantId", pv.sku, pv.variant_name AS "variantName",
           pp.amount_minor::text AS "priceMinor", pp.compare_at_minor::text AS "compareAtMinor",
           pp.effective_from AS "effectiveFrom", pp.created_at AS "submittedAt",
-          maker.id AS "makerId", maker.display_name AS "makerName"
+          maker.id AS "makerId", staff.employee_code AS "makerEmployeeCode"
          FROM public.product_prices pp
          JOIN public.product_variants pv ON pv.id = pp.variant_id
          JOIN public.products p ON p.id = pv.product_id
          LEFT JOIN public.app_users maker ON maker.id = pp.created_by
+         LEFT JOIN public.staff_profiles staff ON staff.user_id = maker.id
          WHERE pp.approved_at IS NULL AND pp.effective_to IS NULL
          ORDER BY pp.created_at ASC, pp.id ASC
          LIMIT 100`,
