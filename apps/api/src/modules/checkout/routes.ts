@@ -68,11 +68,11 @@ export const checkoutRoutes: FastifyPluginAsync<Options> = async (app, { databas
       const lines = await database.query<{
         variantId: string; sku: string | null; productName: string | null; variantName: string | null;
         variantStatus: string | null; productStatus: string | null;
-        quantity: number; unitPriceMinor: string | null; gstRate: string | null; taxCategoryCode: string | null;
+        quantity: number; weightGrams: number | null; unitPriceMinor: string | null; gstRate: string | null; taxCategoryCode: string | null;
         availableQuantity: string;
       }>(
         `SELECT ci.variant_id AS "variantId", pv.sku, p.name AS "productName", pv.variant_name AS "variantName",
-          pv.status AS "variantStatus", p.status AS "productStatus", ci.quantity,
+          pv.status AS "variantStatus", p.status AS "productStatus", pv.weight_g AS "weightGrams", ci.quantity,
           (SELECT pp.amount_minor FROM public.product_prices pp
            WHERE pp.variant_id = pv.id AND pp.effective_from <= now()
              AND (pp.effective_to IS NULL OR pp.effective_to > now())
@@ -95,11 +95,23 @@ export const checkoutRoutes: FastifyPluginAsync<Options> = async (app, { databas
       if (lines.rows.length === 0) blockers.push({ code: 'CART_EMPTY', message: 'Your cart is empty' });
       let subtotalMinor = 0;
       let taxMinor = 0;
+      let shipmentWeightGrams = 0;
+      let shipmentWeightComplete = true;
       let taxCalculationComplete = taxPolicy !== null;
       const items = lines.rows.map((line) => {
         const quantity = Number(line.quantity);
         const unitPriceMinor = line.unitPriceMinor === null ? null : Number(line.unitPriceMinor);
         const availableQuantity = Number(line.availableQuantity);
+        if (line.weightGrams === null || !Number.isSafeInteger(Number(line.weightGrams)) || Number(line.weightGrams) <= 0) {
+          shipmentWeightComplete = false;
+          blockers.push({ code: 'PRODUCT_WEIGHT_MISSING', message: 'A cart item is missing a valid shipping weight', variantId: line.variantId });
+        } else {
+          const lineWeight = Number(line.weightGrams) * quantity;
+          if (!Number.isSafeInteger(lineWeight) || !Number.isSafeInteger(shipmentWeightGrams + lineWeight)) {
+            shipmentWeightComplete = false;
+            blockers.push({ code: 'SHIPMENT_WEIGHT_OUT_OF_RANGE', message: 'Shipment weight exceeds the supported range', variantId: line.variantId });
+          } else shipmentWeightGrams += lineWeight;
+        }
         let lineSubtotalMinor: number | null = null;
         let gstBreakdown: ReturnType<typeof calculateGst> | null = null;
         if (line.variantStatus !== 'ACTIVE' || line.productStatus !== 'ACTIVE') {
@@ -153,6 +165,7 @@ export const checkoutRoutes: FastifyPluginAsync<Options> = async (app, { databas
 
       return reply.send({ data: {
         currency: 'INR', subtotalMinor, taxMinor: taxCalculationComplete ? taxMinor : null,
+        shipmentWeightGrams: shipmentWeightComplete ? shipmentWeightGrams : null,
         amountBeforeShippingMinor,
         taxPolicy: taxPolicy ? { code: taxPolicy.code, priceTaxMode: taxPolicy.price_tax_mode,
           sellerStateId: taxPolicy.seller_state_id, shippingTaxCategoryCode: taxPolicy.shipping_tax_category_code,
