@@ -70,6 +70,22 @@ export const razorpayCheckoutRoutes: FastifyPluginAsync<Options> = async (app, {
         await client.query('ROLLBACK');
         return reply.code(422).send({ error: { code: 'ORDER_AMOUNT_INVALID', message: 'Order amount is invalid' } });
       }
+      const reservationState = await client.query<{ active_count: string; item_count: string }>(
+        `SELECT
+          (SELECT count(*) FROM public.stock_reservations WHERE order_id = $1 AND status = 'ACTIVE')::text AS active_count,
+          (SELECT count(*) FROM public.order_items WHERE order_id = $1)::text AS item_count`,
+        [order.id],
+      );
+      if (!reservationState.rows[0] || Number(reservationState.rows[0].active_count) !== Number(reservationState.rows[0].item_count)
+        || Number(reservationState.rows[0].item_count) === 0) {
+        await client.query('ROLLBACK');
+        return reply.code(409).send({ error: { code: 'STOCK_RESERVATION_EXPIRED', message: 'Order stock reservation is no longer active; contact support before payment' } });
+      }
+      await client.query(
+        `UPDATE public.stock_reservations SET expires_at = GREATEST(expires_at, now() + interval '15 minutes')
+         WHERE order_id = $1 AND status = 'ACTIVE'`,
+        [order.id],
+      );
 
       const existing = await client.query<{
         id: string; provider_order_id: string | null; amount_minor: string; status: string;
