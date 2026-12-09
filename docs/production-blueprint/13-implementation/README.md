@@ -46,3 +46,5 @@ Implementation is tracked separately from the production blueprint. Each phase m
 - Phase 16 payment resilience: tested Razorpay attempt policy, reuse of pending provider orders, retry after failed/cancelled attempts, order payment-state reset with event/audit trail, amount consistency and a three-attempt ceiling implemented; customer-facing payment UI and live provider verification remain pending.
 
 - Phase 17 customer address book: full replacement update endpoint with ownership locking, active Indian postal/post-office validation, safe default shipping/billing switching, immutable order address snapshots and schema validation tests implemented; customer UI and integration testing against a configured identity provider remain pending.
+
+- Phase 18 privacy-safe address audit: create, update and deactivate operations now append transactional audit records containing only address IDs, address type and default flags; recipient names, phone numbers and address lines are excluded from audit metadata.

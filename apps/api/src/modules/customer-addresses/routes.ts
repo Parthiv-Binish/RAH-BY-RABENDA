@@ -100,6 +100,14 @@ export const customerAddressRoutes: FastifyPluginAsync<Options> = async (app, { 
           place.locality, place.city, place.district, place.state, place.country_id,
           parsed.data.isDefaultShipping, parsed.data.isDefaultBilling],
       );
+      const addressId = (inserted.rows[0] as { id?: string } | undefined)?.id;
+      if (!addressId) throw new Error('Customer address insert returned no id');
+      await client.query(
+        `INSERT INTO public.audit_logs (actor_id, action, entity_type, entity_id, after_json, reason)
+         VALUES ($1,'CUSTOMER_ADDRESS_CREATED','CUSTOMER_ADDRESS',$2,$3::jsonb,'Customer created a saved address')`,
+        [customerId, addressId, JSON.stringify({ addressType: parsed.data.addressType,
+          isDefaultShipping: parsed.data.isDefaultShipping, isDefaultBilling: parsed.data.isDefaultBilling })],
+      );
       await client.query('COMMIT');
       return reply.code(201).send({ data: inserted.rows[0] });
     } catch (error) {
@@ -171,6 +179,12 @@ export const customerAddressRoutes: FastifyPluginAsync<Options> = async (app, { 
           place.post_office_id, place.locality, place.city, place.district, place.state, place.country_id,
           parsed.data.isDefaultShipping, parsed.data.isDefaultBilling],
       );
+      await client.query(
+        `INSERT INTO public.audit_logs (actor_id, action, entity_type, entity_id, after_json, reason)
+         VALUES ($1,'CUSTOMER_ADDRESS_UPDATED','CUSTOMER_ADDRESS',$2,$3::jsonb,'Customer updated a saved address')`,
+        [customerId, parsedId.data, JSON.stringify({ addressType: parsed.data.addressType,
+          isDefaultShipping: parsed.data.isDefaultShipping, isDefaultBilling: parsed.data.isDefaultBilling })],
+      );
       await client.query('COMMIT');
       return reply.send({ data: updated.rows[0] });
     } catch (error) {
@@ -186,12 +200,30 @@ export const customerAddressRoutes: FastifyPluginAsync<Options> = async (app, { 
     if (!parsedId.success) return reply.code(400).send({ error: { code: 'VALIDATION_ERROR', message: 'Invalid address id' } });
     const customerId = await resolveCustomer(database, request.identity.issuer, request.identity.subject);
     if (!customerId) return reply.code(403).send({ error: { code: 'CUSTOMER_NOT_PROVISIONED', message: 'Customer account is not provisioned' } });
-    const result = await database.query(
-      `UPDATE public.customer_addresses SET status = 'INACTIVE', is_default_shipping = false, is_default_billing = false, updated_at = now()
-       WHERE id = $1 AND customer_id = $2 AND status = 'ACTIVE' RETURNING id`,
-      [parsedId.data, customerId],
-    );
-    if (!result.rows[0]) return reply.code(404).send({ error: { code: 'ADDRESS_NOT_FOUND', message: 'Address not found' } });
-    return reply.code(204).send();
+    const client = await database.connect();
+    try {
+      await client.query('BEGIN');
+      const result = await client.query(
+        `UPDATE public.customer_addresses SET status = 'INACTIVE', is_default_shipping = false,
+          is_default_billing = false, updated_at = now()
+         WHERE id = $1 AND customer_id = $2 AND status = 'ACTIVE' RETURNING id`,
+        [parsedId.data, customerId],
+      );
+      if (!result.rows[0]) {
+        await client.query('ROLLBACK');
+        return reply.code(404).send({ error: { code: 'ADDRESS_NOT_FOUND', message: 'Address not found' } });
+      }
+      await client.query(
+        `INSERT INTO public.audit_logs (actor_id, action, entity_type, entity_id, after_json, reason)
+         VALUES ($1,'CUSTOMER_ADDRESS_DEACTIVATED','CUSTOMER_ADDRESS',$2,$3::jsonb,'Customer removed a saved address')`,
+        [customerId, parsedId.data, JSON.stringify({ status: 'INACTIVE', isDefaultShipping: false, isDefaultBilling: false })],
+      );
+      await client.query('COMMIT');
+      return reply.code(204).send();
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      request.log.error({ err: error }, 'Customer address deactivation failed');
+      return reply.code(500).send({ error: { code: 'ADDRESS_DELETE_FAILED', message: 'Could not remove address' } });
+    } finally { client.release(); }
   });
 };
