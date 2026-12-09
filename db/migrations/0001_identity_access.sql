@@ -1,15 +1,17 @@
--- Identity/access foundation. UUID auth subjects are mapped from a verified OIDC subject by the API.
+-- Identity/access foundation. auth_subject is unique within an OIDC issuer.
 -- Do not grant browser roles direct access to these tables. The API uses a dedicated DB role.
 
 CREATE SCHEMA IF NOT EXISTS app_private;
 
 CREATE TABLE IF NOT EXISTS public.app_users (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  auth_subject text NOT NULL UNIQUE,
+  auth_issuer text NOT NULL,
+  auth_subject text NOT NULL,
   user_type text NOT NULL CHECK (user_type IN ('CUSTOMER', 'STAFF', 'SERVICE')),
   status text NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'SUSPENDED', 'CLOSED')),
   created_at timestamptz NOT NULL DEFAULT now(),
-  updated_at timestamptz NOT NULL DEFAULT now()
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (auth_issuer, auth_subject)
 );
 
 CREATE TABLE IF NOT EXISTS public.staff_profiles (
@@ -95,24 +97,18 @@ CREATE TABLE IF NOT EXISTS public.consent_events (
   evidence jsonb NOT NULL DEFAULT '{}'::jsonb,
   created_at timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX IF NOT EXISTS consent_events_user_purpose_created_idx
-  ON public.consent_events(user_id, purpose, channel, created_at DESC);
+CREATE INDEX IF NOT EXISTS consent_events_user_purpose_created_idx ON public.consent_events(user_id, purpose, channel, created_at DESC);
 
 CREATE OR REPLACE FUNCTION app_private.reject_immutable_mutation()
-RETURNS trigger
-LANGUAGE plpgsql
-AS $$
+RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   RAISE EXCEPTION 'Records in % are append-only', TG_TABLE_NAME USING ERRCODE = '55000';
 END;
 $$;
-
 DROP TRIGGER IF EXISTS audit_logs_immutable ON public.audit_logs;
-CREATE TRIGGER audit_logs_immutable BEFORE UPDATE OR DELETE ON public.audit_logs
-  FOR EACH ROW EXECUTE FUNCTION app_private.reject_immutable_mutation();
+CREATE TRIGGER audit_logs_immutable BEFORE UPDATE OR DELETE ON public.audit_logs FOR EACH ROW EXECUTE FUNCTION app_private.reject_immutable_mutation();
 DROP TRIGGER IF EXISTS consent_events_immutable ON public.consent_events;
-CREATE TRIGGER consent_events_immutable BEFORE UPDATE OR DELETE ON public.consent_events
-  FOR EACH ROW EXECUTE FUNCTION app_private.reject_immutable_mutation();
+CREATE TRIGGER consent_events_immutable BEFORE UPDATE OR DELETE ON public.consent_events FOR EACH ROW EXECUTE FUNCTION app_private.reject_immutable_mutation();
 
 -- Default-deny browser access. API connections must use a dedicated server-side role.
 ALTER TABLE public.app_users ENABLE ROW LEVEL SECURITY;
@@ -123,22 +119,15 @@ ALTER TABLE public.role_permissions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.user_roles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.audit_logs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.consent_events ENABLE ROW LEVEL SECURITY;
-
-REVOKE ALL ON public.app_users, public.staff_profiles, public.roles, public.permissions,
-  public.role_permissions, public.user_roles, public.audit_logs, public.consent_events FROM PUBLIC;
-
-DO $$
-BEGIN
+REVOKE ALL ON public.app_users, public.staff_profiles, public.roles, public.permissions, public.role_permissions, public.user_roles, public.audit_logs, public.consent_events FROM PUBLIC;
+DO $$ BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
-    REVOKE ALL ON public.app_users, public.staff_profiles, public.roles, public.permissions,
-      public.role_permissions, public.user_roles, public.audit_logs, public.consent_events FROM anon;
+    REVOKE ALL ON public.app_users, public.staff_profiles, public.roles, public.permissions, public.role_permissions, public.user_roles, public.audit_logs, public.consent_events FROM anon;
   END IF;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
-    REVOKE ALL ON public.app_users, public.staff_profiles, public.roles, public.permissions,
-      public.role_permissions, public.user_roles, public.audit_logs, public.consent_events FROM authenticated;
+    REVOKE ALL ON public.app_users, public.staff_profiles, public.roles, public.permissions, public.role_permissions, public.user_roles, public.audit_logs, public.consent_events FROM authenticated;
   END IF;
-END;
-$$;
+END $$;
 
 COMMENT ON TABLE public.audit_logs IS 'Append-only security and business audit trail; redact PII before writing snapshots.';
 COMMENT ON TABLE public.consent_events IS 'Append-only purpose/channel consent evidence; derive current status from latest event.';
