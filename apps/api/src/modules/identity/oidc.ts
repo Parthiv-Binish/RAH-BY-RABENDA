@@ -1,5 +1,5 @@
 import { createRemoteJWKSet, jwtVerify } from 'jose';
-import type { preHandlerHookHandler } from 'fastify';
+import type { preHandlerAsyncHookHandler } from 'fastify';
 import { config } from '../../config.js';
 
 export type VerifiedIdentity = { subject: string; issuer: string; amr: string[]; acr: string | null };
