@@ -111,6 +111,7 @@ export const cancellationAdminRoutes: FastifyPluginAsync<Options> = async (app, 
           return reply.code(409).send({ error: { code: 'PAYMENT_STATE_MISMATCH', message: 'Payment records require reconciliation before cancellation' } });
         }
         if (paymentState === 'CAPTURED' && cancellation.payment_status === 'CAPTURED') {
+          if (!paymentTransaction) throw new Error('Captured payment transaction is missing');
           const refundKey = hashIdempotencyRequest({ cancellationRequestId: cancellation.id, kind: 'FULL_ORDER_CANCELLATION_REFUND' });
           const refund = await client.query<{ id: string }>(
             `INSERT INTO public.refund_requests
