@@ -25,6 +25,7 @@ export type OrderTotals = {
 export function calculateOrderTotals(
   items: readonly Pick<OrderLineInput, 'quantity' | 'unitPriceMinor' | 'discountMinor' | 'taxMinor'>[],
   shippingMinor: number,
+  priceTaxMode: 'INCLUSIVE' | 'EXCLUSIVE' = 'EXCLUSIVE',
 ): OrderTotals {
   if (!Number.isSafeInteger(shippingMinor) || shippingMinor < 0) throw new TypeError('Shipping amount must be a non-negative integer in paise');
   let subtotalMinor = 0;
@@ -43,7 +44,7 @@ export function calculateOrderTotals(
   }
   if (items.length === 0) throw new TypeError('An order must contain at least one item');
   if (discountMinor > subtotalMinor) throw new TypeError('Order discount cannot exceed subtotal');
-  const itemsTotalMinor = subtotalMinor - discountMinor + taxMinor;
+  const itemsTotalMinor = subtotalMinor - discountMinor + (priceTaxMode === 'INCLUSIVE' ? 0 : taxMinor);
   const grandTotalMinor = itemsTotalMinor + shippingMinor;
   if (!Number.isSafeInteger(itemsTotalMinor) || !Number.isSafeInteger(grandTotalMinor) || grandTotalMinor <= 0) {
     throw new RangeError('Order total is outside the supported range');
@@ -59,6 +60,7 @@ export type CreateOrderInput = {
   customerNote?: string | null;
   items: OrderLineInput[];
   totals: OrderTotals;
+  priceTaxMode: 'INCLUSIVE' | 'EXCLUSIVE';
   shippingAddressSnapshot: Record<string, unknown>;
   billingAddressSnapshot: Record<string, unknown>;
   reservations: ReservationRequest[];
@@ -73,7 +75,7 @@ export async function createOrderFromValidatedCheckout(
   input: CreateOrderInput,
 ): Promise<CreatedOrder> {
   if (!input.idempotencyKey || input.idempotencyKey.length > 200) throw new TypeError('Order idempotency key is invalid');
-  const recomputed = calculateOrderTotals(input.items, input.totals.shippingMinor);
+  const recomputed = calculateOrderTotals(input.items, input.totals.shippingMinor, input.priceTaxMode);
   if (Object.keys(recomputed).some((key) => recomputed[key as keyof OrderTotals] !== input.totals[key as keyof OrderTotals])) throw new TypeError('Order totals do not match line items');
   if (!(input.reservationExpiresAt instanceof Date) || !Number.isFinite(input.reservationExpiresAt.getTime()) || input.reservationExpiresAt.getTime() <= Date.now()) throw new TypeError('Stock reservation expiry must be in the future');
   const reservationQuantity = new Map<string, number>();
@@ -89,18 +91,18 @@ export async function createOrderFromValidatedCheckout(
   const inserted = await client.query<{ id: string; order_number: string }>(
     `INSERT INTO public.orders
       (order_number, customer_id, channel, subtotal_minor, discount_minor, tax_minor, shipping_minor,
-       grand_total_minor, customer_note, idempotency_key)
-     VALUES ($1,$2,'WEB',$3,$4,$5,$6,$7,$8,$9)
+       grand_total_minor, customer_note, idempotency_key, prices_tax_inclusive)
+     VALUES ($1,$2,'WEB',$3,$4,$5,$6,$7,$8,$9,$10)
      RETURNING id, order_number`,
     [input.orderNumber, input.customerId, input.totals.subtotalMinor, input.totals.discountMinor,
       input.totals.taxMinor, input.totals.shippingMinor, input.totals.grandTotalMinor,
-      input.customerNote ?? null, input.idempotencyKey],
+      input.customerNote ?? null, input.idempotencyKey, input.priceTaxMode === 'INCLUSIVE'],
   );
   const order = inserted.rows[0];
   if (!order) throw new Error('Order insert returned no row');
 
   for (const item of input.items) {
-    const lineTotalMinor = item.unitPriceMinor * item.quantity - item.discountMinor + item.taxMinor;
+    const lineTotalMinor = item.unitPriceMinor * item.quantity - item.discountMinor + (input.priceTaxMode === 'INCLUSIVE' ? 0 : item.taxMinor);
     await client.query(
       `INSERT INTO public.order_items
         (order_id, product_id, variant_id, sku_snapshot, product_name_snapshot, variant_snapshot,
