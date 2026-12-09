@@ -20,3 +20,10 @@ Implementation is tracked separately from the production blueprint. Each phase m
 - Add migrations and RLS/authz tests with every database feature.
 - No real secrets, production PII or live payment credentials in Git.
 - Do not claim legal compliance until the actual implementation and notices are reviewed and tested.
+- Keep unresolved provider, legal and commercial decisions documented; use safe disabled defaults.
+
+## Current phase status
+- Phase 0 discovery: existing blueprint reviewed; owner-specific commercial decisions remain open.
+- Phase 1 foundation: workspace and CI scaffold committed; runner validation pending.
+- Phase 2 identity/access: schema and authorization foundation in progress; provider and route enforcement pending.
+- Phases 3–9: not started.
