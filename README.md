@@ -19,3 +19,8 @@ Project documentation and implementation requirements for the RAH BY RABENDA dig
 7. Re-check applicable Indian laws, commencement dates, platform rules and vendor contracts before production launch.
 
 > These documents are engineering/product requirements and draft templates, not legal advice or a claim of legal compliance. Replace all placeholders with verified business details and have Indian counsel review the final customer-facing notices.
+
+
+## Production project blueprint
+
+The detailed production planning pack is maintained in [docs/production-blueprint](docs/production-blueprint/README.md). It covers business requirements, stakeholders/RACI, workflows, architecture and hosting, database/table design, master data, UI/UX, page-by-page specifications, admin/CRM/POS, integrations, security, delivery phases, testing, production operations, assets, open decisions and API/events.
