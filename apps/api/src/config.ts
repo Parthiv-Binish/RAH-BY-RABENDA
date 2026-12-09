@@ -4,6 +4,9 @@ import { z } from 'zod';
 
 dotenv.config({ path: resolve(process.cwd(), '../../.env') });
 
+const optionalEnvString = z.preprocess((value) => value === '' ? undefined : value, z.string().min(1).optional());
+const optionalEnvUrl = z.preprocess((value) => value === '' ? undefined : value, z.string().url().optional());
+
 const environmentSchema = z.object({
   NODE_ENV: z.enum(['development','test','production']).default('development'),
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
@@ -19,12 +22,12 @@ const environmentSchema = z.object({
   RAZORPAY_WEBHOOK_SECRET: z.string().min(1).optional(),
   RAZORPAY_KEY_ID: z.string().min(1).optional(),
   RAZORPAY_KEY_SECRET: z.string().min(1).optional(),
-  MEDIA_S3_ENDPOINT: z.string().url().optional(),
+  MEDIA_S3_ENDPOINT: optionalEnvUrl,
   MEDIA_S3_REGION: z.string().min(1).default('ap-south-1'),
-  MEDIA_S3_BUCKET: z.string().min(1).optional(),
-  MEDIA_S3_ACCESS_KEY_ID: z.string().min(1).optional(),
-  MEDIA_S3_SECRET_ACCESS_KEY: z.string().min(1).optional(),
-  MEDIA_PUBLIC_BASE_URL: z.string().url().optional(),
+  MEDIA_S3_BUCKET: optionalEnvString,
+  MEDIA_S3_ACCESS_KEY_ID: optionalEnvString,
+  MEDIA_S3_SECRET_ACCESS_KEY: optionalEnvString,
+  MEDIA_PUBLIC_BASE_URL: optionalEnvUrl,
   MEDIA_UPLOAD_URL_TTL_SECONDS: z.coerce.number().int().min(60).max(900).default(300),
   MEDIA_PRIVATE_URL_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(300),
 }).superRefine((value, context) => {
