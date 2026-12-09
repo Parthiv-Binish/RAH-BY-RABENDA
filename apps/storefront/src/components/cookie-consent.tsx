@@ -23,16 +23,16 @@ export function CookieConsent() {
         setPreferences(restored);
         setDraft(restored);
       }
-    } catch { localStorage.removeItem(STORAGE_KEY); }
+    } catch { /* If storage is unavailable, keep optional choices disabled and show the banner. */ }
     setReady(true);
   }, []);
 
   async function save(next: Preferences) {
     setPreferences(next);
     setDraft(next);
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...next, policyVersion: POLICY_VERSION, savedAt: new Date().toISOString() })); } catch { setReceipt('Your browser could not store this preference. Optional trackers remain disabled.'); }
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...next, policyVersion: POLICY_VERSION, savedAt: new Date().toISOString() })); }
+    catch { setReceipt('Your browser could not store this preference. Optional trackers remain disabled.'); }
     setEditing(false);
-    setReceipt('');
     try {
       const response = await fetch(`${process.env.NEXT_PUBLIC_API_BASE_URL ?? 'http://localhost:4000'}/api/v1/privacy/cookie-consent`, {
         method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
