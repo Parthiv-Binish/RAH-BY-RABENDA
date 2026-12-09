@@ -68,7 +68,9 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(customerSupportRoutes, { prefix: '/api/v1/customer/support', database });
   await app.register(supportAdminRoutes, { prefix: '/api/v1/admin/support', database });
   await app.register(cancellationAdminRoutes, { prefix: '/api/v1/admin/orders', database });
-  await app.register(refundAdminRoutes, { prefix: '/api/v1/admin/refunds', database });
+  if (config.PAYMENTS_ENABLED) {
+    await app.register(refundAdminRoutes, { prefix: '/api/v1/admin/refunds', database });
+  }
   await app.register(returnAdminRoutes, { prefix: '/api/v1/admin/returns', database });
   await app.register(shipmentAdminRoutes, { prefix: '/api/v1/admin/shipments', database });
   await app.register(adminOrderRoutes, { prefix: '/api/v1/admin/orders', database });
