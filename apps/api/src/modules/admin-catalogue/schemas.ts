@@ -21,3 +21,52 @@ export const updatePriceSchema = z.strictObject({
     context.addIssue({ code: 'custom', path: ['compareAtMinor'], message: 'Compare-at price must be at least the selling price' });
   }
 });
+
+export const attributeDefinitionSchema = z.strictObject({
+  code: z.string().trim().min(2).max(64).regex(/^[A-Z][A-Z0-9_]+$/),
+  label: z.string().trim().min(2).max(120),
+  dataType: z.enum(['TEXT','NUMBER','BOOLEAN','DATE','ENUM']),
+  appliesTo: z.enum(['PRODUCT','VARIANT']),
+  filterable: z.boolean().default(false),
+  variantDefining: z.boolean().default(false),
+  required: z.boolean().default(false),
+  values: z.array(z.strictObject({
+    code: z.string().trim().min(1).max(64).regex(/^[A-Z0-9_-]+$/),
+    label: z.string().trim().min(1).max(120),
+  })).max(100).default([]),
+}).superRefine((value, context) => {
+  if (value.variantDefining && value.appliesTo !== 'VARIANT') {
+    context.addIssue({ code: 'custom', path: ['variantDefining'], message: 'Variant-defining attributes must apply to variants' });
+  }
+  if (value.dataType === 'ENUM' && value.values.length === 0) {
+    context.addIssue({ code: 'custom', path: ['values'], message: 'Enum attributes need at least one value' });
+  }
+  if (value.dataType !== 'ENUM' && value.values.length > 0) {
+    context.addIssue({ code: 'custom', path: ['values'], message: 'Only enum attributes can define values' });
+  }
+  if (new Set(value.values.map((item) => item.code)).size !== value.values.length) {
+    context.addIssue({ code: 'custom', path: ['values'], message: 'Enum value codes must be unique' });
+  }
+});
+
+export const attributeListQuerySchema = z.strictObject({
+  appliesTo: z.enum(['PRODUCT','VARIANT']).optional(),
+});
+
+export const attributeAssignmentsSchema = z.array(z.strictObject({
+  attributeId: z.string().uuid(),
+  value: z.union([z.string().max(2000), z.number().finite(), z.boolean()]),
+})).max(100).refine((items) => new Set(items.map((item) => item.attributeId)).size === items.length, {
+  message: 'Each attribute can be assigned only once',
+});
+
+export const updateVariantSchema = z.strictObject({
+  barcode: z.string().trim().min(4).max(64).nullable().optional(),
+  variantName: z.string().trim().min(1).max(120).nullable().optional(),
+  weightGrams: z.number().int().positive().max(50000).nullable().optional(),
+  dimensions: z.strictObject({
+    lengthMm: z.number().int().positive().max(5000),
+    widthMm: z.number().int().positive().max(5000),
+    heightMm: z.number().int().positive().max(5000),
+  }).nullable().optional(),
+}).refine((value) => Object.keys(value).length > 0, { message: 'At least one variant field is required' });
