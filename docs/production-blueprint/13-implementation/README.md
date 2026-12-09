@@ -52,3 +52,5 @@ Implementation is tracked separately from the production blueprint. Each phase m
 - Phase 19 customer order history: order detail now returns safe payment-attempt summaries, return/cancellation status and timeline events; shipment summary uses the latest shipment consistently. Corrected a response mapping bug that had swapped shipment records and order timeline data. Provider IDs and payment secrets are never exposed.
 
 - Phase 20 payment failure visibility: verified Razorpay payment-failed webhooks now append a single order timeline event per transaction failure transition; customer order detail exposes the failure and retry history without provider payloads or credentials.
+
+- Phase 21 idempotency retention: daily PostgreSQL cleanup worker removes expired 24-hour idempotency records in bounded 500-row batches with SKIP LOCKED; staging cron and data-retention documentation added.
