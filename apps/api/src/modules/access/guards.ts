@@ -21,7 +21,7 @@ export function requirePermission(
          JOIN public.roles r ON r.id = ur.role_id AND r.scope_type = ur.scope_type
          JOIN public.role_permissions rp ON rp.role_id = r.id
          JOIN public.permissions p ON p.id = rp.permission_id
-         WHERE u.auth_subject = $1 AND u.auth_issuer = $2 AND u.status = 'ACTIVE'
+         WHERE u.auth_subject = $1 AND u.auth_issuer = $2 AND u.user_type = 'STAFF' AND u.status = 'ACTIVE'
            AND p.code = $3 AND (ur.expires_at IS NULL OR ur.expires_at > now())`,
         [request.identity.subject, request.identity.issuer, permission],
       );
