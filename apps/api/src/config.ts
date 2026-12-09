@@ -7,7 +7,7 @@ dotenv.config({ path: resolve(process.cwd(), '../../.env') });
 const optionalEnvString = z.preprocess((value) => value === '' ? undefined : value, z.string().min(1).optional());
 const optionalEnvUrl = z.preprocess((value) => value === '' ? undefined : value, z.string().url().optional());
 
-const environmentSchema = z.object({
+export const environmentSchema = z.object({
   NODE_ENV: z.enum(['development','test','production']).default('development'),
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
   HOST: z.string().default('0.0.0.0'),
