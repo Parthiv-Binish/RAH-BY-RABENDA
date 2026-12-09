@@ -1,10 +1,22 @@
 import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { createDatabasePool } from './pool.js';
+import { config } from '../../config.js';
+import { Pool } from 'pg';
 
-const database = createDatabasePool();
-if (!database) throw new Error('DATABASE_URL is required for migrations');
+const migrationUrl = config.DATABASE_URL_UNPOOLED ?? config.DATABASE_URL;
+if (!migrationUrl) throw new Error('DATABASE_URL_UNPOOLED (or DATABASE_URL for local Postgres) is required for migrations');
+const migrationHost = new URL(migrationUrl).hostname;
+if (migrationHost.includes('-pooler')) {
+  throw new Error('Migrations require a direct Neon connection. Set DATABASE_URL_UNPOOLED to the non-pooled endpoint.');
+}
+const database = new Pool({
+  connectionString: migrationUrl,
+  max: 1,
+  connectionTimeoutMillis: 10_000,
+  application_name: 'rah-by-rabenda-migrations',
+  ...(config.DATABASE_SSL ? { ssl: { rejectUnauthorized: true } } : {}),
+});
 const directory = resolve(process.cwd(), '../../db/migrations');
 const checksum = (content: string) => createHash('sha256').update(content).digest('hex');
 
