@@ -78,7 +78,7 @@ export const warehouseShippingProfileRoutes: FastifyPluginAsync<Options> = async
       await database.query(
         `INSERT INTO public.audit_logs (actor_id, action, entity_type, entity_id, after_json, reason, correlation_id)
          VALUES ($1,'WAREHOUSE_SHIPPING_PROFILE_UPSERTED','WAREHOUSE_SHIPPING_PROFILE',$2,$3::jsonb,'Warehouse pickup profile updated',$4)`,
-        [actor.rows[0].id, warehouseId.data, JSON.stringify(result.rows[0]), request.id],
+        [actor.rows[0].id, warehouseId.data, JSON.stringify({ warehouseId: warehouseId.data, pickupPostOfficeId: parsed.data.pickupPostOfficeId, active: parsed.data.active }), request.id],
       );
       return reply.send({ data: result.rows[0] });
     });
