@@ -28,11 +28,11 @@ export async function reserveStock(
 ): Promise<void> {
   for (const request of normalizeRequests(requests)) {
     const idempotencyKey = `reserve:${orderId}:${request.variantId}:${request.warehouseId}`;
-    const existing = await client.query<{ quantity: number; status: string }>(
-      'SELECT quantity, status FROM public.stock_reservations WHERE idempotency_key = $1 FOR UPDATE', [idempotencyKey],
+    const existing = await client.query<{ quantity: number; status: string; expires_at: Date }>(
+      'SELECT quantity, status, expires_at FROM public.stock_reservations WHERE idempotency_key = $1 FOR UPDATE', [idempotencyKey],
     );
     if (existing.rows[0]) {
-      if (Number(existing.rows[0].quantity) === request.quantity && existing.rows[0].status === 'ACTIVE') continue;
+      if (Number(existing.rows[0].quantity) === request.quantity && existing.rows[0].status === 'ACTIVE' && new Date(existing.rows[0].expires_at).getTime() > Date.now()) continue;
       throw new ReservationStateError('A reservation already exists in a different state or with a different quantity');
     }
     await client.query(
@@ -109,7 +109,7 @@ export async function releaseExpiredReservations(database: import('pg').Pool, ba
   try {
     await client.query('BEGIN');
     const due = await client.query<{ id: string }>(
-      "SELECT id FROM public.stock_reservations WHERE status = 'ACTIVE' AND expires_at <= now() ORDER BY expires_at FOR UPDATE SKIP LOCKED LIMIT $1",
+      "SELECT id FROM public.stock_reservations WHERE status = 'ACTIVE' AND expires_at <= now() ORDER BY expires_at LIMIT $1 FOR UPDATE SKIP LOCKED",
       [batchSize],
     );
     let released = 0;
