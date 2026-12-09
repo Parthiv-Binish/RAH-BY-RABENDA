@@ -33,7 +33,7 @@ Implementation is tracked separately from the production blueprint. Each phase m
 - Phase 7 operations: stock ledger/reservation, procurement/manufacturing/shipping/POS schemas and reservation expiry worker implemented; warehouse-scoped pickup profile API and single-warehouse allocation helper implemented; remaining operational APIs and concurrency tests pending.
 - Phase 8 CRM/privacy: consent APIs, cookie preference banner, privacy request API and CRM/campaign schema implemented; authenticated preference UI, message providers, campaign workers and counsel-approved notices pending.
 - Phase 9 finance: invoice/credit-note/returns/settlement/reconciliation schema and balanced journal helper implemented; accountant review and provider reconciliation pending.
-- Phase 10 launch: Render staging Blueprint, Vercel monorepo configuration, graceful shutdown, DB/Redis readiness and release gates documented; PR CI passed, but lockfile commit and all production gates remain outstanding.\n- Phase 11 admin catalogue: strict product authoring schemas, transactional create/edit/archive, effective-dated price approval, product maker-checker and attribute/variant authoring APIs implemented; admin UI pending; storage provider credentials/CDN configuration and image processing pending.
+- Phase 10 launch: Render staging Blueprint, Vercel monorepo configuration, graceful shutdown, DB/Redis readiness and release gates documented; PR CI passed, but automated lockfile generation/commit and frozen dependency installation are implemented; all production gates remain outstanding.\n- Phase 11 admin catalogue: strict product authoring schemas, transactional create/edit/archive, effective-dated price approval, product maker-checker and attribute/variant authoring APIs implemented; admin UI pending; storage provider credentials/CDN configuration and image processing pending.
 
 - Phase 12 catalogue governance: variant metadata and typed product/variant attributes, enum options, required-field validation, audit records and public detail exposure implemented and CI-validated.
 
@@ -54,3 +54,5 @@ Implementation is tracked separately from the production blueprint. Each phase m
 - Phase 20 payment failure visibility: verified Razorpay payment-failed webhooks now append a single order timeline event per transaction failure transition; customer order detail exposes the failure and retry history without provider payloads or credentials.
 
 - Phase 21 idempotency retention: daily PostgreSQL cleanup worker removes expired 24-hour idempotency records in bounded 500-row batches with SKIP LOCKED; staging cron and data-retention documentation added.
+
+- Phase 22 dependency reproducibility: CI now generates and commits the canonical pnpm lockfile to main after successful validation, then enforces frozen installs on subsequent runs; branch protection may require a maintainer fallback.
