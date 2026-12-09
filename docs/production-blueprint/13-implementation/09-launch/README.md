@@ -10,18 +10,22 @@
 - API readiness checks for database and Redis connectivity.
 - GitHub Actions PostgreSQL migration/seed, lint, typecheck, tests and build gates.
 - Security reporting guidance.
+- Neon pooled/direct connection separation and TLS enforcement for production database connections.
 
 ## Deployment boundaries
 - The Render Blueprint is staging-only and creates potentially billable resources if synced. Review plans and region before syncing.
-- Production database remains the hardened VPS target from the architecture blueprint; do not replace it with staging Render Postgres.
+- Neon is the primary PostgreSQL platform. API runtime uses the pooled endpoint; migration, backup and restore tooling uses the direct endpoint.
 - Vercel project Root Directory must be set to `apps/storefront`. Configure `API_BASE_URL` and `NEXT_PUBLIC_API_BASE_URL` in Vercel project environment settings.
-- Configure Render `WEB_BASE_URL`, OIDC issuer/JWKS/audience and provider secrets through protected environment settings, never Git.
+- Configure Render/API `WEB_BASE_URL`, Neon URLs, TLS, OIDC issuer/JWKS/audience and provider secrets through protected environment settings, never Git.
 - Do not deploy public production traffic until legal placeholders are replaced and reviewed.
 
 ## Production go-live gates
+- [ ] Neon production project and protected production branch provisioned in an organization controlled by the business; region/data residency and contractual terms reviewed.
+- [ ] Neon pooled `DATABASE_URL` and direct `DATABASE_URL_UNPOOLED` configured in API/migration secret stores; TLS certificate verification enabled; credentials least-privileged and rotated.
+- [ ] Neon branch-per-environment workflow, migration rehearsal, restore/PITR retention and recovery drill verified; production branch protected.
+- [ ] Runtime and migration database roles separated; least privilege and authorization negative tests pass.
 - [ ] Domain, DNS, TLS, canonical URL, CORS and security headers verified.
 - [ ] Identity provider configured; customer login, staff MFA, recovery, session revocation and role provisioning tested.
-- [ ] Runtime and migration database roles separated; least privilege and RLS/authz negative tests pass.
 - [ ] Payment provider test and live account approvals; webhook signature/replay/idempotency and settlement reconciliation tested.
 - [ ] Inventory reservation concurrency, expiry, consume/release and warehouse reconciliation tested.
 - [ ] GST/HSN/SAC, invoice sequence, credit notes, returns and refund policy approved by finance/CA.
