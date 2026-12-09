@@ -89,9 +89,9 @@ export const razorpayCheckoutRoutes: FastifyPluginAsync<Options> = async (app, {
       );
 
       const existing = await client.query<{
-        id: string; provider_order_id: string | null; amount_minor: string; status: string;
+        id: string; provider_order_id: string | null; amount_minor: string; status: string; attempt_count: string;
       }>(
-        `SELECT id, provider_order_id, amount_minor::text, status
+        `SELECT id, provider_order_id, amount_minor::text, status, count(*) OVER()::text AS attempt_count
          FROM public.payment_transactions WHERE order_id = $1 AND provider = 'RAZORPAY'
          ORDER BY created_at DESC LIMIT 1 FOR UPDATE`,
         [order.id],
@@ -100,7 +100,7 @@ export const razorpayCheckoutRoutes: FastifyPluginAsync<Options> = async (app, {
       let providerOrderId: string;
       const payment = existing.rows[0];
       const attemptDecision = decidePaymentAttempt(payment ? {
-        status: payment.status, providerOrderId: payment.provider_order_id, amountMinor: Number(payment.amount_minor),
+        status: payment.status, providerOrderId: payment.provider_order_id, amountMinor: Number(payment.amount_minor), attemptCount: Number(payment.attempt_count),
       } : null, amountMinor);
       if (attemptDecision === 'REUSE_PENDING') {
         // A repeated request with a new HTTP idempotency key can safely reuse an open provider order.
