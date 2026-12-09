@@ -92,3 +92,6 @@ footer { display:flex; justify-content:space-between; gap:20px; padding:24px 6vw
 .policy-page ul { padding-left:22px; }
 .policy-draft { padding:12px 14px; border-left:3px solid #a38a62; background:#eee9df; color:#544d40 !important; font-size:11px !important; }
 @media (max-width:760px) { .cookie-consent { left:10px; bottom:10px; width:calc(100vw - 20px); grid-template-columns:1fr; gap:12px; padding:18px; max-height:80vh; overflow:auto; }.cookie-actions { justify-content:flex-start; }.cookie-actions button { flex:1; min-width:105px; }.cookie-settings-trigger { left:10px; bottom:10px; }.policy-page { padding:34px 5vw 70px; }.policy-page .back-link { margin-bottom:38px; } }
+
+footer nav { display:flex; flex-wrap:wrap; gap:14px; justify-content:center; }
+footer nav a { color:inherit; font-size:10px; text-decoration:underline; text-underline-offset:3px; }
