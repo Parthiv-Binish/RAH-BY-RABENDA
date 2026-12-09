@@ -142,11 +142,18 @@ export const checkoutRoutes: FastifyPluginAsync<Options> = async (app, { databas
         blockers.push({ code: 'TAX_TREATMENT_NOT_CONFIGURED', message: 'Finance must activate an effective checkout tax policy before checkout can be priced' });
       }
       blockers.push({ code: 'SHIPPING_RATE_UNAVAILABLE', message: 'A live courier serviceability and shipping-rate quote is required before checkout' });
+      let amountBeforeShippingMinor: number | null = null;
+      if (taxCalculationComplete) {
+        const calculatedAmount = taxPolicy?.price_tax_mode === 'INCLUSIVE' ? subtotalMinor : subtotalMinor + taxMinor;
+        if (!Number.isSafeInteger(calculatedAmount)) {
+          blockers.push({ code: 'TOTAL_OUT_OF_RANGE', message: 'Checkout total exceeds the supported range' });
+          taxCalculationComplete = false;
+        } else amountBeforeShippingMinor = calculatedAmount;
+      }
 
       return reply.send({ data: {
         currency: 'INR', subtotalMinor, taxMinor: taxCalculationComplete ? taxMinor : null,
-        amountBeforeShippingMinor: taxCalculationComplete
-          ? (taxPolicy?.price_tax_mode === 'INCLUSIVE' ? subtotalMinor : subtotalMinor + taxMinor) : null,
+        amountBeforeShippingMinor,
         taxPolicy: taxPolicy ? { code: taxPolicy.code, priceTaxMode: taxPolicy.price_tax_mode,
           sellerStateId: taxPolicy.seller_state_id, shippingTaxCategoryCode: taxPolicy.shipping_tax_category_code,
           shippingGstRate: taxPolicy.shipping_gst_rate } : null,
