@@ -5,8 +5,8 @@ const databaseUrl = process.env.DATABASE_URL;
 const suite = describe.skipIf(!databaseUrl);
 
 suite('30-day prior price interval calculation', () => {
-  let pool: Pool;
-  let client: PoolClient;
+  let pool: Pool | undefined;
+  let client: PoolClient | undefined;
 
   beforeAll(async () => {
     pool = new Pool({ connectionString: databaseUrl, max: 1 });
@@ -36,6 +36,7 @@ suite('30-day prior price interval calculation', () => {
   });
 
   it('includes any approved price overlapping the prior 30 days, excludes earlier and unapproved prices', async () => {
+    if (!client) throw new Error('Database test client was not initialized');
     const result = await client.query<{ lowest_prior_30_days_minor: string | null }>(
       `SELECT MIN(history.amount_minor)::text AS lowest_prior_30_days_minor
        FROM test_price_history history
