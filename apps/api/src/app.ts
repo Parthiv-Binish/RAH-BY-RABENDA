@@ -26,6 +26,7 @@ import { refundAdminRoutes } from './modules/payments/refund-admin-routes.js';
 import { returnAdminRoutes } from './modules/orders/return-admin-routes.js';
 import { shipmentAdminRoutes } from './modules/shipping/shipment-admin-routes.js';
 import { adminOrderRoutes } from './modules/orders/admin-routes.js';
+import { customerSupportRoutes } from './modules/support/customer-routes.js';
 
 export async function buildApp(): Promise<FastifyInstance> {
   const app = Fastify({
@@ -60,6 +61,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(razorpayWebhookRoutes, { prefix: '/api/v1/payments/razorpay', database });
   await app.register(razorpayCheckoutRoutes, { prefix: '/api/v1/payments/razorpay', database });
   await app.register(customerOrderRoutes, { prefix: '/api/v1/orders', database });
+  await app.register(customerSupportRoutes, { prefix: '/api/v1/customer/support', database });
   await app.register(cancellationAdminRoutes, { prefix: '/api/v1/admin/orders', database });
   await app.register(refundAdminRoutes, { prefix: '/api/v1/admin/refunds', database });
   await app.register(returnAdminRoutes, { prefix: '/api/v1/admin/returns', database });
