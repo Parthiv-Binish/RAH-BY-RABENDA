@@ -1,6 +1,6 @@
 # STAGING BLUEPRINT ONLY.
 # Review resource plans, region and billing before syncing this file in Render.
-# Production database target remains the separately hardened VPS described in the architecture docs.
+# Neon Postgres is the primary database; supply pooled and direct URLs as protected Render secrets.
 services:
   - type: web
     name: rah-api-staging
@@ -21,9 +21,9 @@ services:
       - key: LOG_LEVEL
         value: info
       - key: DATABASE_URL
-        fromDatabase:
-          name: rah-staging-db
-          property: connectionString
+        sync: false
+      - key: DATABASE_URL_UNPOOLED
+        sync: false
       - key: DATABASE_SSL
         value: 'true'
       - key: REDIS_URL
@@ -70,9 +70,9 @@ services:
       - key: NODE_ENV
         value: production
       - key: DATABASE_URL
-        fromDatabase:
-          name: rah-staging-db
-          property: connectionString
+        sync: false
+      - key: DATABASE_URL_UNPOOLED
+        sync: false
       - key: DATABASE_SSL
         value: 'true'
       - key: WEB_BASE_URL
@@ -94,9 +94,9 @@ services:
       - key: NODE_ENV
         value: production
       - key: DATABASE_URL
-        fromDatabase:
-          name: rah-staging-db
-          property: connectionString
+        sync: false
+      - key: DATABASE_URL_UNPOOLED
+        sync: false
       - key: DATABASE_SSL
         value: 'true'
       - key: MEDIA_S3_ENDPOINT
@@ -123,9 +123,9 @@ services:
       - key: NODE_ENV
         value: production
       - key: DATABASE_URL
-        fromDatabase:
-          name: rah-staging-db
-          property: connectionString
+        sync: false
+      - key: DATABASE_URL_UNPOOLED
+        sync: false
       - key: DATABASE_SSL
         value: 'true'
 
@@ -137,10 +137,3 @@ services:
     persistenceMode: journal-snapshot
     ipAllowList: []
 
-databases:
-  - name: rah-staging-db
-    plan: basic-256mb
-    region: singapore
-    postgresMajorVersion: '17'
-    diskSizeGB: 15
-    ipAllowList: []
