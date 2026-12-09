@@ -2,6 +2,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 import { calculateGst } from '../checkout-pricing/gst.js';
+import { hashIdempotencyRequest } from '../checkout/idempotency.js';
 import { requireIdentity } from '../identity/oidc.js';
 import { findWarehouseForCart } from '../inventory/warehouse-allocation.js';
 import { requestShippingQuote, type CourierProvider } from './courier.js';
@@ -102,6 +103,7 @@ export const shippingQuoteRoutes: FastifyPluginAsync<Options> = async (app, { da
         if (!Number.isSafeInteger(declaredValueMinor)) return reply.code(422).send({ error: { code: 'DECLARED_VALUE_OUT_OF_RANGE', message: 'Declared shipment value is too large' } });
       }
 
+      const cartSnapshotHash = hashIdempotencyRequest(merchandise.rows.map((item) => ({ variantId: item.variantId, quantity: item.quantity, unitPriceMinor: item.unitPriceMinor, gstRate: item.gstRate })));
       const shipping = await requestShippingQuote(courierProvider, {
         pickupPostalCode: allocation.pickupPostalCode,
         deliveryPostalCode: address.rows[0].postalCode,
@@ -127,8 +129,8 @@ export const shippingQuoteRoutes: FastifyPluginAsync<Options> = async (app, { da
            pickup_postal_code, delivery_postal_code, weight_grams, declared_value_minor,
            shipping_minor, shipping_tax_minor, shipping_tax_inclusive, shipping_tax_category_id,
            gst_rate, taxable_minor, cgst_minor, sgst_minor, igst_minor, expires_at,
-           pricing_policy_id, price_tax_mode, shipping_tax_mode)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)
+           pricing_policy_id, price_tax_mode, shipping_tax_mode, cart_snapshot_hash)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)
          RETURNING id, provider, service_code AS "serviceCode", shipping_minor AS "shippingMinor",
            shipping_tax_minor AS "shippingTaxMinor", shipping_tax_inclusive AS "shippingTaxInclusive",
            cgst_minor AS "cgstMinor", sgst_minor AS "sgstMinor", igst_minor AS "igstMinor",
@@ -139,7 +141,7 @@ export const shippingQuoteRoutes: FastifyPluginAsync<Options> = async (app, { da
           shipping.quote.amountMinor, shippingTax.taxMinor, policy.rows[0].shippingTaxMode === 'INCLUSIVE',
           policy.rows[0].shippingTaxCategoryId, policy.rows[0].shippingGstRate, shippingTax.taxableMinor,
           shippingTax.cgstMinor, shippingTax.sgstMinor, shippingTax.igstMinor, shipping.quote.expiresAt, policy.rows[0].id,
-          policy.rows[0].priceTaxMode, policy.rows[0].shippingTaxMode],
+          policy.rows[0].priceTaxMode, policy.rows[0].shippingTaxMode, cartSnapshotHash],
       );
       return reply.code(201).send({ data: { ...created.rows[0], totalShippingDueMinor: shippingTax.grossMinor, currency: 'INR' } });
     } catch (error) {
