@@ -8,10 +8,11 @@ export function parseCsv(source: string): ParsedCsv {
   let values: string[] = [];
   let field = '';
   let quoted = false;
+  let closedQuote = false;
   let line = 1;
   let rowStart = 2;
 
-  const pushField = () => { values.push(field); field = ''; };
+  const pushField = () => { values.push(field); field = ''; closedQuote = false; };
   const pushRecord = () => {
     pushField();
     if (headers === null) {
@@ -32,7 +33,7 @@ export function parseCsv(source: string): ParsedCsv {
     if (quoted) {
       if (char === '"') {
         if (input[index + 1] === '"') { field += '"'; index += 1; }
-        else quoted = false;
+        else { quoted = false; closedQuote = true; }
       } else {
         field += char;
         if (char === '\n') line += 1;
@@ -40,11 +41,16 @@ export function parseCsv(source: string): ParsedCsv {
       }
       continue;
     }
+    if (closedQuote && char !== ',' && char !== '\\n' && char !== '\\r') {
+      throw new Error('CSV has characters after a closing quote');
+    }
     if (char === '"' && field.length === 0) { quoted = true; continue; }
+    if (char === '"' && field.length > 0) throw new Error('CSV quote must begin a field');
     if (char === ',') { pushField(); continue; }
     if (char === '\n' || char === '\r') {
       if (char === '\r' && input[index + 1] === '\n') index += 1;
       line += 1;
+      closedQuote = false;
       pushRecord();
       continue;
     }
