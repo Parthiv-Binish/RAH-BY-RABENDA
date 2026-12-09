@@ -1,0 +1,81 @@
+# STAGING BLUEPRINT ONLY.
+# Review resource plans, region and billing before syncing this file in Render.
+# Production database target remains the separately hardened VPS described in the architecture docs.
+services:
+  - type: web
+    name: rah-api-staging
+    runtime: node
+    region: singapore
+    plan: starter
+    buildCommand: corepack enable && pnpm install --no-frozen-lockfile && pnpm --filter @rah/api build
+    preDeployCommand: pnpm db:migrate && pnpm db:seed
+    startCommand: pnpm --filter @rah/api start
+    healthCheckPath: /health/ready
+    maxShutdownDelaySeconds: 120
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: LOG_LEVEL
+        value: info
+      - key: DATABASE_URL
+        fromDatabase:
+          name: rah-staging-db
+          property: connectionString
+      - key: DATABASE_SSL
+        value: 'true'
+      - key: REDIS_URL
+        fromService:
+          name: rah-staging-redis
+          type: keyvalue
+          property: connectionString
+      - key: WEB_BASE_URL
+        sync: false
+      - key: OIDC_ISSUER_URL
+        sync: false
+      - key: OIDC_JWKS_URL
+        sync: false
+      - key: OIDC_AUDIENCE
+        sync: false
+      - key: RAZORPAY_KEY_ID
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false
+      - key: RAZORPAY_WEBHOOK_SECRET
+        sync: false
+
+  - type: cron
+    name: rah-reservation-expiry-staging
+    runtime: node
+    region: singapore
+    plan: starter
+    schedule: '*/5 * * * *'
+    buildCommand: corepack enable && pnpm install --no-frozen-lockfile
+    startCommand: pnpm --filter @rah/api worker:expire-reservations
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: rah-staging-db
+          property: connectionString
+      - key: DATABASE_SSL
+        value: 'true'
+
+  - type: keyvalue
+    name: rah-staging-redis
+    region: singapore
+    plan: starter
+    maxmemoryPolicy: noeviction
+    persistenceMode: journal-snapshot
+    ipAllowList: []
+
+databases:
+  - name: rah-staging-db
+    plan: basic-256mb
+    region: singapore
+    postgresMajorVersion: '17'
+    diskSizeGB: 15
+    ipAllowList: []
