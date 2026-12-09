@@ -9,6 +9,8 @@
 - Product media references store object keys only; signed/public URLs are issued by a future media adapter.
 - Collections and product ordering.
 - RLS enabled and browser role grants revoked for all catalogue tables.
+- Public category list, filterable product list with keyset cursor pagination, and product detail API.
+- API tests for opaque cursor encoding and invalid cursor rejection.
 
 ## Rules
 - Product is not a sellable SKU; all stock and order lines reference a variant.
@@ -19,6 +21,6 @@
 
 ## Pending
 - Admin CRUD/import/validation and approval workflow.
-- Product search, facets, sorting, collection endpoints and page integration.
+- Storefront PLP/PDP integration, search facets, sorting and collections endpoints.
 - Object-storage adapter and responsive image derivatives.
-- Product/variant validation tests against PostgreSQL, including duplicate SKU/barcode and primary category constraints.
+- PostgreSQL integration tests, including duplicate SKU/barcode and primary category constraints.
