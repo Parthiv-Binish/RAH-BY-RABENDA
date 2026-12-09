@@ -4,7 +4,7 @@ import { authIsConfigured, createLoginRedirect, setOidcTransaction } from '@/lib
 export const runtime = 'nodejs';
 
 function safeReturnTo(value: string | null): string {
-  if (!value || !value.startsWith('/admin/') || value.startsWith('//') || value.includes('\\\\')) return '/admin/catalogue';
+  if (!value || !value.startsWith('/admin/') || value.startsWith('//') || value.includes(String.fromCharCode(92))) return '/admin/catalogue';
   return value;
 }
 
