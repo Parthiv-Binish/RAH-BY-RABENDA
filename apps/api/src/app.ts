@@ -6,6 +6,7 @@ import { createDatabasePool } from './infrastructure/database/pool.js';
 import { createRedisClient } from './infrastructure/redis/client.js';
 import { masterDataRoutes } from './modules/master-data/routes.js';
 import { catalogueRoutes } from './modules/catalogue/routes.js';
+import { adminCatalogueRoutes } from './modules/admin-catalogue/routes.js';
 import { cartRoutes } from './modules/cart/routes.js';
 import { cookieConsentRoutes } from './modules/privacy/cookie-consent.js';
 import { customerConsentRoutes } from './modules/privacy/customer-consent.js';
@@ -36,6 +37,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   });
   await app.register(masterDataRoutes, { prefix: '/api/v1/master', database });
   await app.register(catalogueRoutes, { prefix: '/api/v1/catalogue', database });
+  await app.register(adminCatalogueRoutes, { prefix: '/api/v1/admin/catalogue', database });
   await app.register(cartRoutes, { prefix: '/api/v1/cart', database });
   await app.register(cookieConsentRoutes, { prefix: '/api/v1/privacy/cookie-consent', database });
   await app.register(customerConsentRoutes, { prefix: '/api/v1/customer/consent', database });
