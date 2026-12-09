@@ -182,6 +182,7 @@ export async function exchangeAuthorizationCode(callbackUrl: URL, transaction: O
   });
   if (!tokens.access_token || !tokens.id_token) throw new Error('OIDC provider did not return required tokens');
   const metadata = await getOidcConfiguration();
+  if (!env.issuer || !env.clientId) throw new Error('OIDC issuer and client ID are not configured');
   remoteJwks ??= createRemoteJWKSet(new URL(metadata.jwks_uri));
   const verified = await jwtVerify(tokens.id_token, remoteJwks, {
     issuer: env.issuer,
