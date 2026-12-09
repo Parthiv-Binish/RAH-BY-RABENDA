@@ -90,7 +90,7 @@ export const placeOrderRoutes: FastifyPluginAsync<Options> = async (app, { datab
       if (!shippingAddress || !billingAddress) throw new PlaceOrderError(422, 'CHECKOUT_ADDRESS_INVALID', 'Saved address could not be resolved');
 
       const quoteResult = await client.query<{
-        id: string; cart_id: string; warehouse_id: string; delivery_postal_code: string;
+        id: string; cart_id: string; warehouse_id: string; pickup_postal_code: string; delivery_postal_code: string;
         weight_grams: number; declared_value_minor: string; shipping_minor: string;
         shipping_tax_minor: string; shipping_tax_inclusive: boolean; shipping_tax_category_id: string;
         gst_rate: string; taxable_minor: string; cgst_minor: string; sgst_minor: string; igst_minor: string;
