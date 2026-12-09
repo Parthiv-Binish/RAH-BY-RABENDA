@@ -70,3 +70,8 @@ export const updateVariantSchema = z.strictObject({
     heightMm: z.number().int().positive().max(5000),
   }).nullable().optional(),
 }).refine((value) => Object.keys(value).length > 0, { message: 'At least one variant field is required' });
+
+export const catalogueImportPreviewSchema = z.strictObject({
+  fileName: z.string().trim().min(1).max(180),
+  csv: z.string().min(1).max(800000),
+});
