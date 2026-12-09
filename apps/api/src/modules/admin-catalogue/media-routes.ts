@@ -4,7 +4,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
 import { requirePermission } from '../access/guards.js';
-import { createMediaUploadUrl, deleteMediaObject, inspectMediaObject, mediaStorageEnabled, publicMediaUrl } from '../../infrastructure/storage/s3-media.js';
+import { createMediaUploadUrl, deleteMediaObject, inspectMediaObject, mediaStorageEnabled } from '../../infrastructure/storage/s3-media.js';
 import { mediaUploadIntentSchema } from './media-schemas.js';
 
 type Options = { database: Pool | null };
