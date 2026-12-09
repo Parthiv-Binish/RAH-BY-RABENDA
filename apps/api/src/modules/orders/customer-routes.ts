@@ -2,6 +2,8 @@ import type { FastifyPluginAsync } from 'fastify';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 import { requireIdentity } from '../identity/oidc.js';
+import { claimIdempotency, completeIdempotency, IdempotencyConflictError } from '../checkout/idempotency.js';
+import { canTransitionOrder, transitionOrderStatus, type OrderStatus } from './state-machine.js';
 import { decodeOrderCursor, encodeOrderCursor } from './order-cursor.js';
 
 type Options = { database: Pool | null };
@@ -49,6 +51,79 @@ export const customerOrderRoutes: FastifyPluginAsync<Options> = async (app, { da
       paymentStatus: row.payment_status, grandTotalMinor: row.grand_total_minor,
       currency: row.currency, createdAt: row.created_at,
     })), nextCursor: hasMore && last ? encodeOrderCursor({ createdAt: last.created_at, id: last.id }) : null });
+  });
+
+  app.post<{ Params: { orderId: string } }>('/:orderId/cancel-request', async (request, reply) => {
+    if (!database || !request.identity) return reply.code(503).send({ error: { code: 'ORDERS_UNAVAILABLE', message: 'Order cancellation is unavailable' } });
+    const orderId = z.string().uuid().safeParse(request.params.orderId);
+    const bodySchema = z.strictObject({
+      reason: z.enum(['CHANGE_OF_MIND','WRONG_ITEM','DUPLICATE_ORDER','DELIVERY_TIMELINE','OTHER']),
+      note: z.string().trim().max(500).optional(),
+    });
+    const parsed = bodySchema.safeParse(request.body);
+    if (!orderId.success || !parsed.success) return reply.code(400).send({ error: { code: 'VALIDATION_ERROR', message: 'Invalid cancellation request' } });
+    const header = request.headers['idempotency-key'];
+    const idempotencyKey = Array.isArray(header) ? header[0] : header;
+    if (!idempotencyKey || !/^[A-Za-z0-9._:-]{8,128}$/.test(idempotencyKey)) return reply.code(400).send({ error: { code: 'IDEMPOTENCY_KEY_REQUIRED', message: 'A valid Idempotency-Key header is required' } });
+    const customerId = await resolveCustomer(database, request.identity.issuer, request.identity.subject);
+    if (!customerId) return reply.code(403).send({ error: { code: 'CUSTOMER_NOT_PROVISIONED', message: 'Customer account is not provisioned' } });
+    const client = await database.connect();
+    try {
+      await client.query('BEGIN');
+      const idempotency = await claimIdempotency(client, `orders:cancel:${customerId}:${orderId.data}`, idempotencyKey, parsed.data);
+      if (idempotency.replay) {
+        await client.query('COMMIT');
+        return reply.code(idempotency.status).send(idempotency.body);
+      }
+      const orderResult = await client.query<{ id: string; order_number: string; order_status: OrderStatus; payment_status: string }>(
+        'SELECT id, order_number, order_status, payment_status FROM public.orders WHERE id = $1 AND customer_id = $2 FOR UPDATE',
+        [orderId.data, customerId],
+      );
+      const order = orderResult.rows[0];
+      if (!order) {
+        await client.query('ROLLBACK');
+        return reply.code(404).send({ error: { code: 'ORDER_NOT_FOUND', message: 'Order not found' } });
+      }
+      const existing = await client.query<{ id: string; status: string }>(
+        "SELECT id, status FROM public.order_cancellation_requests WHERE order_id = $1 AND status IN ('REQUESTED','APPROVED') LIMIT 1",
+        [order.id],
+      );
+      if (existing.rows[0]) {
+        await client.query('ROLLBACK');
+        return reply.code(409).send({ error: { code: 'CANCELLATION_ALREADY_REQUESTED', message: 'A cancellation request is already under review' } });
+      }
+      if (!canTransitionOrder(order.order_status, 'CANCEL_REQUESTED')) {
+        await client.query('ROLLBACK');
+        return reply.code(409).send({ error: { code: 'ORDER_NOT_CANCELLABLE', message: 'This order can no longer be cancelled online' } });
+      }
+      const inserted = await client.query<{ id: string }>(
+        `INSERT INTO public.order_cancellation_requests (order_id, customer_id, reason_code, customer_note)
+         VALUES ($1,$2,$3,$4) RETURNING id`,
+        [order.id, customerId, parsed.data.reason, parsed.data.note ?? null],
+      );
+      const cancellation = inserted.rows[0];
+      if (!cancellation) throw new Error('Cancellation request insert returned no row');
+      await transitionOrderStatus(client, order.id, 'CANCEL_REQUESTED', {
+        actorId: customerId, note: 'Customer requested order cancellation',
+        metadata: { cancellationRequestId: cancellation.id, reasonCode: parsed.data.reason },
+      });
+      const responseBody = { data: {
+        cancellationRequestId: cancellation.id, orderId: order.id, orderNumber: order.order_number,
+        status: 'REQUESTED', paymentStatus: order.payment_status,
+        message: order.payment_status === 'CAPTURED'
+          ? 'Your request is under review. Any refund requires a separate approval and payment-provider confirmation.'
+          : 'Your request is under review. Stock and payment changes will be handled by the cancellation workflow.',
+      } };
+      await completeIdempotency(client, idempotency.recordId, 201, responseBody);
+      await client.query('COMMIT');
+      return reply.code(201).send(responseBody);
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      if (error instanceof IdempotencyConflictError) return reply.code(409).send({ error: { code: 'IDEMPOTENCY_CONFLICT', message: error.message } });
+      if ((error as { code?: string }).code === '23505') return reply.code(409).send({ error: { code: 'CANCELLATION_ALREADY_REQUESTED', message: 'A cancellation request is already under review' } });
+      request.log.error({ err: error }, 'Customer cancellation request failed');
+      return reply.code(500).send({ error: { code: 'CANCELLATION_REQUEST_FAILED', message: 'Could not submit cancellation request' } });
+    } finally { client.release(); }
   });
 
   app.get<{ Params: { orderId: string } }>('/:orderId', async (request, reply) => {
