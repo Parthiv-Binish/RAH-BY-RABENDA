@@ -209,6 +209,7 @@ export async function getFreshAuthSession(): Promise<AuthSession | null> {
   }
 }
 
-export async function getOidcTransactionCookieName(): Promise<string> {
-  return TRANSACTION_COOKIE;
+export async function clearOidcTransaction(): Promise<void> {
+  const store = await cookies();
+  store.set(TRANSACTION_COOKIE, '', { ...cookieOptions(0), maxAge: 0 });
 }
