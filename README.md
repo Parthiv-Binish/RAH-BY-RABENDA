@@ -28,7 +28,7 @@ Requirements: Node.js 22.13+ and pnpm 10.12.1.
 5. Run `pnpm dev` for storefront (port 3000) and API (port 4000).
 6. Run `pnpm lint`, `pnpm typecheck`, `pnpm test` and `pnpm build` before submitting changes.
 
-The API readiness endpoint remains HTTP 503 until PostgreSQL and Redis/queue checks are connected. Protected customer/staff routes require a configured OIDC issuer, JWKS URL and audience. No live payment credentials are required for local development.
+The API readiness endpoint remains HTTP 503 until PostgreSQL and Redis/queue checks are connected. Protected customer/staff routes require a configured OIDC issuer, JWKS URL and audience. Payments are disabled by default (`PAYMENTS_ENABLED=false`) and no payment provider routes are mounted until the flag is explicitly enabled with all required secrets. Courier APIs are not used. Set `MANUAL_SHIPPING_FEE_MINOR` (paise) and optionally `MANUAL_SHIPPING_SERVICE_CODE` in the API secret store to enable a server-owned 30-minute flat-rate shipping quote; leaving the fee unset blocks checkout rather than silently offering free shipping.
 
 ## Useful commands
 
@@ -51,7 +51,7 @@ The API readiness endpoint remains HTTP 503 until PostgreSQL and Redis/queue che
 - Never commit secrets, production PII or payment credentials.
 - Use least privilege, server-side authorization, audit records, immutable financial snapshots and idempotent provider events.
 - Publish privacy, cookie, terms, shipping, returns and grievance details only after placeholders are replaced and legal review is complete.
-- GST, HSN/SAC, invoice, courier and payment policies require appropriate business/finance validation.
+- GST, HSN/SAC, invoice and manual shipping policies require appropriate business/finance validation. Courier and Razorpay integrations are intentionally deferred.
 
 > The policy pages in the current application are marked as drafts and contain placeholders. The implementation is not a claim of legal or regulatory compliance and must be reviewed against the actual production data flows and current Indian law before launch.
 
