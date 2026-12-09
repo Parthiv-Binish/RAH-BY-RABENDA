@@ -26,7 +26,8 @@ const environmentSchema = z.object({
   }
   if (Boolean(value.RAZORPAY_KEY_ID) !== Boolean(value.RAZORPAY_KEY_SECRET)) {
     context.addIssue({ code: 'custom', path: ['RAZORPAY_KEY_ID'], message: 'Razorpay key ID and key secret must be configured together' });
-  }\n  if (value.NODE_ENV === 'production' && value.DATABASE_URL && !value.DATABASE_SSL) {
+  }
+  if (value.NODE_ENV === 'production' && value.DATABASE_URL && !value.DATABASE_SSL) {
     context.addIssue({ code: 'custom', path: ['DATABASE_SSL'], message: 'Database TLS is required in production' });
   }
   if (value.NODE_ENV === 'production' && !value.WEB_BASE_URL.startsWith('https://')) {
