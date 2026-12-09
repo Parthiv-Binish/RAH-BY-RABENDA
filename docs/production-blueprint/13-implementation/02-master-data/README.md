@@ -7,6 +7,8 @@
 - RLS enabled and browser role table privileges revoked; server-side API is the access path.
 - Updated-at triggers for mutable department, brand, category, store and warehouse records.
 - Initial departments (Men, Women, Kids, Lifestyle), India country row, permission catalogue and least-privilege role templates.
+- Public active-department read endpoint and authenticated, permission-guarded, audited department creation endpoint.
+- Strict input validation, duplicate-code conflict response and transactional audit write.
 
 ## Rules
 - Master rows are deactivated rather than deleted once referenced.
@@ -17,5 +19,5 @@
 
 ## Pending
 - Import validated postal dataset and verify source licensing/freshness.
-- Add audited master CRUD APIs, import validation, duplicate detection, approval and export controls.
+- Add audited CRUD APIs for remaining master types, import validation, duplicate detection, approval and export controls.
 - Add seed/migration runner and integration tests against a disposable PostgreSQL instance.
