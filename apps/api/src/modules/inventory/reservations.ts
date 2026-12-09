@@ -138,7 +138,7 @@ export async function restockConsumedReservation(
   const reservation = result.rows[0];
   if (!reservation) throw new ReservationStateError('Reservation not found');
   if (reservation.status !== 'CONSUMED') throw new ReservationStateError('Only consumed stock can be restocked');
-  const idempotencyKey = `restock:${referenceId}:${reservationId}`;
+  const idempotencyKey = `restock:${reservationId}`;
   const existing = await client.query('SELECT id FROM public.stock_ledger WHERE idempotency_key = $1', [idempotencyKey]);
   if (existing.rows[0]) return false;
   const quantity = Number(reservation.quantity);
