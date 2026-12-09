@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { requireIdentity } from '../identity/oidc.js';
 
 type Options = { database: Pool | null };
-const createAddressSchema = z.strictObject({
+export const createAddressSchema = z.strictObject({
   addressType: z.enum(['HOME', 'WORK', 'OTHER']).default('HOME'),
   recipientName: z.string().trim().min(2).max(120),
   phone: z.string().trim().regex(/^\+?[1-9]\d{9,14}$/),
