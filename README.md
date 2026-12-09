@@ -56,3 +56,8 @@ The API readiness endpoint remains HTTP 503 until PostgreSQL and Redis/queue che
 - Vercel storefront configuration is in `apps/storefront/vercel.json`; set project Root Directory to `apps/storefront`.
 - Production PostgreSQL remains a hardened VPS target; the Render database is staging only.
 - No production resources or custom domains have been provisioned.
+
+
+## CI status
+
+The consolidated platform foundation was merged after a successful GitHub Actions run: PostgreSQL 17 migrations, reference seeds, lint, TypeScript typecheck, tests and production builds all passed. CI currently generates a pnpm lockfile artifact but the lockfile still needs to be committed before production release.
