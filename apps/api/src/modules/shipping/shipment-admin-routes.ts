@@ -165,10 +165,12 @@ export const shipmentAdminRoutes: FastifyPluginAsync<Options> = async (app, { da
         );
         const nextOrderStatus = orderStatusForShipment(parsed.data.status);
         if (nextOrderStatus && shipment.order_status !== nextOrderStatus) {
-          await transitionOrderStatus(client, shipment.order_id, nextOrderStatus, {
-            actorId, note: parsed.data.description ?? `Shipment status updated to ${parsed.data.status}`,
-            metadata: { shipmentId: shipment.id, shipmentStatus: parsed.data.status, location: parsed.data.location ?? null },
-          });
+          const metadata = { shipmentId: shipment.id, shipmentStatus: parsed.data.status, location: parsed.data.location ?? null };
+          const note = parsed.data.description ?? `Shipment status updated to ${parsed.data.status}`;
+          if (shipment.order_status === 'DELIVERY_FAILED' && nextOrderStatus === 'OUT_FOR_DELIVERY') {
+            await transitionOrderStatus(client, shipment.order_id, 'SHIPPED', { actorId, note: 'Delivery retry dispatched', metadata });
+          }
+          await transitionOrderStatus(client, shipment.order_id, nextOrderStatus, { actorId, note, metadata });
         }
         await client.query(
           `INSERT INTO public.audit_logs (actor_id, action, entity_type, entity_id, after_json, reason, correlation_id)
