@@ -39,13 +39,8 @@ export const catalogueRoutes: FastifyPluginAsync<Options> = async (app, { databa
     try {
       const result = await database.query(
         `SELECT p.id, p.slug, p.name, p.description, b.name AS brand,
-          (SELECT MIN(current_price.amount_minor) FROM (
-            SELECT DISTINCT ON (pp.variant_id) pp.variant_id, pp.amount_minor
-            FROM public.product_variants pv JOIN public.product_prices pp ON pp.variant_id = pv.id AND pp.approved_at IS NOT NULL
-            WHERE pv.product_id = p.id AND pv.status = 'ACTIVE'
-              AND pp.effective_from <= now() AND (pp.effective_to IS NULL OR pp.effective_to > now())
-            ORDER BY pp.variant_id, pp.effective_from DESC
-          ) current_price) AS "priceMinor",
+          featured_price.amount_minor AS "priceMinor",
+          price_history.lowest_prior_30_days_minor AS "lowestPrior30DaysMinor",
           'INR' AS currency,
           COALESCE((SELECT json_agg(json_build_object('name', c.name, 'slug', c.slug))
             FROM public.product_category_map pcm JOIN public.categories c ON c.id = pcm.category_id
@@ -53,6 +48,27 @@ export const catalogueRoutes: FastifyPluginAsync<Options> = async (app, { databa
           p.created_at AS "createdAt"
          FROM public.products p
          LEFT JOIN public.brands b ON b.id = p.brand_id
+         LEFT JOIN LATERAL (
+           SELECT current_price.variant_id, current_price.amount_minor, current_price.effective_from
+           FROM (
+             SELECT DISTINCT ON (pp.variant_id) pp.variant_id, pp.amount_minor, pp.effective_from
+             FROM public.product_variants pv
+             JOIN public.product_prices pp ON pp.variant_id = pv.id AND pp.approved_at IS NOT NULL
+             WHERE pv.product_id = p.id AND pv.status = 'ACTIVE'
+               AND pp.effective_from <= now() AND (pp.effective_to IS NULL OR pp.effective_to > now())
+             ORDER BY pp.variant_id, pp.effective_from DESC
+           ) current_price
+           ORDER BY current_price.amount_minor ASC, current_price.variant_id
+           LIMIT 1
+         ) featured_price ON true
+         LEFT JOIN LATERAL (
+           SELECT MIN(history.amount_minor) AS lowest_prior_30_days_minor
+           FROM public.product_prices history
+           WHERE history.variant_id = featured_price.variant_id
+             AND history.approved_at IS NOT NULL
+             AND history.effective_from >= featured_price.effective_from - interval '30 days'
+             AND history.effective_from < featured_price.effective_from
+         ) price_history ON true
          WHERE p.status = 'ACTIVE'
            AND ($1::text IS NULL OR p.name ILIKE '%' || $1 || '%' OR p.product_code ILIKE '%' || $1 || '%')
            AND ($2::text IS NULL OR EXISTS (SELECT 1 FROM public.product_category_map pcm JOIN public.categories c ON c.id = pcm.category_id WHERE pcm.product_id = p.id AND c.slug = $2 AND c.active = true))
@@ -102,14 +118,27 @@ export const catalogueRoutes: FastifyPluginAsync<Options> = async (app, { databa
         ),
         database.query(
           `SELECT pv.id, pv.sku, pv.variant_name AS "variantName", pv.weight_g AS "weightG",
-            (SELECT pp.amount_minor FROM public.product_prices pp WHERE pp.variant_id = pv.id AND pp.approved_at IS NOT NULL
-              AND pp.effective_from <= now() AND (pp.effective_to IS NULL OR pp.effective_to > now())
-              ORDER BY pp.effective_from DESC LIMIT 1) AS "priceMinor",
+            current_price.amount_minor AS "priceMinor",
+          prior_price.lowest_prior_30_days_minor AS "lowestPrior30DaysMinor",
             COALESCE((SELECT json_agg(json_build_object('code', ad.code, 'label', ad.label, 'value', COALESCE(av.label, vav.value_text, vav.value_number::text, vav.value_boolean::text, vav.value_date::text)))
               FROM public.variant_attribute_values vav JOIN public.attribute_definitions ad ON ad.id = vav.attribute_id
               LEFT JOIN public.attribute_values av ON av.id = vav.attribute_value_id
               WHERE vav.variant_id = pv.id), '[]'::json) AS attributes
-           FROM public.product_variants pv WHERE pv.product_id = $1 AND pv.status = 'ACTIVE' ORDER BY pv.sku`, [product.id],
+           FROM public.product_variants pv
+           LEFT JOIN LATERAL (
+             SELECT pp.amount_minor, pp.effective_from FROM public.product_prices pp
+             WHERE pp.variant_id = pv.id AND pp.approved_at IS NOT NULL
+               AND pp.effective_from <= now() AND (pp.effective_to IS NULL OR pp.effective_to > now())
+             ORDER BY pp.effective_from DESC LIMIT 1
+           ) current_price ON true
+           LEFT JOIN LATERAL (
+             SELECT MIN(history.amount_minor) AS lowest_prior_30_days_minor
+             FROM public.product_prices history
+             WHERE history.variant_id = pv.id AND history.approved_at IS NOT NULL
+               AND history.effective_from >= current_price.effective_from - interval '30 days'
+               AND history.effective_from < current_price.effective_from
+           ) prior_price ON true
+           WHERE pv.product_id = $1 AND pv.status = 'ACTIVE' ORDER BY pv.sku`, [product.id],
         ),
         database.query(
           `SELECT id, storage_key AS "storageKey", media_type AS "mediaType", alt_text AS "altText", sort_order AS "sortOrder"
