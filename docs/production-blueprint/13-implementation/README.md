@@ -44,3 +44,5 @@ Implementation is tracked separately from the production blueprint. Each phase m
 - Phase 15 media operations: hourly cleanup worker for expired pending/failed uploads and retries of soft-deleted object cleanup, with row locking, audit events and staging cron configuration implemented; CI validation pending.
 
 - Phase 16 payment resilience: tested Razorpay attempt policy, reuse of pending provider orders, retry after failed/cancelled attempts, order payment-state reset with event/audit trail, amount consistency and a three-attempt ceiling implemented; customer-facing payment UI and live provider verification remain pending.
+
+- Phase 17 customer address book: full replacement update endpoint with ownership locking, active Indian postal/post-office validation, safe default shipping/billing switching, immutable order address snapshots and schema validation tests implemented; customer UI and integration testing against a configured identity provider remain pending.
