@@ -14,7 +14,7 @@ The API uses an S3-compatible object store. Set the following only after creatin
 - `MEDIA_S3_REGION` — defaults to `ap-south-1`; use the provider's required region.
 - `MEDIA_S3_BUCKET`, `MEDIA_S3_ACCESS_KEY_ID`, `MEDIA_S3_SECRET_ACCESS_KEY` — required together.
 - `MEDIA_PUBLIC_BASE_URL` — optional HTTPS CDN/public bucket base URL. Without it, the API returns short-lived signed GET URLs.
-- `MEDIA_UPLOAD_URL_TTL_SECONDS` and `MEDIA_PRIVATE_URL_TTL_SECONDS` — signed URL lifetimes.
+- `MEDIA_UPLOAD_URL_TTL_SECONDS` and `MEDIA_SIGNED_GET_URL_TTL_SECONDS` — signed URL lifetimes.
 
 The upload API stays disabled unless bucket and credentials are all configured. No storage bucket, CDN, provider account or credentials have been provisioned by this implementation.
 
