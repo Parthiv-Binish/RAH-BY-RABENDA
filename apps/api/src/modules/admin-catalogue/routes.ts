@@ -241,6 +241,71 @@ export const adminCatalogueRoutes: FastifyPluginAsync<Options> = async (app, { d
       } finally { client.release(); }
     });
 
+  app.post<{ Params: { productId: string; variantId: string; priceId: string } }>(
+    '/products/:productId/variants/:variantId/price/:priceId/approve',
+    { preHandler: requirePermission(database, 'catalogue.price.approve', globalScope) },
+    async (request, reply) => {
+      if (!database || !request.identity) return reply.code(503).send({ error: { code: 'DATABASE_NOT_CONFIGURED', message: 'Price approval is unavailable' } });
+      const productId = z.string().uuid().safeParse(request.params.productId);
+      const variantId = z.string().uuid().safeParse(request.params.variantId);
+      const priceId = z.string().uuid().safeParse(request.params.priceId);
+      if (!productId.success || !variantId.success || !priceId.success) return reply.code(400).send({ error: { code: 'VALIDATION_ERROR', message: 'Invalid price approval identifiers' } });
+      const client = await database.connect();
+      try {
+        await client.query('BEGIN');
+        const actor = await client.query<{ id: string }>(
+          "SELECT id FROM public.app_users WHERE auth_issuer = $1 AND auth_subject = $2 AND user_type = 'STAFF' AND status = 'ACTIVE' FOR SHARE",
+          [request.identity.issuer, request.identity.subject],
+        );
+        if (!actor.rows[0]) { await client.query('ROLLBACK'); return reply.code(403).send({ error: { code: 'ACTOR_NOT_PROVISIONED', message: 'Staff account is not provisioned' } }); }
+        const pending = await client.query<{ id: string; created_by: string | null; effective_from: Date; amount_minor: string }>(
+          `SELECT pp.id, pp.created_by, pp.effective_from, pp.amount_minor::text
+           FROM public.product_prices pp
+           JOIN public.product_variants pv ON pv.id = pp.variant_id
+           WHERE pp.id = $1 AND pv.id = $2 AND pv.product_id = $3
+             AND pp.approved_at IS NULL AND pp.effective_to IS NULL
+           FOR UPDATE OF pp`,
+          [priceId.data, variantId.data, productId.data],
+        );
+        const price = pending.rows[0];
+        if (!price) { await client.query('ROLLBACK'); return reply.code(404).send({ error: { code: 'PENDING_PRICE_NOT_FOUND', message: 'Pending price change not found' } }); }
+        if (price.created_by && price.created_by === actor.rows[0].id) {
+          await client.query('ROLLBACK');
+          return reply.code(409).send({ error: { code: 'MAKER_CHECKER_REQUIRED', message: 'A different staff member must approve this price' } });
+        }
+        const current = await client.query<{ id: string; effective_from: Date }>(
+          `SELECT id, effective_from FROM public.product_prices
+           WHERE variant_id = $1 AND approved_at IS NOT NULL AND effective_to IS NULL
+           ORDER BY effective_from DESC LIMIT 1 FOR UPDATE`,
+          [variantId.data],
+        );
+        if (current.rows[0]) {
+          if (new Date(current.rows[0].effective_from).getTime() >= new Date(price.effective_from).getTime()) {
+            await client.query('ROLLBACK');
+            return reply.code(409).send({ error: { code: 'PRICE_EFFECTIVE_DATE_CONFLICT', message: 'Current price changed; submit a new price change' } });
+          }
+          await client.query('UPDATE public.product_prices SET effective_to = $2 WHERE id = $1', [current.rows[0].id, price.effective_from]);
+        }
+        const approved = await client.query(
+          `UPDATE public.product_prices SET approved_by = $2, approved_at = now()
+           WHERE id = $1 AND approved_at IS NULL
+           RETURNING id, amount_minor::text AS "priceMinor", effective_from AS "effectiveFrom", approved_at AS "approvedAt"`,
+          [price.id, actor.rows[0].id],
+        );
+        await client.query(
+          `INSERT INTO public.audit_logs (actor_id, action, entity_type, entity_id, after_json, reason, correlation_id)
+           VALUES ($1,'PRODUCT_PRICE_APPROVED','PRODUCT_VARIANT',$2,$3::jsonb,'Maker-checker price approval',$4)`,
+          [actor.rows[0].id, variantId.data, JSON.stringify({ priceId: price.id, amountMinor: price.amount_minor }), request.id],
+        );
+        await client.query('COMMIT');
+        return reply.send({ data: approved.rows[0] });
+      } catch (error) {
+        await client.query('ROLLBACK').catch(() => undefined);
+        request.log.error({ err: error }, 'Price approval failed');
+        return reply.code(500).send({ error: { code: 'PRICE_APPROVAL_FAILED', message: 'Could not approve price' } });
+      } finally { client.release(); }
+    });
+
   app.post<{ Params: { productId: string } }>('/products/:productId/publish',
     { preHandler: requirePermission(database, 'catalogue.product.publish', globalScope) },
     async (request, reply) => {
