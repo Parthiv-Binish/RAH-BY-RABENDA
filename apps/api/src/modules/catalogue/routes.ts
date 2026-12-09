@@ -17,9 +17,9 @@ export const catalogueRoutes: FastifyPluginAsync<Options> = async (app, { databa
     if (!database) return reply.code(503).send({ error: { code: 'CATALOGUE_UNAVAILABLE', message: 'Catalogue is temporarily unavailable' } });
     try {
       const result = await database.query(
-        \`SELECT c.id, c.name, c.slug, c.parent_id AS "parentId", d.code AS "departmentCode"
+        `SELECT c.id, c.name, c.slug, c.parent_id AS "parentId", d.code AS "departmentCode"
          FROM public.categories c LEFT JOIN public.departments d ON d.id = c.department_id
-         WHERE c.active = true ORDER BY d.sort_order NULLS LAST, c.sort_order, c.name\`,
+         WHERE c.active = true ORDER BY d.sort_order NULLS LAST, c.sort_order, c.name`,
       );
       return reply.header('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=300').send({ data: result.rows });
     } catch (error) {
@@ -37,7 +37,7 @@ export const catalogueRoutes: FastifyPluginAsync<Options> = async (app, { databa
     if (rawCursor && !cursor) return reply.code(400).send({ error: { code: 'INVALID_CURSOR', message: 'Catalogue cursor is invalid' } });
     try {
       const result = await database.query(
-        \`SELECT p.id, p.slug, p.name, p.description, b.name AS brand,
+        `SELECT p.id, p.slug, p.name, p.description, b.name AS brand,
           (SELECT MIN(current_price.amount_minor) FROM (
             SELECT DISTINCT ON (pp.variant_id) pp.variant_id, pp.amount_minor
             FROM public.product_variants pv JOIN public.product_prices pp ON pp.variant_id = pv.id
@@ -57,7 +57,7 @@ export const catalogueRoutes: FastifyPluginAsync<Options> = async (app, { databa
            AND ($2::text IS NULL OR EXISTS (SELECT 1 FROM public.product_category_map pcm JOIN public.categories c ON c.id = pcm.category_id WHERE pcm.product_id = p.id AND c.slug = $2 AND c.active = true))
            AND ($3::text IS NULL OR EXISTS (SELECT 1 FROM public.product_category_map pcm JOIN public.categories c ON c.id = pcm.category_id JOIN public.departments d ON d.id = c.department_id WHERE pcm.product_id = p.id AND d.code = $3 AND d.active = true))
            AND ($4::timestamptz IS NULL OR (p.created_at, p.id) < ($4::timestamptz, $5::uuid))
-         ORDER BY p.created_at DESC, p.id DESC LIMIT $6\`,
+         ORDER BY p.created_at DESC, p.id DESC LIMIT $6`,
         [q, category, department, cursor?.createdAt ?? null, cursor?.id ?? null, limit + 1],
       );
       const hasMore = result.rows.length > limit;
@@ -77,21 +77,21 @@ export const catalogueRoutes: FastifyPluginAsync<Options> = async (app, { databa
     if (!database) return reply.code(503).send({ error: { code: 'CATALOGUE_UNAVAILABLE', message: 'Catalogue is temporarily unavailable' } });
     try {
       const productResult = await database.query(
-        \`SELECT p.id, p.product_code AS "productCode", p.slug, p.name, p.description,
+        `SELECT p.id, p.product_code AS "productCode", p.slug, p.name, p.description,
           b.name AS brand, p.seo_title AS "seoTitle", p.seo_description AS "seoDescription"
          FROM public.products p LEFT JOIN public.brands b ON b.id = p.brand_id
-         WHERE p.slug = $1 AND p.status = 'ACTIVE' LIMIT 1\`,
+         WHERE p.slug = $1 AND p.status = 'ACTIVE' LIMIT 1`,
         [request.params.slug],
       );
       const product = productResult.rows[0];
       if (!product) return reply.code(404).send({ error: { code: 'PRODUCT_NOT_FOUND', message: 'Product not found' } });
       const [categories, variants, media] = await Promise.all([
         database.query(
-          \`SELECT c.name, c.slug FROM public.product_category_map pcm JOIN public.categories c ON c.id = pcm.category_id
-           WHERE pcm.product_id = $1 AND c.active = true ORDER BY pcm.is_primary DESC, c.name\`, [product.id],
+          `SELECT c.name, c.slug FROM public.product_category_map pcm JOIN public.categories c ON c.id = pcm.category_id
+           WHERE pcm.product_id = $1 AND c.active = true ORDER BY pcm.is_primary DESC, c.name`, [product.id],
         ),
         database.query(
-          \`SELECT pv.id, pv.sku, pv.variant_name AS "variantName", pv.weight_g AS "weightG",
+          `SELECT pv.id, pv.sku, pv.variant_name AS "variantName", pv.weight_g AS "weightG",
             (SELECT pp.amount_minor FROM public.product_prices pp WHERE pp.variant_id = pv.id
               AND pp.effective_from <= now() AND (pp.effective_to IS NULL OR pp.effective_to > now())
               ORDER BY pp.effective_from DESC LIMIT 1) AS "priceMinor",
@@ -99,11 +99,11 @@ export const catalogueRoutes: FastifyPluginAsync<Options> = async (app, { databa
               FROM public.variant_attribute_values vav JOIN public.attribute_definitions ad ON ad.id = vav.attribute_id
               LEFT JOIN public.attribute_values av ON av.id = vav.attribute_value_id
               WHERE vav.variant_id = pv.id), '[]'::json) AS attributes
-           FROM public.product_variants pv WHERE pv.product_id = $1 AND pv.status = 'ACTIVE' ORDER BY pv.sku\`, [product.id],
+           FROM public.product_variants pv WHERE pv.product_id = $1 AND pv.status = 'ACTIVE' ORDER BY pv.sku`, [product.id],
         ),
         database.query(
-          \`SELECT id, media_type AS "mediaType", alt_text AS "altText", sort_order AS "sortOrder"
-           FROM public.product_media WHERE product_id = $1 AND visibility = 'PUBLIC' ORDER BY sort_order\`, [product.id],
+          `SELECT id, media_type AS "mediaType", alt_text AS "altText", sort_order AS "sortOrder"
+           FROM public.product_media WHERE product_id = $1 AND visibility = 'PUBLIC' ORDER BY sort_order`, [product.id],
         ),
       ]);
       return reply.header('Cache-Control', 'public, s-maxage=30, stale-while-revalidate=120').send({ data: { ...product, categories: categories.rows, variants: variants.rows, media: media.rows } });
