@@ -57,6 +57,12 @@ const environmentSchema = z.object({
   if (value.NODE_ENV === 'production' && value.MEDIA_PUBLIC_BASE_URL && !value.MEDIA_PUBLIC_BASE_URL.startsWith('https://')) {
     context.addIssue({ code: 'custom', path: ['MEDIA_PUBLIC_BASE_URL'], message: 'Public media base URL must use HTTPS in production' });
   }
+  if (value.NODE_ENV === 'production' && !value.REDIS_URL) {
+    context.addIssue({ code: 'custom', path: ['REDIS_URL'], message: 'A shared Redis-compatible queue/cache is required for production readiness' });
+  }
+  if (value.NODE_ENV === 'production' && !oidcValues.every(Boolean)) {
+    context.addIssue({ code: 'custom', path: ['OIDC_ISSUER_URL'], message: 'Production staff access requires issuer, JWKS URL and audience configuration' });
+  }
   if (value.NODE_ENV === 'production' && !value.DATABASE_URL) {
     context.addIssue({ code: 'custom', path: ['DATABASE_URL'], message: 'A Neon pooled DATABASE_URL is required in production' });
   }
