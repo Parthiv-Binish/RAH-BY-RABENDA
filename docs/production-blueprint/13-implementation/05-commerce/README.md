@@ -6,11 +6,17 @@
 - Order records with separate order, payment and fulfilment states.
 - Immutable order line and billing/shipping address snapshots.
 - Append-only order event history.
-- Payment transaction attempts, deduplicated provider webhook event ledger and refund request workflow.
+- Payment transaction attempts, deduplicated provider webhook event ledger and refund request workflow; provider endpoints are disabled until explicit activation.
 - Request idempotency ledger for checkout/payment/refund operations.
 - RLS enabled and browser table grants revoked.
 - Authenticated customer cart read/add/update/remove endpoints with owner isolation, active-variant checks and per-variant quantity cap.
 - Strict request schemas and tests for cart item validation.
+
+## Provider activation policy
+- `PAYMENTS_ENABLED=false` by default; Razorpay routes are not mounted unless explicitly enabled and all three credentials are present.
+- Razorpay activation is deferred until the business is ready to connect the provider. Never accept a browser payment-success redirect as proof of payment.
+- No courier API is called. The business sets `MANUAL_SHIPPING_FEE_MINOR` in paise and an optional `MANUAL_SHIPPING_SERVICE_CODE` in the server secret store. An unset fee blocks shipping quotes; zero is only allowed when explicitly configured as free shipping.
+- Manual shipping quotes are server-created, expire after 30 minutes, are bound to the current cart snapshot and carry the configured GST treatment. This is not carrier serviceability confirmation or shipment booking.
 
 ## Rules
 - Browser totals are never trusted; quote, tax, shipping, coupon and stock are recalculated on the server.
@@ -23,7 +29,7 @@
 ## Pending
 - Customer account provisioning and address CRUD APIs.
 - Checkout quote/create flows with inventory reservations.
-- Razorpay order/signature/webhook/refund adapter and settlement reconciliation.
-- Shipping serviceability/rate quote and COD policy.
+- Razorpay activation, provider credentials, webhook verification in the provider test environment and settlement reconciliation (intentionally deferred).
+- Courier integration (intentionally deferred); current checkout supports an explicitly configured manual flat shipping fee and fails closed when it is unset.
 - Promotions/coupon engine and GST accountant validation.
 - End-to-end tests for duplicate webhooks, payment races, stock contention and partial refunds.
