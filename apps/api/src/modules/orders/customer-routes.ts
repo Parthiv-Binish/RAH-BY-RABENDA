@@ -256,7 +256,7 @@ export const customerOrderRoutes: FastifyPluginAsync<Options> = async (app, { da
          FROM public.order_events
          WHERE order_id = $1 AND event_type IN (
            'ORDER_PLACED','ORDER_STATUS_CHANGED','PAYMENT_AUTHORIZED','PAYMENT_CAPTURED',
-           'SHIPMENT_DISPATCHED','DELIVERY_ATTEMPT_FAILED','ORDER_DELIVERED','ORDER_CANCELLED'
+           'SHIPMENT_DISPATCHED','DELIVERY_ATTEMPT_FAILED','ORDER_DELIVERED','ORDER_CANCELLED','RETURN_REQUESTED','REFUND_SUCCEEDED','REFUND_FAILED'
          )
          ORDER BY created_at`,
         [orderId.data],
