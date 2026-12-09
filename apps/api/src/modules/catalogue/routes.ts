@@ -7,7 +7,7 @@ type Options = { database: Pool | null };
 const listQuerySchema = z.object({
   q: z.string().trim().max(100).optional(),
   category: z.string().trim().max(100).optional(),
-  department: z.string().trim().max(32).optional(),
+  department: z.string().trim().max(32).transform((value) => value.toUpperCase()).optional(),
   limit: z.coerce.number().int().min(1).max(48).default(24),
   cursor: z.string().max(512).optional(),
 });
@@ -38,10 +38,13 @@ export const catalogueRoutes: FastifyPluginAsync<Options> = async (app, { databa
     try {
       const result = await database.query(
         \`SELECT p.id, p.slug, p.name, p.description, b.name AS brand,
-          (SELECT MIN(pp.amount_minor) FROM public.product_variants pv
-           JOIN public.product_prices pp ON pp.variant_id = pv.id
-           WHERE pv.product_id = p.id AND pv.status = 'ACTIVE'
-             AND pp.effective_from <= now() AND (pp.effective_to IS NULL OR pp.effective_to > now())) AS "priceMinor",
+          (SELECT MIN(current_price.amount_minor) FROM (
+            SELECT DISTINCT ON (pp.variant_id) pp.variant_id, pp.amount_minor
+            FROM public.product_variants pv JOIN public.product_prices pp ON pp.variant_id = pv.id
+            WHERE pv.product_id = p.id AND pv.status = 'ACTIVE'
+              AND pp.effective_from <= now() AND (pp.effective_to IS NULL OR pp.effective_to > now())
+            ORDER BY pp.variant_id, pp.effective_from DESC
+          ) current_price) AS "priceMinor",
           'INR' AS currency,
           COALESCE((SELECT json_agg(json_build_object('name', c.name, 'slug', c.slug))
             FROM public.product_category_map pcm JOIN public.categories c ON c.id = pcm.category_id
