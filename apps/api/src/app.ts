@@ -1,5 +1,6 @@
 import Fastify, { type FastifyInstance } from 'fastify';
 import cors from '@fastify/cors';
+import helmet from '@fastify/helmet';
 import { config } from './config.js';
 import { createDatabasePool } from './infrastructure/database/pool.js';
 import { createRedisClient } from './infrastructure/redis/client.js';
@@ -21,6 +22,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   });
   const database = createDatabasePool();
   const redis = createRedisClient();
+  await app.register(helmet, { contentSecurityPolicy: false, hsts: config.NODE_ENV === 'production' ? { maxAge: 31_536_000, includeSubDomains: true } : false });
   await app.register(cors, { origin: config.WEB_BASE_URL, credentials: true, methods: ['GET','POST','PUT','PATCH','DELETE','OPTIONS'] });
   app.decorateRequest('identity', null);
   redis?.on('error', (error) => app.log.warn({ err: error }, 'Redis connection error'));
