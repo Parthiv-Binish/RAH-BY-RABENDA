@@ -76,3 +76,5 @@ Implementation is tracked separately from the production blueprint. Each phase m
 - Phase 31 operations workspace: added protected staff API proxy and read-only order, support/SLA, shipment, return and cancellation queues. Dedicated operational write forms, privacy case dashboard and role-specific UAT remain open.
 
 - Phase 32 inventory visibility: added scoped read-only stock balance and append-only ledger APIs and a warehouse stock panel in operations. Stock mutation, transfer, cycle-count and replenishment workflows remain open.
+
+- Phase 33 catalogue product editor: staff-authorized product detail endpoint and linked editor UI for product master fields, variant metadata, shipping weights and effective-dated price submissions. Existing maker-checker, audit, MFA/RBAC and re-review rules remain enforced; product code/slug remain immutable. CI validation pending.
