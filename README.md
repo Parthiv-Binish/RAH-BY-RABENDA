@@ -48,3 +48,11 @@ The API readiness endpoint remains HTTP 503 until PostgreSQL and Redis/queue che
 - GST, HSN/SAC, invoice, courier and payment policies require appropriate business/finance validation.
 
 > The policy pages in the current application are marked as drafts and contain placeholders. The implementation is not a claim of legal or regulatory compliance and must be reviewed against the actual production data flows and current Indian law before launch.
+
+
+## Deployment configuration
+
+- Render staging resources are defined in `render.yaml`; syncing can create billable services and must be reviewed before approval.
+- Vercel storefront configuration is in `apps/storefront/vercel.json`; set project Root Directory to `apps/storefront`.
+- Production PostgreSQL remains a hardened VPS target; the Render database is staging only.
+- No production resources or custom domains have been provisioned.
