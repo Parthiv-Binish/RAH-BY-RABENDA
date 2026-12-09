@@ -12,7 +12,7 @@ const environmentSchema = z.object({
   WEB_BASE_URL: z.string().url().default('http://localhost:3000'),
   DATABASE_URL: z.string().min(1).optional(),
   DATABASE_SSL: z.enum(['true','false']).default('false').transform((value) => value === 'true'),
-  REDIS_URL: z.string().min(1).optional(),
+  REDIS_URL: z.string().url().optional(),
   OIDC_ISSUER_URL: z.string().url().optional(),
   OIDC_JWKS_URL: z.string().url().optional(),
   OIDC_AUDIENCE: z.string().min(1).optional(),
@@ -23,6 +23,9 @@ const environmentSchema = z.object({
   }
   if (value.NODE_ENV === 'production' && value.DATABASE_URL && !value.DATABASE_SSL) {
     context.addIssue({ code: 'custom', path: ['DATABASE_SSL'], message: 'Database TLS is required in production' });
+  }
+  if (value.NODE_ENV === 'production' && !value.WEB_BASE_URL.startsWith('https://')) {
+    context.addIssue({ code: 'custom', path: ['WEB_BASE_URL'], message: 'The public storefront origin must use HTTPS in production' });
   }
   if (value.NODE_ENV === 'production' && value.OIDC_ISSUER_URL && !value.OIDC_ISSUER_URL.startsWith('https://')) {
     context.addIssue({ code: 'custom', path: ['OIDC_ISSUER_URL'], message: 'OIDC issuer must use HTTPS in production' });
