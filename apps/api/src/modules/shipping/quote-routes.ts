@@ -87,15 +87,20 @@ export const shippingQuoteRoutes: FastifyPluginAsync<Options> = async (app, { da
          WHERE ci.cart_id = $1`,
         [cart.rows[0].id],
       );
-      if (merchandise.rows.length === 0) return reply.code(422).send({ error: { code: 'CART_EMPTY', message: 'Your cart has no available items' } });
+      const cartLineCount = await database.query<{ count: string }>('SELECT count(*)::text AS count FROM public.cart_items WHERE cart_id = $1', [cart.rows[0].id]);
+      if (merchandise.rows.length === 0 || Number(cartLineCount.rows[0]?.count ?? 0) !== merchandise.rows.length) {
+        return reply.code(422).send({ error: { code: 'CART_ITEM_UNAVAILABLE', message: 'Every cart item must be active and have a valid tax category before shipping can be quoted' } });
+      }
       let declaredValueMinor = 0;
       for (const item of merchandise.rows) {
         const price = item.unitPriceMinor === null ? null : Number(item.unitPriceMinor);
         if (price === null || !Number.isSafeInteger(price) || price <= 0 || item.gstRate === null) {
           return reply.code(422).send({ error: { code: 'MERCHANDISE_PRICE_UNAVAILABLE', message: 'Every item needs an active price and GST category before shipping can be quoted' } });
         }
+        const lineAmount = price * Number(item.quantity);
+        if (!Number.isSafeInteger(lineAmount)) return reply.code(422).send({ error: { code: 'DECLARED_VALUE_OUT_OF_RANGE', message: 'A cart line amount is too large' } });
         const line = calculateGst({
-          amountMinor: price * Number(item.quantity), gstRate: item.gstRate,
+          amountMinor: lineAmount, gstRate: item.gstRate,
           priceTaxMode: policy.rows[0].priceTaxMode,
           intraState: address.rows[0].stateId === policy.rows[0].sellerStateId,
         });
