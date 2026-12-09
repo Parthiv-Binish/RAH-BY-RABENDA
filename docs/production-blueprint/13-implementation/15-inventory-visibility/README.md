@@ -4,6 +4,8 @@
 
 ## Delivered
 
+- Security correction: staff permission guards now invoke OIDC bearer-token verification before evaluating MFA, active staff status and RBAC grants. Added regression tests proving missing bearer tokens are rejected and an unconfigured OIDC provider fails closed.
+
 - Added staff API routes under `/api/v1/admin/inventory`.
 - `GET /balances` returns product/SKU and warehouse stock balances, including on-hand, reserved, blocked, available, version, last update and a low-stock indicator (available quantity at or below five).
 - `GET /ledger` returns append-only stock movement history with movement type, deltas, reference, reason, unit cost and timestamp.
