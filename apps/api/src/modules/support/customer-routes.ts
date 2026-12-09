@@ -43,8 +43,23 @@ export const customerSupportRoutes: FastifyPluginAsync<Options> = async (app, { 
       await client.query('BEGIN');
       const idempotency = await claimIdempotency(client, `support:create:${customerId}`, idempotencyKey, parsed.data);
       if (idempotency.replay) {
+        const stored = idempotency.body as { data?: { id?: string } };
+        const ticketId = stored.data?.id;
+        if (!ticketId) throw new Error('Stored support idempotency response is invalid');
+        const complaint = await client.query<{ subject: string; message: string }>(
+          `SELECT t.subject, m.body AS message
+           FROM public.support_tickets t
+           JOIN public.support_messages m ON m.ticket_id = t.id
+           WHERE t.id = $1 AND t.customer_id = $2 AND m.sender_type = 'CUSTOMER' AND m.internal_note = false
+           ORDER BY m.created_at LIMIT 1`,
+          [ticketId, customerId],
+        );
+        if (!complaint.rows[0]) throw new Error('Stored support complaint copy is unavailable');
         await client.query('COMMIT');
-        return reply.code(idempotency.status).send(idempotency.body);
+        return reply.code(idempotency.status).send({
+          ...stored,
+          data: { ...stored.data, complaintCopy: { subject: complaint.rows[0].subject, message: complaint.rows[0].message } },
+        });
       }
       if (parsed.data.orderId) {
         const order = await client.query(
@@ -87,7 +102,13 @@ export const customerSupportRoutes: FastifyPluginAsync<Options> = async (app, { 
         'UPDATE public.support_tickets SET customer_copy_provided_at = now() WHERE id = $1',
         [ticket.id],
       );
-      await completeIdempotency(client, idempotency.recordId, 201, responseBody);
+      const replayBody = { data: {
+        id: ticket.id, ticketNumber, subject: parsed.data.subject, category: parsed.data.category,
+        status: 'OPEN', receivedAt: ticket.received_at,
+        acknowledgementDueAt: ticket.acknowledgement_due_at,
+        resolutionDueAt: ticket.resolution_due_at,
+      } };
+      await completeIdempotency(client, idempotency.recordId, 201, replayBody);
       await client.query('COMMIT');
       return reply.code(201).send(responseBody);
     } catch (error) {
