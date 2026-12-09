@@ -44,7 +44,12 @@ jobs:
           node-version: 22
           package-manager-cache: false
       - name: Install dependencies
-        run: pnpm install --no-frozen-lockfile
+        run: |
+          if [ -f pnpm-lock.yaml ]; then
+            pnpm install --frozen-lockfile
+          else
+            pnpm install --no-frozen-lockfile
+          fi
       - name: Upload generated dependency lockfile
         uses: actions/upload-artifact@v4
         with:
@@ -64,3 +69,34 @@ jobs:
         run: pnpm test
       - name: Build
         run: pnpm build
+
+  commit-lockfile:
+    needs: validate
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.12.1
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Generate canonical lockfile
+        run: pnpm install --lockfile-only --no-frozen-lockfile
+      - name: Commit lockfile when changed
+        run: |
+          if git status --short -- pnpm-lock.yaml | grep -q .; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add pnpm-lock.yaml
+            git commit -m "chore(deps): commit reproducible pnpm lockfile"
+            git push origin main
+          else
+            echo "pnpm-lock.yaml is already current"
+          fi
