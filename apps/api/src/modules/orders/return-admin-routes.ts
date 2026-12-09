@@ -62,7 +62,7 @@ export const returnAdminRoutes: FastifyPluginAsync<Options> = async (app, { data
         if (row.status !== 'REQUESTED') { await client.query('ROLLBACK'); return reply.code(409).send({ error: { code: 'RETURN_NOT_REQUESTED', message: 'Return request is no longer awaiting review' } }); }
         const nextStatus = parsed.data.decision === 'APPROVE' ? 'APPROVED' : 'REJECTED';
         await client.query(
-          `UPDATE public.return_requests SET status = $1, approved_by = $2,
+          `UPDATE public.return_requests SET status = $1, approved_by = CASE WHEN $1 = 'APPROVED' THEN $2 ELSE approved_by END,
             resolved_at = CASE WHEN $1 = 'REJECTED' THEN now() ELSE NULL END, updated_at = now()
            WHERE id = $3`,
           [nextStatus, actorId, row.id],
