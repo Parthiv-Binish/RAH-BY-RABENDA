@@ -1,4 +1,4 @@
-import type { FastifyPluginAsync } from 'fastify';
+import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 import { requirePermission } from '../access/guards.js';
@@ -16,7 +16,7 @@ const ledgerQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(200).default(100),
 });
 
-function inventoryScope(request: Parameters<Parameters<typeof requirePermission>[0]>[0]) {
+function inventoryScope(request: FastifyRequest) {
   const query = request.query as { warehouseId?: string };
   return query.warehouseId && warehouseIdSchema.safeParse(query.warehouseId).success
     ? { type: 'WAREHOUSE' as const, id: query.warehouseId }
