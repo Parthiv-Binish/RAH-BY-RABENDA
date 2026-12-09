@@ -68,6 +68,6 @@ export async function publicMediaUrl(key: string): Promise<string> {
   }
   if (!client) throw new Error('Public media URL is unavailable until object storage or a CDN is configured');
   return getSignedUrl(client, new GetObjectCommand({ Bucket: bucketName(), Key: key }), {
-    expiresIn: config.MEDIA_PRIVATE_URL_TTL_SECONDS,
+    expiresIn: config.MEDIA_SIGNED_GET_URL_TTL_SECONDS,
   });
 }
