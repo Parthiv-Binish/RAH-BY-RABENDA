@@ -39,6 +39,10 @@ export async function createMediaUploadUrl(key: string, contentType: string): Pr
 
 export async function inspectMediaObject(key: string): Promise<UploadedObject> {
   if (!client) throw new Error('Media object storage is not configured');
+  const head = await client.send(new HeadObjectCommand({ Bucket: bucketName(), Key: key }));
+  if (!head.ContentLength || head.ContentLength > 10 * 1024 * 1024) {
+    return { contentType: head.ContentType, contentLength: head.ContentLength, detectedContentType: undefined };
+  }
   const result = await client.send(new GetObjectCommand({ Bucket: bucketName(), Key: key }));
   const body = result.Body;
   if (!body) return { contentType: result.ContentType, contentLength: result.ContentLength, detectedContentType: undefined };
