@@ -2,6 +2,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import cors from '@fastify/cors';
 import { config } from './config.js';
 import { createDatabasePool } from './infrastructure/database/pool.js';
+import { createRedisClient } from './infrastructure/redis/client.js';
 import { masterDataRoutes } from './modules/master-data/routes.js';
 import { catalogueRoutes } from './modules/catalogue/routes.js';
 import { cartRoutes } from './modules/cart/routes.js';
@@ -19,9 +20,18 @@ export async function buildApp(): Promise<FastifyInstance> {
     bodyLimit: 1_048_576,
   });
   const database = createDatabasePool();
+  const redis = createRedisClient();
   await app.register(cors, { origin: config.WEB_BASE_URL, credentials: true, methods: ['GET','POST','PUT','PATCH','DELETE','OPTIONS'] });
   app.decorateRequest('identity', null);
-  app.addHook('onClose', async () => { await database?.end(); });
+  redis?.on('error', (error) => app.log.warn({ err: error }, 'Redis connection error'));
+  if (redis) {
+    try { await redis.connect(); }
+    catch (error) { app.log.warn({ err: error }, 'Redis initial connection failed; readiness will remain blocked'); }
+  }
+  app.addHook('onClose', async () => {
+    await database?.end();
+    if (redis?.isOpen) await redis.quit();
+  });
   await app.register(masterDataRoutes, { prefix: '/api/v1/master', database });
   await app.register(catalogueRoutes, { prefix: '/api/v1/catalogue', database });
   await app.register(cartRoutes, { prefix: '/api/v1/cart', database });
@@ -36,7 +46,11 @@ export async function buildApp(): Promise<FastifyInstance> {
       try { await database.query('SELECT 1'); databaseStatus = 'ok'; }
       catch (error) { app.log.warn({ err: error }, 'Database readiness check failed'); databaseStatus = 'unavailable'; }
     }
-    const queueStatus: string = config.REDIS_URL ? 'not-connected' : 'not-configured';
+    let queueStatus = 'not-configured';
+    if (redis) {
+      try { await redis.ping(); queueStatus = 'ok'; }
+      catch (error) { app.log.warn({ err: error }, 'Redis readiness check failed'); queueStatus = 'unavailable'; }
+    }
     const ready = databaseStatus === 'ok' && queueStatus === 'ok';
     return reply.code(ready ? 200 : 503).send({ status: ready ? 'ready' : 'not_ready', dependencies: { database: databaseStatus, queue: queueStatus } });
   });
