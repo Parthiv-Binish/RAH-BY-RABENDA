@@ -100,3 +100,6 @@ footer nav a { color:inherit; font-size:10px; text-decoration:underline; text-un
 .product-media-item { margin:0; overflow:hidden; background:#eeece5; }
 .product-media-item img { display:block; width:100%; height:auto; aspect-ratio:4/5; object-fit:cover; }
 @media (max-width:700px) { .product-gallery-grid { grid-template-columns:1fr; } }
+
+.product-card-price,.variant-price { display:flex; flex-direction:column; align-items:flex-end; gap:5px; }
+.product-card-price small,.variant-price small { color:var(--muted); font-size:9px; line-height:1.4; text-align:right; }
