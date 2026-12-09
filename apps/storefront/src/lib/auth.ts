@@ -1,3 +1,4 @@
+import 'server-only';
 import { createHash } from 'node:crypto';
 import { cookies } from 'next/headers';
 import { EncryptJWT, jwtDecrypt, decodeJwt, type JWTPayload } from 'jose';
@@ -96,7 +97,13 @@ export async function getOidcConfiguration() {
   if (!authIsConfigured() || !env.issuer || !env.clientId || !env.clientSecret) {
     throw new Error('OIDC authentication is not configured');
   }
-  configurationPromise ??= discovery(new URL(env.issuer), env.clientId, env.clientSecret);
+  if (!configurationPromise) {
+    configurationPromise = discovery(new URL(env.issuer), env.clientId, env.clientSecret)
+      .catch((error: unknown) => {
+        configurationPromise = undefined;
+        throw error;
+      });
+  }
   return configurationPromise;
 }
 
