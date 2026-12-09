@@ -14,13 +14,13 @@ export const adminCatalogueRoutes: FastifyPluginAsync<Options> = async (app, { d
     if (!parsed.success) return reply.code(400).send({ error: { code: 'VALIDATION_ERROR', message: 'Invalid product list filters' } });
     const { page, pageSize, status } = parsed.data;
     const result = await database.query(
-      \`SELECT p.id, p.product_code AS "productCode", p.slug, p.name, p.status,
+      `SELECT p.id, p.product_code AS "productCode", p.slug, p.name, p.status,
         p.source_strategy AS "sourceStrategy", p.created_at AS "createdAt",
         count(pv.id)::int AS "variantCount"
        FROM public.products p LEFT JOIN public.product_variants pv ON pv.product_id = p.id
        WHERE ($1::text IS NULL OR p.status = $1)
        GROUP BY p.id ORDER BY p.created_at DESC, p.id DESC
-       LIMIT $2 OFFSET $3\`,
+       LIMIT $2 OFFSET $3`,
       [status ?? null, pageSize, (page - 1) * pageSize],
     );
     return reply.send({ data: result.rows, pagination: { page, pageSize } });
@@ -49,9 +49,9 @@ export const adminCatalogueRoutes: FastifyPluginAsync<Options> = async (app, { d
         if (!tax.rows[0]) { await client.query('ROLLBACK'); return reply.code(422).send({ error: { code: 'TAX_CATEGORY_UNAVAILABLE', message: 'Selected tax category is not active' } }); }
       }
       const product = await client.query<{ id: string; product_code: string; slug: string; name: string; status: string }>(
-        \`INSERT INTO public.products (product_code, slug, name, description, brand_id, tax_category_id, source_strategy, seo_title, seo_description)
+        `INSERT INTO public.products (product_code, slug, name, description, brand_id, tax_category_id, source_strategy, seo_title, seo_description)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
-         RETURNING id, product_code, slug, name, status\`,
+         RETURNING id, product_code, slug, name, status`,
         [parsed.data.productCode, parsed.data.slug, parsed.data.name, parsed.data.description ?? null, parsed.data.brandId ?? null,
           parsed.data.taxCategoryId ?? null, parsed.data.sourceStrategy, parsed.data.seoTitle ?? null, parsed.data.seoDescription ?? null],
       );
@@ -61,8 +61,8 @@ export const adminCatalogueRoutes: FastifyPluginAsync<Options> = async (app, { d
       const variants: Array<{ id: string; sku: string }> = [];
       for (const variant of parsed.data.variants) {
         const created = await client.query<{ id: string; sku: string }>(
-          \`INSERT INTO public.product_variants (product_id, sku, barcode, variant_name, status)
-           VALUES ($1,$2,$3,$4,'ACTIVE') RETURNING id, sku\`,
+          `INSERT INTO public.product_variants (product_id, sku, barcode, variant_name, status)
+           VALUES ($1,$2,$3,$4,'ACTIVE') RETURNING id, sku`,
           [productRow.id, variant.sku, variant.barcode ?? null, variant.variantName ?? null],
         );
         const variantRow = created.rows[0];
@@ -74,8 +74,8 @@ export const adminCatalogueRoutes: FastifyPluginAsync<Options> = async (app, { d
         variants.push({ id: variantRow.id, sku: variantRow.sku });
       }
       await client.query(
-        \`INSERT INTO public.audit_logs (actor_id, action, entity_type, entity_id, after_json, reason, correlation_id)
-         VALUES ($1,'PRODUCT_CREATED','PRODUCT',$2,$3::jsonb,'Product created in draft state',$4)\`,
+        `INSERT INTO public.audit_logs (actor_id, action, entity_type, entity_id, after_json, reason, correlation_id)
+         VALUES ($1,'PRODUCT_CREATED','PRODUCT',$2,$3::jsonb,'Product created in draft state',$4)`,
         [actor.rows[0].id, productRow.id, JSON.stringify({ ...productRow, variants }), request.id],
       );
       await client.query('COMMIT');
@@ -94,12 +94,12 @@ export const adminCatalogueRoutes: FastifyPluginAsync<Options> = async (app, { d
     const parsedId = z.string().uuid().safeParse(request.params.productId);
     if (!parsedId.success) return reply.code(400).send({ error: { code: 'VALIDATION_ERROR', message: 'Invalid product id' } });
     const completeness = await database.query<{ variant_count: number; priced_count: number; category_count: number }>(
-      \`SELECT count(DISTINCT pv.id)::int AS variant_count,
+      `SELECT count(DISTINCT pv.id)::int AS variant_count,
         count(DISTINCT CASE WHEN pp.id IS NOT NULL THEN pv.id END)::int AS priced_count,
         (SELECT count(*)::int FROM public.product_category_map pcm WHERE pcm.product_id = p.id) AS category_count
        FROM public.products p LEFT JOIN public.product_variants pv ON pv.product_id = p.id AND pv.status = 'ACTIVE'
        LEFT JOIN public.product_prices pp ON pp.variant_id = pv.id AND pp.effective_from <= now() AND (pp.effective_to IS NULL OR pp.effective_to > now())
-       WHERE p.id = $1 GROUP BY p.id\`,
+       WHERE p.id = $1 GROUP BY p.id`,
       [parsedId.data],
     );
     const row = completeness.rows[0];
@@ -108,8 +108,8 @@ export const adminCatalogueRoutes: FastifyPluginAsync<Options> = async (app, { d
       return reply.code(422).send({ error: { code: 'PRODUCT_INCOMPLETE', message: 'Product needs an active priced variant and category before publishing' } });
     }
     const updated = await database.query(
-      \`UPDATE public.products SET status = 'ACTIVE', published_at = COALESCE(published_at, now()), updated_at = now()
-       WHERE id = $1 AND status IN ('DRAFT','IN_REVIEW') RETURNING id, product_code AS "productCode", slug, name, status, published_at AS "publishedAt"\`,
+      `UPDATE public.products SET status = 'ACTIVE', published_at = COALESCE(published_at, now()), updated_at = now()
+       WHERE id = $1 AND status IN ('DRAFT','IN_REVIEW') RETURNING id, product_code AS "productCode", slug, name, status, published_at AS "publishedAt"`,
       [parsedId.data],
     );
     if (!updated.rows[0]) return reply.code(409).send({ error: { code: 'PRODUCT_STATE_CONFLICT', message: 'Product cannot be published from its current state' } });
