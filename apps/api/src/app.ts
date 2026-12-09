@@ -2,6 +2,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import cors from '@fastify/cors';
 import { config } from './config.js';
 import { createDatabasePool } from './infrastructure/database/pool.js';
+import { masterDataRoutes } from './modules/master-data/routes.js';
 
 export async function buildApp(): Promise<FastifyInstance> {
   const app = Fastify({
@@ -16,6 +17,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(cors, { origin: config.WEB_BASE_URL, credentials: true, methods: ['GET','POST','PUT','PATCH','DELETE','OPTIONS'] });
   app.decorateRequest('identity', null);
   app.addHook('onClose', async () => { await database?.end(); });
+  await app.register(masterDataRoutes, { prefix: '/api/v1/master', database });
 
   app.get('/health/live', async () => ({ status: 'ok', service: 'rah-api', timestamp: new Date().toISOString() }));
   app.get('/health/ready', async (_request, reply) => {
