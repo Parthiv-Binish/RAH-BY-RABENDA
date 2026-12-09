@@ -126,10 +126,12 @@ export const customerOrderRoutes: FastifyPluginAsync<Options> = async (app, { da
     if (!customerId) return reply.code(403).send({ error: { code: 'CUSTOMER_NOT_PROVISIONED', message: 'Customer account is not provisioned' } });
     const result = await database.query<{
       id: string; order_number: string; order_status: string; payment_status: string;
-      grand_total_minor: string; currency: string; created_at: Date;
+      grand_total_minor: string; currency: string; created_at: Date; shipmentStatus: string | null; trackingNumber: string | null;
     }>(
       `SELECT o.id, o.order_number, o.order_status, o.payment_status,
-        o.grand_total_minor::text, 'INR'::text AS currency, o.created_at
+        o.grand_total_minor::text, 'INR'::text AS currency, o.created_at,
+        (SELECT s.status FROM public.shipments s WHERE s.order_id = o.id LIMIT 1) AS "shipmentStatus",
+        (SELECT s.tracking_number FROM public.shipments s WHERE s.order_id = o.id LIMIT 1) AS "trackingNumber"
        FROM public.orders o
        WHERE o.customer_id = $1
          AND ($2::timestamptz IS NULL OR (o.created_at, o.id) < ($2::timestamptz, $3::uuid))
@@ -142,7 +144,7 @@ export const customerOrderRoutes: FastifyPluginAsync<Options> = async (app, { da
     return reply.send({ data: rows.map((row) => ({
       id: row.id, orderNumber: row.order_number, orderStatus: row.order_status,
       paymentStatus: row.payment_status, grandTotalMinor: row.grand_total_minor,
-      currency: row.currency, createdAt: row.created_at,
+      currency: row.currency, createdAt: row.created_at, shipmentStatus: row.shipmentStatus, trackingNumber: row.trackingNumber,
     })), nextCursor: hasMore && last ? encodeOrderCursor({ createdAt: last.created_at, id: last.id }) : null });
   });
 
@@ -237,7 +239,7 @@ export const customerOrderRoutes: FastifyPluginAsync<Options> = async (app, { da
       [orderId.data, customerId],
     );
     if (!order.rows[0]) return reply.code(404).send({ error: { code: 'ORDER_NOT_FOUND', message: 'Order not found' } });
-    const [items, addresses, events] = await Promise.all([
+    const [items, addresses, events, shipments] = await Promise.all([
       database.query(
         `SELECT sku_snapshot AS sku, product_name_snapshot AS "productName",
           variant_snapshot AS "variantSnapshot", quantity, unit_price_minor::text AS "unitPriceMinor",
@@ -252,6 +254,16 @@ export const customerOrderRoutes: FastifyPluginAsync<Options> = async (app, { da
         [orderId.data],
       ),
       database.query(
+        `SELECT s.id, s.shipment_number AS "shipmentNumber", s.courier_code AS "courierCode",
+          s.tracking_number AS "trackingNumber", s.status, s.shipped_at AS "shippedAt",
+          s.delivered_at AS "deliveredAt",
+          COALESCE((SELECT jsonb_agg(jsonb_build_object('eventType', se.event_type, 'eventTime', se.event_time,
+            'location', se.location, 'description', se.description) ORDER BY se.event_time)
+            FROM public.shipment_events se WHERE se.shipment_id = s.id), '[]'::jsonb) AS events
+         FROM public.shipments s WHERE s.order_id = $1 ORDER BY s.created_at`,
+        [orderId.data],
+      ),
+      database.query(
         `SELECT event_type AS type, from_status AS "fromStatus", to_status AS "toStatus", created_at AS "createdAt"
          FROM public.order_events
          WHERE order_id = $1 AND event_type IN (
@@ -262,6 +274,6 @@ export const customerOrderRoutes: FastifyPluginAsync<Options> = async (app, { da
         [orderId.data],
       ),
     ]);
-    return reply.send({ data: { ...order.rows[0], items: items.rows, addresses: addresses.rows, timeline: events.rows } });
+    return reply.send({ data: { ...order.rows[0], items: items.rows, addresses: addresses.rows, timeline: events.rows, shipments: shipments.rows } });
   });
 };
