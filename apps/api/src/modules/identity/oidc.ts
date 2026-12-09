@@ -5,7 +5,7 @@ import { config } from '../../config.js';
 export type VerifiedIdentity = { subject: string; issuer: string; amr: string[]; acr: string | null };
 let remoteJwks: ReturnType<typeof createRemoteJWKSet> | undefined;
 
-export const requireIdentity: preHandlerHookHandler = async (request, reply) => {
+export const requireIdentity: preHandlerAsyncHookHandler = async (request, reply) => {
   const authorization = request.headers.authorization;
   if (!authorization?.startsWith('Bearer ')) {
     return reply.code(401).send({ error: { code: 'UNAUTHENTICATED', message: 'Authentication required' } });
