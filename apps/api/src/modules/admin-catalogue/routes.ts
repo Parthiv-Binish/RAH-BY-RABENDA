@@ -235,6 +235,25 @@ export const adminCatalogueRoutes: FastifyPluginAsync<Options> = async (app, { d
           const parsedProduct = createProductSchema.safeParse(row.payload);
           if (!parsedProduct.success) throw new Error('Stored import payload failed validation');
           const product = parsedProduct.data;
+          const category = await client.query('SELECT id FROM public.categories WHERE id = $1 AND active = true FOR SHARE', [product.categoryId]);
+          if (!category.rows[0]) {
+            await client.query('ROLLBACK');
+            return reply.code(409).send({ error: { code: 'IMPORT_REFERENCE_CHANGED', message: `Category for product ${product.productCode} is no longer active` } });
+          }
+          if (product.brandId) {
+            const brand = await client.query('SELECT id FROM public.brands WHERE id = $1 AND active = true FOR SHARE', [product.brandId]);
+            if (!brand.rows[0]) {
+              await client.query('ROLLBACK');
+              return reply.code(409).send({ error: { code: 'IMPORT_REFERENCE_CHANGED', message: `Brand for product ${product.productCode} is no longer active` } });
+            }
+          }
+          if (product.taxCategoryId) {
+            const tax = await client.query('SELECT id FROM public.tax_categories WHERE id = $1 AND active = true FOR SHARE', [product.taxCategoryId]);
+            if (!tax.rows[0]) {
+              await client.query('ROLLBACK');
+              return reply.code(409).send({ error: { code: 'IMPORT_REFERENCE_CHANGED', message: `Tax category for product ${product.productCode} is no longer active` } });
+            }
+          }
           const productResult = await client.query<{ id: string; product_code: string; slug: string; name: string }>(
             `INSERT INTO public.products (product_code, slug, name, description, brand_id, tax_category_id,
               source_strategy, seo_title, seo_description, created_by)
