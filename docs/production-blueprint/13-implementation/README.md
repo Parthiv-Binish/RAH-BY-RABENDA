@@ -27,10 +27,10 @@ Implementation is tracked separately from the production blueprint. Each phase m
 - Phase 1 foundation: pnpm workspace, storefront/API shell, shared contracts and CI implemented; refreshed toolchain CI validation pending.
 - Phase 2 identity/access: identity/RBAC/audit/consent schema, OIDC verifier, scoped authorization and tests implemented; provider configuration and live DB integration pending.
 - Phase 3 master data: schema, seeds, audited department endpoints and migration/seed runners implemented; PostgreSQL integration testing and postal dataset import pending.
-- Phase 4 catalogue: product/variant/price/media schema and public catalogue APIs implemented; admin authoring and real asset delivery pending.
+- Phase 4 catalogue: product/variant/price/media schema, public search/list/detail APIs and MFA-protected admin product create/list/publish APIs implemented; edit/import, media delivery and approval workflow pending.
 - Phase 5 storefront: home, department/category listing and product detail pages implemented; search, wishlist, final brand assets and account integration pending.
 - Phase 6 commerce: customer cart APIs and order/payment/refund schema implemented; checkout, address CRUD, inventory allocation, Razorpay and courier adapters pending.
 - Phase 7 operations: stock ledger/reservation, procurement/manufacturing/shipping/POS schemas and reservation expiry worker implemented; operational APIs and concurrency tests pending.
 - Phase 8 CRM/privacy: consent APIs, cookie preference banner, privacy request API and CRM/campaign schema implemented; authenticated preference UI, message providers, campaign workers and counsel-approved notices pending.
 - Phase 9 finance: invoice/credit-note/returns/settlement/reconciliation schema and balanced journal helper implemented; accountant review and provider reconciliation pending.
-- Phase 10 launch: Render staging Blueprint, Vercel monorepo configuration, graceful shutdown, DB/Redis readiness and release gates documented; validation and all production gates remain outstanding.
+- Phase 10 launch: Render staging Blueprint, Vercel monorepo configuration, graceful shutdown, DB/Redis readiness and release gates documented; PR CI passed, but lockfile commit and all production gates remain outstanding.\n- Phase 11 admin catalogue: strict product authoring schemas, transactional product/variant/price creation, audit logging and separate publish permission implemented; admin UI, edit/import, media upload and review approvals pending.
