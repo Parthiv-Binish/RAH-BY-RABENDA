@@ -11,14 +11,20 @@ Project documentation and implementation for the RAH BY RABENDA digital commerce
 - `docs/production-blueprint` — business, architecture, data, UX, security and operational specifications.
 - `docs/production-blueprint/13-implementation` — folder-by-folder implementation records.
 
+## Database platform: Neon Postgres
+
+Neon is the primary PostgreSQL platform. The API connects to the Neon pooled endpoint through the private server runtime; migrations and maintenance use the direct/unpooled endpoint. Supabase is not an application runtime or database dependency in this architecture. Redis remains a separate optional queue/cache dependency.
+
+See [Neon operations](docs/production-blueprint/13-implementation/11-neon/README.md) for environment setup, branch strategy, migration safety, backups and release gates.
+
 ## Local development
 
 Requirements: Node.js 22.13+ and pnpm 10.12.1.
 
 1. Copy `.env.example` to root `.env`; keep all secrets local or in the deployment secret manager.
-2. Set up a private PostgreSQL database and set `DATABASE_URL`; production requires TLS.
+2. Set `DATABASE_URL` to a Neon pooled connection string for application traffic, `DATABASE_URL_UNPOOLED` to the direct connection string for migrations, and `DATABASE_SSL=true`. A local PostgreSQL URL may be used for development.
 3. Run `pnpm install`.
-4. Run `pnpm db:migrate` and `pnpm db:seed` against a disposable development database.
+4. Run `pnpm db:migrate` and `pnpm db:seed` against a disposable development branch first.
 5. Run `pnpm dev` for storefront (port 3000) and API (port 4000).
 6. Run `pnpm lint`, `pnpm typecheck`, `pnpm test` and `pnpm build` before submitting changes.
 
@@ -26,7 +32,7 @@ The API readiness endpoint remains HTTP 503 until PostgreSQL and Redis/queue che
 
 ## Useful commands
 
-- `pnpm db:migrate` — apply new immutable SQL migrations.
+- `pnpm db:migrate` — apply new immutable SQL migrations using the direct database URL.
 - `pnpm db:seed` — apply reference seeds once.
 - `pnpm worker:expire-reservations` — release one batch of expired inventory reservations.
 
@@ -49,15 +55,14 @@ The API readiness endpoint remains HTTP 503 until PostgreSQL and Redis/queue che
 
 > The policy pages in the current application are marked as drafts and contain placeholders. The implementation is not a claim of legal or regulatory compliance and must be reviewed against the actual production data flows and current Indian law before launch.
 
-
 ## Deployment configuration
 
-- Render staging resources are defined in `render.yaml`; syncing can create billable services and must be reviewed before approval.
+- Render staging resources are defined in `render.yaml`; syncing can create billable services and must be reviewed before syncing.
 - Vercel storefront configuration is in `apps/storefront/vercel.json`; set project Root Directory to `apps/storefront`.
-- Production PostgreSQL remains a hardened VPS target; the Render database is staging only.
+- Configure `DATABASE_URL` (pooled) and `DATABASE_URL_UNPOOLED` (direct) from the same Neon production branch in the API secret manager. Set `DATABASE_SSL=true`.
+- Configure production OIDC, Redis/queue and provider secrets through protected environment settings, never Git.
 - No production resources or custom domains have been provisioned.
-
 
 ## CI status
 
-The consolidated platform foundation was merged after a successful GitHub Actions run: PostgreSQL 17 migrations, reference seeds, lint, TypeScript typecheck, tests and production builds all passed. CI currently generates a pnpm lockfile artifact but the lockfile still needs to be committed before production release.
+The consolidated platform foundation was merged after a successful GitHub Actions run: PostgreSQL migrations, reference seeds, lint, TypeScript typecheck, tests and production builds all passed. CI currently generates a pnpm lockfile artifact but the lockfile still needs to be committed before production release.
