@@ -3,7 +3,6 @@ import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
 import { requirePermission } from '../access/guards.js';
 import { validateCatalogCsv } from './import-validation.js';
-import { createProductSchema } from './schemas.js';
 import { createProductSchema, productListQuerySchema, updateProductSchema, updatePriceSchema, attributeDefinitionSchema, attributeListQuerySchema, attributeAssignmentsSchema, updateVariantSchema, catalogueImportPreviewSchema } from './schemas.js';
 
 type Options = { database: Pool | null };
