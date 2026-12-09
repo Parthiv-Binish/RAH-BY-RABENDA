@@ -22,6 +22,7 @@ import { razorpayCheckoutRoutes } from './modules/payments/razorpay-checkout-rou
 import { customerOrderRoutes } from './modules/orders/customer-routes.js';
 import { cancellationAdminRoutes } from './modules/orders/cancellation-admin-routes.js';
 import { refundAdminRoutes } from './modules/payments/refund-admin-routes.js';
+import { returnAdminRoutes } from './modules/orders/return-admin-routes.js';
 
 export async function buildApp(): Promise<FastifyInstance> {
   const app = Fastify({
@@ -57,6 +58,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(customerOrderRoutes, { prefix: '/api/v1/orders', database });
   await app.register(cancellationAdminRoutes, { prefix: '/api/v1/admin/orders', database });
   await app.register(refundAdminRoutes, { prefix: '/api/v1/admin/refunds', database });
+  await app.register(returnAdminRoutes, { prefix: '/api/v1/admin/returns', database });
   await app.register(checkoutPricingPolicyRoutes, { prefix: '/api/v1/admin/checkout-pricing', database });
   await app.register(warehouseShippingProfileRoutes, { prefix: '/api/v1/admin/warehouses', database });
   await app.register(shippingQuoteRoutes, { prefix: '/api/v1/checkout/shipping', database, courierProvider: null });

@@ -176,11 +176,11 @@ export const razorpayWebhookRoutes: FastifyPluginAsync<Options> = async (app, { 
         : event.event === 'refund.failed' ? 'FAILED' : null;
       if (refundTarget && refund?.payment_id && refund.amount) {
         const refundMatch = await client.query<{
-          refund_request_id: string; refund_status: string; reason_code: string;
+          refund_request_id: string; refund_status: string; reason_code: string; return_request_id: string | null;
           payment_transaction_id: string; order_id: string; provider_refund_id: string | null;
           order_status: OrderStatus; grand_total_minor: string;
         }>(
-          `SELECT rr.id AS refund_request_id, rr.status AS refund_status, rr.reason_code,
+          `SELECT rr.id AS refund_request_id, rr.status AS refund_status, rr.reason_code, rr.return_request_id,
             pt.id AS payment_transaction_id, rr.order_id, pt.provider_refund_id,
             o.order_status, o.grand_total_minor::text
            FROM public.payment_transactions pt
@@ -213,6 +213,12 @@ export const razorpayWebhookRoutes: FastifyPluginAsync<Options> = async (app, { 
             'UPDATE public.orders SET payment_status = $1, updated_at = now() WHERE id = $2',
             [fullyRefunded ? 'REFUNDED' : 'PARTIALLY_REFUNDED', matched.order_id],
           );
+          if (matched.reason_code === 'CUSTOMER_RETURN' && matched.return_request_id) {
+            await client.query(
+              "UPDATE public.return_requests SET status = 'COMPLETED', resolved_at = now(), updated_at = now() WHERE id = $1 AND status = 'REFUND_PENDING'",
+              [matched.return_request_id],
+            );
+          }
           if (fullyRefunded && matched.reason_code === 'ORDER_CANCELLATION' && matched.order_status === 'CANCEL_REQUESTED') {
             const reservations = await client.query<{ id: string; status: string }>(
               'SELECT id, status FROM public.stock_reservations WHERE order_id = $1 ORDER BY id FOR UPDATE',

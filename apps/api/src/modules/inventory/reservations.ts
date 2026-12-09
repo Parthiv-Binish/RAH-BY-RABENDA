@@ -157,3 +157,64 @@ export async function restockConsumedReservation(
   );
   return true;
 }
+
+/** Restock a physically received return item into sellable, quarantined, repair or write-off stock exactly once. */
+export async function restockReturnItem(
+  client: PoolClient,
+  returnItemId: string,
+  actorId: string,
+): Promise<boolean> {
+  const itemResult = await client.query<{
+    quantity: number; disposition: string; variant_id: string; order_id: string;
+  }>(
+    `SELECT ri.quantity, ri.disposition, oi.variant_id, rr.order_id
+     FROM public.return_items ri
+     JOIN public.return_requests rr ON rr.id = ri.return_request_id
+     JOIN public.order_items oi ON oi.id = ri.order_item_id
+     WHERE ri.id = $1 FOR UPDATE OF ri`,
+    [returnItemId],
+  );
+  const item = itemResult.rows[0];
+  if (!item || !item.disposition) throw new ReservationStateError('Return item or disposition is missing');
+  const reservation = await client.query<{ warehouse_id: string; quantity: number }>(
+    `SELECT warehouse_id, quantity FROM public.stock_reservations
+     WHERE order_id = $1 AND variant_id = $2 AND status = 'CONSUMED'
+     ORDER BY created_at LIMIT 1 FOR UPDATE`,
+    [item.order_id, item.variant_id],
+  );
+  const source = reservation.rows[0];
+  if (!source || Number(item.quantity) > Number(source.quantity)) throw new ReservationStateError('Consumed source reservation is unavailable for return restock');
+  const receiptKey = `return:${returnItemId}:receipt`;
+  const existing = await client.query('SELECT id FROM public.stock_ledger WHERE idempotency_key = $1', [receiptKey]);
+  if (existing.rows[0]) return false;
+  const quantity = Number(item.quantity);
+  const quarantine = item.disposition === 'QUARANTINE' || item.disposition === 'REPAIR';
+  const balance = await client.query(
+    `UPDATE public.stock_balances SET on_hand_qty = on_hand_qty + $1,
+       blocked_qty = blocked_qty + $2, version = version + 1, updated_at = now()
+     WHERE variant_id = $3 AND warehouse_id = $4 RETURNING id`,
+    [quantity, quarantine ? quantity : 0, item.variant_id, source.warehouse_id],
+  );
+  if (!balance.rows[0]) throw new ReservationStateError('Stock balance is missing for returned item');
+  await client.query(
+    `INSERT INTO public.stock_ledger
+      (variant_id, warehouse_id, movement_type, quantity_delta, blocked_delta, reference_type, reference_id, idempotency_key, actor_id, reason_code)
+     VALUES ($1,$2,'RETURN',$3,$4,'RETURN_ITEM',$5,$6,$7,$8)`,
+    [item.variant_id, source.warehouse_id, quantity, quarantine ? quantity : 0, returnItemId, receiptKey, actorId, item.disposition],
+  );
+  if (item.disposition === 'WRITE_OFF') {
+    await client.query(
+      `UPDATE public.stock_balances SET on_hand_qty = on_hand_qty - $1,
+         version = version + 1, updated_at = now()
+       WHERE variant_id = $2 AND warehouse_id = $3`,
+      [quantity, item.variant_id, source.warehouse_id],
+    );
+    await client.query(
+      `INSERT INTO public.stock_ledger
+        (variant_id, warehouse_id, movement_type, quantity_delta, reference_type, reference_id, idempotency_key, actor_id, reason_code)
+       VALUES ($1,$2,'WRITE_OFF',$3,'RETURN_ITEM',$4,$5,$6,'RETURN_WRITE_OFF')`,
+      [item.variant_id, source.warehouse_id, -quantity, returnItemId, `return:${returnItemId}:writeoff`, actorId],
+    );
+  }
+  return true;
+}
