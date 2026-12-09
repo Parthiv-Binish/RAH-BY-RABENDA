@@ -33,7 +33,7 @@ Implementation is tracked separately from the production blueprint. Each phase m
 - Phase 7 operations: stock ledger/reservation, procurement/manufacturing/shipping/POS schemas and reservation expiry worker implemented; warehouse-scoped pickup profile API and single-warehouse allocation helper implemented; remaining operational APIs and concurrency tests pending.
 - Phase 8 CRM/privacy: consent APIs, cookie preference banner, privacy request API and CRM/campaign schema implemented; authenticated preference UI, message providers, campaign workers and counsel-approved notices pending.
 - Phase 9 finance: invoice/credit-note/returns/settlement/reconciliation schema and balanced journal helper implemented; accountant review and provider reconciliation pending.
-- Phase 10 launch: Render staging Blueprint, Vercel monorepo configuration, graceful shutdown, DB/Redis readiness and release gates documented; PR CI passed, but automated lockfile generation/commit and frozen dependency installation are implemented; all production gates remain outstanding.\n- Phase 11 admin catalogue: strict product authoring schemas, transactional create/edit/archive, effective-dated price approval, product maker-checker and attribute/variant authoring APIs implemented; admin UI pending; storage provider credentials/CDN configuration and image processing pending.
+- Phase 10 launch: Render staging Blueprint, Vercel monorepo configuration, graceful shutdown, DB/Redis readiness and release gates documented; PR CI passed, but lockfile commit and all production gates remain outstanding.\n- Phase 11 admin catalogue: strict product authoring schemas, transactional create/edit/archive, effective-dated price approval, product maker-checker and attribute/variant authoring APIs implemented; admin UI pending; storage provider credentials/CDN configuration and image processing pending.
 
 - Phase 12 catalogue governance: variant metadata and typed product/variant attributes, enum options, required-field validation, audit records and public detail exposure implemented and CI-validated.
 
@@ -49,18 +49,4 @@ Implementation is tracked separately from the production blueprint. Each phase m
 
 - Phase 18 privacy-safe address audit: create, update and deactivate operations now append transactional audit records containing only address IDs, address type and default flags; recipient names, phone numbers and address lines are excluded from audit metadata.
 
-- Phase 19 customer order history: order detail now returns safe payment-attempt summaries, return/cancellation status and timeline events; shipment summary uses the latest shipment consistently. Corrected a response mapping bug that had swapped shipment records and order timeline data. Provider IDs and payment secrets are never exposed.
-
-- Phase 20 payment failure visibility: verified Razorpay payment-failed webhooks now append a single order timeline event per transaction failure transition; customer order detail exposes the failure and retry history without provider payloads or credentials.
-
-- Phase 21 idempotency retention: daily PostgreSQL cleanup worker removes expired 24-hour idempotency records in bounded 500-row batches with SKIP LOCKED; staging cron and data-retention documentation added.
-
-- Phase 22 dependency reproducibility: CI now generates and commits the canonical pnpm lockfile to main after successful validation, then enforces frozen installs on subsequent runs; branch protection may require a maintainer fallback.
-
-- Phase 23 frozen dependency enforcement: committed root lockfile is now mandatory for CI and every Render staging service; removed the temporary bootstrap and automatic lockfile-write job after the first canonical lockfile commit.
-
-- Phase 24 India e-commerce compliance readiness: DPDP staged commencement, 1 Jan 2027 E-Commerce Amendment Rules, Dark Patterns, Legal Metrology, GST invoice and CERT-In controls documented. Catalogue APIs/storefront expose a 30-day prior price derived from approved effective-dated price history; legal and operational sign-off remains a launch gate.
-
-- Phase 25 customer grievance intake: authenticated ticket create/list/detail APIs, order ownership checks, idempotency, complaint-copy receipt, 48-hour acknowledgement and one-month resolution due timestamps, customer/internal-note separation and SLA indexes implemented; staff acknowledgement queue, outbound notifications and legal officer contact details remain pending.
-
-- Phase 26 Neon Postgres foundation: Neon is the primary managed PostgreSQL target; API traffic uses the pooled endpoint, migrations require the direct endpoint, production TLS is enforced, application pool sizing is conservative, and environment/operations/release documentation now covers Neon branches, access control, backups and recovery. Provisioning a new business-owned Neon project is blocked because the currently connected Neon organization is Vercel-managed; existing archived project is not reused. Production credentials, roles, migration rehearsal and restore drill remain release gates.
+- Phase 19 privacy audit verification: extracted explicit allowlisted address audit metadata builders and added unit tests proving contact details, street fields and locality data are excluded from audit payloads.
