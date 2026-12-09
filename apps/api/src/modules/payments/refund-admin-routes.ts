@@ -105,10 +105,10 @@ export const refundAdminRoutes: FastifyPluginAsync<Options> = async (app, { data
         await client.query('BEGIN');
         const result = await client.query<{
           id: string; status: string; amount_minor: string; provider: string; provider_payment_id: string | null; provider_refund_id: string | null;
-          payment_transaction_id: string; order_id: string; order_status: OrderStatus; grand_total_minor: string;
+          payment_transaction_id: string; order_id: string; order_status: OrderStatus; grand_total_minor: string; payment_amount_minor: string; reason_code: string;
         }>(
           `SELECT rr.id, rr.status, rr.amount_minor::text, pt.provider, pt.provider_payment_id, pt.provider_refund_id,
-            rr.payment_transaction_id, rr.order_id, o.order_status, o.grand_total_minor::text
+            rr.payment_transaction_id, rr.order_id, o.order_status, o.grand_total_minor::text, pt.amount_minor::text AS payment_amount_minor, rr.reason_code
            FROM public.refund_requests rr
            JOIN public.payment_transactions pt ON pt.id = rr.payment_transaction_id
            JOIN public.orders o ON o.id = rr.order_id
@@ -123,7 +123,7 @@ export const refundAdminRoutes: FastifyPluginAsync<Options> = async (app, { data
           return reply.code(422).send({ error: { code: 'REFUND_PROVIDER_UNAVAILABLE', message: 'A captured Razorpay payment is required for automated refund processing' } });
         }
         amountMinor = Number(refund.amount_minor);
-        if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0 || amountMinor > Number(refund.grand_total_minor)) {
+        if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0 || amountMinor > Number(refund.grand_total_minor) || amountMinor > Number(refund.payment_amount_minor)) {
           await client.query('ROLLBACK');
           return reply.code(422).send({ error: { code: 'REFUND_AMOUNT_INVALID', message: 'Refund amount is outside the refundable order amount' } });
         }
@@ -180,10 +180,10 @@ export const refundAdminRoutes: FastifyPluginAsync<Options> = async (app, { data
       try {
         await finalize.query('BEGIN');
         const locked = await finalize.query<{
-          order_id: string; payment_transaction_id: string; amount_minor: string; status: string;
+          order_id: string; payment_transaction_id: string; amount_minor: string; status: string; reason_code: string;
           grand_total_minor: string; order_status: OrderStatus;
         }>(
-          `SELECT rr.order_id, rr.payment_transaction_id, rr.amount_minor::text, rr.status,
+          `SELECT rr.order_id, rr.payment_transaction_id, rr.amount_minor::text, rr.status, rr.reason_code,
             o.grand_total_minor::text, o.order_status
            FROM public.refund_requests rr JOIN public.orders o ON o.id = rr.order_id
            WHERE rr.id = $1 FOR UPDATE OF rr, o`,
@@ -208,7 +208,7 @@ export const refundAdminRoutes: FastifyPluginAsync<Options> = async (app, { data
             'UPDATE public.orders SET payment_status = $1, updated_at = now() WHERE id = $2',
             [fullyRefunded ? 'REFUNDED' : 'PARTIALLY_REFUNDED', row.order_id],
           );
-          if (fullyRefunded && row.order_status === 'CANCEL_REQUESTED') {
+          if (fullyRefunded && row.order_status === 'CANCEL_REQUESTED' && row.reason_code === 'ORDER_CANCELLATION') {
             const reservations = await finalize.query<{ id: string; status: string }>(
               'SELECT id, status FROM public.stock_reservations WHERE order_id = $1 ORDER BY id FOR UPDATE',
               [row.order_id],
