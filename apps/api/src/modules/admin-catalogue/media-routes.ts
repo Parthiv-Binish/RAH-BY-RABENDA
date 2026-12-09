@@ -118,7 +118,15 @@ export const productMediaAdminRoutes: FastifyPluginAsync<Options> = async (app, 
         if (object.contentType !== media.content_type || object.detectedContentType !== media.content_type
           || object.contentLength !== Number(media.byte_size) || !object.contentLength || object.contentLength > 10 * 1024 * 1024) {
           await client.query("UPDATE public.product_media SET upload_status = 'FAILED' WHERE id = $1", [media.id]);
+          await client.query(
+            `INSERT INTO public.audit_logs (actor_id, action, entity_type, entity_id, after_json, reason, correlation_id)
+             VALUES ($1,'PRODUCT_MEDIA_UPLOAD_REJECTED','PRODUCT_MEDIA',$2,$3::jsonb,'Uploaded object failed validation',$4)`,
+            [actorId, media.id, JSON.stringify({ expectedType: media.content_type, actualType: object.detectedContentType,
+              expectedBytes: media.byte_size, actualBytes: object.contentLength }), request.id],
+          );
           await client.query('COMMIT');
+          try { await deleteMediaObject(media.storage_key); }
+          catch (error) { request.log.warn({ err: error, mediaId: media.id }, 'Rejected media object cleanup failed'); }
           return reply.code(422).send({ error: { code: 'MEDIA_OBJECT_MISMATCH', message: 'Uploaded image type or size does not match the upload intent' } });
         }
         await client.query(
