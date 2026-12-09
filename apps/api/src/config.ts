@@ -24,7 +24,9 @@ const environmentSchema = z.object({
   if (oidcValues.some(Boolean) && !oidcValues.every(Boolean)) {
     context.addIssue({ code: 'custom', path: ['OIDC_ISSUER_URL'], message: 'Issuer, JWKS URL and audience must be configured together' });
   }
-  if (Boolean(value.RAZORPAY_KEY_ID) !== Boolean(value.RAZORPAY_KEY_SECRET)) {\n    context.addIssue({ code: 'custom', path: ['RAZORPAY_KEY_ID'], message: 'Razorpay key ID and key secret must be configured together' });\n  }\n  if (value.NODE_ENV === 'production' && value.DATABASE_URL && !value.DATABASE_SSL) {
+  if (Boolean(value.RAZORPAY_KEY_ID) !== Boolean(value.RAZORPAY_KEY_SECRET)) {
+    context.addIssue({ code: 'custom', path: ['RAZORPAY_KEY_ID'], message: 'Razorpay key ID and key secret must be configured together' });
+  }\n  if (value.NODE_ENV === 'production' && value.DATABASE_URL && !value.DATABASE_SSL) {
     context.addIssue({ code: 'custom', path: ['DATABASE_SSL'], message: 'Database TLS is required in production' });
   }
   if (value.NODE_ENV === 'production' && !value.WEB_BASE_URL.startsWith('https://')) {
