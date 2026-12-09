@@ -11,6 +11,7 @@ const createPolicySchema = z.strictObject({
   sellerGstin: z.string().trim().toUpperCase().regex(gstinPattern),
   sellerStateId: z.string().uuid(),
   priceTaxMode: z.enum(['INCLUSIVE', 'EXCLUSIVE']),
+  shippingTaxMode: z.enum(['INCLUSIVE', 'EXCLUSIVE']),
   shippingTaxCategoryId: z.string().uuid(),
   effectiveFrom: z.iso.date(),
   effectiveTo: z.iso.date().optional(),
@@ -23,7 +24,7 @@ export const checkoutPricingPolicyRoutes: FastifyPluginAsync<Options> = async (a
     if (!database) return reply.code(503).send({ error: { code: 'DATABASE_NOT_CONFIGURED', message: 'Checkout policy service is unavailable' } });
     const result = await database.query(
       `SELECT p.id, p.code, p.seller_gstin AS "sellerGstin", p.seller_state_id AS "sellerStateId",
-        s.name AS "sellerState", p.price_tax_mode AS "priceTaxMode",
+        s.name AS "sellerState", p.price_tax_mode AS "priceTaxMode", p.shipping_tax_mode AS "shippingTaxMode",
         p.shipping_tax_category_id AS "shippingTaxCategoryId", tc.code AS "shippingTaxCategory",
         p.effective_from AS "effectiveFrom", p.effective_to AS "effectiveTo",
         p.status, p.activated_at AS "activatedAt"
@@ -57,10 +58,10 @@ export const checkoutPricingPolicyRoutes: FastifyPluginAsync<Options> = async (a
     try {
       const created = await database.query(
         `INSERT INTO public.checkout_pricing_policies
-          (code, seller_gstin, seller_state_id, price_tax_mode, shipping_tax_category_id, effective_from, effective_to, created_by)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+          (code, seller_gstin, seller_state_id, price_tax_mode, shipping_tax_mode, shipping_tax_category_id, effective_from, effective_to, created_by)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
          RETURNING id, code, status, effective_from AS "effectiveFrom"`,
-        [parsed.data.code, parsed.data.sellerGstin, parsed.data.sellerStateId, parsed.data.priceTaxMode,
+        [parsed.data.code, parsed.data.sellerGstin, parsed.data.sellerStateId, parsed.data.priceTaxMode, parsed.data.shippingTaxMode,
           parsed.data.shippingTaxCategoryId, parsed.data.effectiveFrom, parsed.data.effectiveTo ?? null, actor.rows[0].id],
       );
       return reply.code(201).send({ data: created.rows[0] });
