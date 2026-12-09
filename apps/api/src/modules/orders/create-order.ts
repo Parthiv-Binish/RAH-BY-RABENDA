@@ -74,7 +74,8 @@ export async function createOrderFromValidatedCheckout(
 ): Promise<CreatedOrder> {
   if (!input.idempotencyKey || input.idempotencyKey.length > 200) throw new TypeError('Order idempotency key is invalid');
   const recomputed = calculateOrderTotals(input.items, input.totals.shippingMinor);
-  if (JSON.stringify(recomputed) !== JSON.stringify(input.totals)) throw new TypeError('Order totals do not match line items');
+  if (Object.keys(recomputed).some((key) => recomputed[key as keyof OrderTotals] !== input.totals[key as keyof OrderTotals])) throw new TypeError('Order totals do not match line items');
+  if (!(input.reservationExpiresAt instanceof Date) || !Number.isFinite(input.reservationExpiresAt.getTime()) || input.reservationExpiresAt.getTime() <= Date.now()) throw new TypeError('Stock reservation expiry must be in the future');
   const reservationQuantity = new Map<string, number>();
   for (const reservation of input.reservations) {
     const current = reservationQuantity.get(reservation.variantId) ?? 0;
