@@ -7,7 +7,7 @@ services:
     runtime: node
     region: singapore
     plan: starter
-    buildCommand: corepack enable && pnpm install --no-frozen-lockfile && pnpm --filter @rah/api build
+    buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm --filter @rah/api build
     preDeployCommand: pnpm db:migrate && pnpm db:seed
     startCommand: pnpm --filter @rah/api start
     healthCheckPath: /health/ready
@@ -64,7 +64,7 @@ services:
     region: singapore
     plan: starter
     schedule: '*/5 * * * *'
-    buildCommand: corepack enable && pnpm install --no-frozen-lockfile
+    buildCommand: corepack enable && pnpm install --frozen-lockfile
     startCommand: pnpm --filter @rah/api worker:expire-reservations
     envVars:
       - key: NODE_ENV
@@ -88,7 +88,7 @@ services:
     region: singapore
     plan: starter
     schedule: '15 * * * *'
-    buildCommand: corepack enable && pnpm install --no-frozen-lockfile
+    buildCommand: corepack enable && pnpm install --frozen-lockfile
     startCommand: pnpm --filter @rah/api worker:cleanup-product-media
     envVars:
       - key: NODE_ENV
@@ -117,7 +117,7 @@ services:
     region: singapore
     plan: starter
     schedule: '30 3 * * *'
-    buildCommand: corepack enable && pnpm install --no-frozen-lockfile
+    buildCommand: corepack enable && pnpm install --frozen-lockfile
     startCommand: pnpm --filter @rah/api worker:cleanup-idempotency-records
     envVars:
       - key: NODE_ENV

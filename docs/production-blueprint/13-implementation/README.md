@@ -56,3 +56,5 @@ Implementation is tracked separately from the production blueprint. Each phase m
 - Phase 21 idempotency retention: daily PostgreSQL cleanup worker removes expired 24-hour idempotency records in bounded 500-row batches with SKIP LOCKED; staging cron and data-retention documentation added.
 
 - Phase 22 dependency reproducibility: CI now generates and commits the canonical pnpm lockfile to main after successful validation, then enforces frozen installs on subsequent runs; branch protection may require a maintainer fallback.
+
+- Phase 23 frozen dependency enforcement: committed root lockfile is now mandatory for CI and every Render staging service; removed the temporary bootstrap and automatic lockfile-write job after the first canonical lockfile commit.
