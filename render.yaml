@@ -110,6 +110,25 @@ services:
       - key: MEDIA_S3_SECRET_ACCESS_KEY
         sync: false
 
+
+  - type: cron
+    name: rah-idempotency-retention-staging
+    runtime: node
+    region: singapore
+    plan: starter
+    schedule: '30 3 * * *'
+    buildCommand: corepack enable && pnpm install --no-frozen-lockfile
+    startCommand: pnpm --filter @rah/api worker:cleanup-idempotency-records
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: rah-staging-db
+          property: connectionString
+      - key: DATABASE_SSL
+        value: 'true'
+
   - type: keyvalue
     name: rah-staging-redis
     region: singapore
