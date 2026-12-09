@@ -29,7 +29,7 @@ Implementation is tracked separately from the production blueprint. Each phase m
 - Phase 3 master data: schema, seeds, audited department endpoints and migration/seed runners implemented; PostgreSQL integration testing and postal dataset import pending.
 - Phase 4 catalogue: product/variant/price/media schema, public search/list/detail APIs and MFA-protected admin product create/list/publish APIs implemented; edit/import, media delivery and approval workflow pending.
 - Phase 5 storefront: home, department/category listing and product detail pages implemented; search, wishlist, final brand assets and account integration pending.
-- Phase 6 commerce: customer cart APIs, authenticated customer address book (list/create/deactivate), and order/payment/refund schema implemented; checkout orchestration, inventory allocation, Razorpay and courier adapters pending.
+- Phase 6 commerce: customer cart APIs, authenticated customer address book, and checkout preflight validation implemented; transactional order placement, inventory allocation, tax treatment, courier quotes, Razorpay and payment webhooks remain pending.
 - Phase 7 operations: stock ledger/reservation, procurement/manufacturing/shipping/POS schemas and reservation expiry worker implemented; operational APIs and concurrency tests pending.
 - Phase 8 CRM/privacy: consent APIs, cookie preference banner, privacy request API and CRM/campaign schema implemented; authenticated preference UI, message providers, campaign workers and counsel-approved notices pending.
 - Phase 9 finance: invoice/credit-note/returns/settlement/reconciliation schema and balanced journal helper implemented; accountant review and provider reconciliation pending.
