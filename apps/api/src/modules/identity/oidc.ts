@@ -2,7 +2,7 @@ import { createRemoteJWKSet, jwtVerify } from 'jose';
 import type { preHandlerHookHandler } from 'fastify';
 import { config } from '../../config.js';
 
-export type VerifiedIdentity = { subject: string; issuer: string };
+export type VerifiedIdentity = { subject: string; issuer: string; amr: string[]; acr: string | null };
 let remoteJwks: ReturnType<typeof createRemoteJWKSet> | undefined;
 
 export const requireIdentity: preHandlerHookHandler = async (request, reply) => {
@@ -21,7 +21,9 @@ export const requireIdentity: preHandlerHookHandler = async (request, reply) => 
       algorithms: ['RS256', 'ES256'],
     });
     if (!payload.sub) throw new Error('Token subject missing');
-    request.identity = { subject: payload.sub, issuer: config.OIDC_ISSUER_URL };
+    const amr = Array.isArray(payload.amr) ? payload.amr.filter((value): value is string => typeof value === 'string') : [];
+    const acr = typeof payload.acr === 'string' ? payload.acr : null;
+    request.identity = { subject: payload.sub, issuer: config.OIDC_ISSUER_URL, amr, acr };
   } catch {
     return reply.code(401).send({ error: { code: 'INVALID_TOKEN', message: 'Authentication token is invalid or expired' } });
   }
