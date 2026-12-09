@@ -10,14 +10,14 @@ const listSchema = z.object({
   status: statusSchema.optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });
-const acknowledgeSchema = z.strictObject({
+export const acknowledgeSchema = z.strictObject({
   message: z.string().trim().min(10).max(1500),
 });
-const messageSchema = z.strictObject({
+export const messageSchema = z.strictObject({
   message: z.string().trim().min(1).max(4000),
   internalNote: z.boolean().default(false),
 });
-const statusUpdateSchema = z.strictObject({
+export const statusUpdateSchema = z.strictObject({
   status: statusSchema,
   reason: z.string().trim().min(3).max(500),
 });
