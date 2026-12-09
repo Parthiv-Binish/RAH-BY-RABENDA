@@ -40,7 +40,7 @@ export const catalogueRoutes: FastifyPluginAsync<Options> = async (app, { databa
         `SELECT p.id, p.slug, p.name, p.description, b.name AS brand,
           (SELECT MIN(current_price.amount_minor) FROM (
             SELECT DISTINCT ON (pp.variant_id) pp.variant_id, pp.amount_minor
-            FROM public.product_variants pv JOIN public.product_prices pp ON pp.variant_id = pv.id
+            FROM public.product_variants pv JOIN public.product_prices pp ON pp.variant_id = pv.id AND pp.approved_at IS NOT NULL
             WHERE pv.product_id = p.id AND pv.status = 'ACTIVE'
               AND pp.effective_from <= now() AND (pp.effective_to IS NULL OR pp.effective_to > now())
             ORDER BY pp.variant_id, pp.effective_from DESC
@@ -92,7 +92,7 @@ export const catalogueRoutes: FastifyPluginAsync<Options> = async (app, { databa
         ),
         database.query(
           `SELECT pv.id, pv.sku, pv.variant_name AS "variantName", pv.weight_g AS "weightG",
-            (SELECT pp.amount_minor FROM public.product_prices pp WHERE pp.variant_id = pv.id
+            (SELECT pp.amount_minor FROM public.product_prices pp WHERE pp.variant_id = pv.id AND pp.approved_at IS NOT NULL
               AND pp.effective_from <= now() AND (pp.effective_to IS NULL OR pp.effective_to > now())
               ORDER BY pp.effective_from DESC LIMIT 1) AS "priceMinor",
             COALESCE((SELECT json_agg(json_build_object('code', ad.code, 'label', ad.label, 'value', COALESCE(av.label, vav.value_text, vav.value_number::text, vav.value_boolean::text, vav.value_date::text)))

@@ -49,11 +49,11 @@ export const adminCatalogueRoutes: FastifyPluginAsync<Options> = async (app, { d
         if (!tax.rows[0]) { await client.query('ROLLBACK'); return reply.code(422).send({ error: { code: 'TAX_CATEGORY_UNAVAILABLE', message: 'Selected tax category is not active' } }); }
       }
       const product = await client.query<{ id: string; product_code: string; slug: string; name: string; status: string }>(
-        `INSERT INTO public.products (product_code, slug, name, description, brand_id, tax_category_id, source_strategy, seo_title, seo_description)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+        `INSERT INTO public.products (product_code, slug, name, description, brand_id, tax_category_id, source_strategy, seo_title, seo_description, created_by)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
          RETURNING id, product_code, slug, name, status`,
         [parsed.data.productCode, parsed.data.slug, parsed.data.name, parsed.data.description ?? null, parsed.data.brandId ?? null,
-          parsed.data.taxCategoryId ?? null, parsed.data.sourceStrategy, parsed.data.seoTitle ?? null, parsed.data.seoDescription ?? null],
+          parsed.data.taxCategoryId ?? null, parsed.data.sourceStrategy, parsed.data.seoTitle ?? null, parsed.data.seoDescription ?? null, actor.rows[0].id],
       );
       const productRow = product.rows[0];
       if (!productRow) throw new Error('Product insert returned no row');
@@ -124,6 +124,8 @@ export const adminCatalogueRoutes: FastifyPluginAsync<Options> = async (app, { d
         const updated = await client.query(
           `UPDATE public.products SET
             name = COALESCE($2,name), description = CASE WHEN $3 THEN $4 ELSE description END,
+            updated_by = $14, status = CASE WHEN status = 'ACTIVE' THEN 'IN_REVIEW' ELSE status END,
+            approved_by = NULL, approved_at = NULL,
             brand_id = CASE WHEN $5 THEN $6::uuid ELSE brand_id END,
             tax_category_id = CASE WHEN $7 THEN $8::uuid ELSE tax_category_id END,
             source_strategy = COALESCE($9,source_strategy),
@@ -138,7 +140,7 @@ export const adminCatalogueRoutes: FastifyPluginAsync<Options> = async (app, { d
             Object.hasOwn(parsed.data, 'brandId'), parsed.data.brandId ?? null,
             Object.hasOwn(parsed.data, 'taxCategoryId'), parsed.data.taxCategoryId ?? null,
             parsed.data.sourceStrategy, Object.hasOwn(parsed.data, 'seoTitle'), parsed.data.seoTitle ?? null,
-            Object.hasOwn(parsed.data, 'seoDescription'), parsed.data.seoDescription ?? null],
+            Object.hasOwn(parsed.data, 'seoDescription'), parsed.data.seoDescription ?? null, actor.rows[0].id],
         );
         if (parsed.data.categoryId) {
           await client.query('UPDATE public.product_category_map SET is_primary = false WHERE product_id = $1', [productId.data]);
@@ -211,25 +213,23 @@ export const adminCatalogueRoutes: FastifyPluginAsync<Options> = async (app, { d
           [variantId.data, productId.data],
         );
         if (!variant.rows[0]) { await client.query('ROLLBACK'); return reply.code(404).send({ error: { code: 'VARIANT_NOT_FOUND', message: 'Active product variant not found' } }); }
+        const pending = await client.query('SELECT id FROM public.product_prices WHERE variant_id = $1 AND approved_at IS NULL AND effective_to IS NULL LIMIT 1 FOR UPDATE', [variantId.data]);
+        if (pending.rows[0]) { await client.query('ROLLBACK'); return reply.code(409).send({ error: { code: 'PRICE_APPROVAL_PENDING', message: 'A price change is already awaiting approval' } }); }
         const current = await client.query<{ effective_from: Date }>(
           `SELECT effective_from FROM public.product_prices
-           WHERE variant_id = $1 AND effective_to IS NULL ORDER BY effective_from DESC LIMIT 1 FOR UPDATE`,
+           WHERE variant_id = $1 AND approved_at IS NOT NULL AND effective_to IS NULL ORDER BY effective_from DESC LIMIT 1 FOR UPDATE`,
           [variantId.data],
         );
-        const effectiveFrom = new Date(Math.max(Date.now(), current.rows[0] ? new Date(current.rows[0].effective_from).getTime() + 1 : 0));
-        await client.query(
-          'UPDATE public.product_prices SET effective_to = $2 WHERE variant_id = $1 AND effective_to IS NULL AND effective_from < $2',
-          [variantId.data, effectiveFrom],
-        );
+        const effectiveFrom = new Date(Math.max(Date.now() + 1000, current.rows[0] ? new Date(current.rows[0].effective_from).getTime() + 1000 : 0));
         const inserted = await client.query(
           `INSERT INTO public.product_prices (variant_id, amount_minor, compare_at_minor, effective_from, created_by)
            VALUES ($1,$2,$3,$4,$5)
-           RETURNING id, amount_minor::text AS "priceMinor", compare_at_minor::text AS "compareAtMinor", effective_from AS "effectiveFrom"`,
+           RETURNING id, amount_minor::text AS "priceMinor", compare_at_minor::text AS "compareAtMinor", effective_from AS "effectiveFrom", 'PENDING_APPROVAL'::text AS "approvalStatus"`,
           [variantId.data, parsed.data.priceMinor, parsed.data.compareAtMinor ?? null, effectiveFrom, actor.rows[0].id],
         );
         await client.query(
           `INSERT INTO public.audit_logs (actor_id, action, entity_type, entity_id, after_json, reason, correlation_id)
-           VALUES ($1,'PRODUCT_PRICE_CHANGED','PRODUCT_VARIANT',$2,$3::jsonb,'Effective-dated price update',$4)`,
+           VALUES ($1,'PRODUCT_PRICE_SUBMITTED_FOR_APPROVAL','PRODUCT_VARIANT',$2,$3::jsonb,'Effective-dated price update',$4)`,
           [actor.rows[0].id, variantId.data, JSON.stringify(inserted.rows[0]), request.id],
         );
         await client.query('COMMIT');
@@ -241,31 +241,155 @@ export const adminCatalogueRoutes: FastifyPluginAsync<Options> = async (app, { d
       } finally { client.release(); }
     });
 
-  app.post<{ Params: { productId: string } }>('/products/:productId/publish', { preHandler: requirePermission(database, 'catalogue.product.publish', globalScope) }, async (request, reply) => {
-    if (!database) return reply.code(503).send({ error: { code: 'DATABASE_NOT_CONFIGURED', message: 'Catalogue admin is unavailable' } });
-    const parsedId = z.string().uuid().safeParse(request.params.productId);
-    if (!parsedId.success) return reply.code(400).send({ error: { code: 'VALIDATION_ERROR', message: 'Invalid product id' } });
-    const completeness = await database.query<{ variant_count: number; priced_count: number; weighted_count: number; category_count: number }>(
-      `SELECT count(DISTINCT pv.id)::int AS variant_count,
-        count(DISTINCT CASE WHEN pp.id IS NOT NULL THEN pv.id END)::int AS priced_count,
-        count(DISTINCT CASE WHEN pv.weight_g IS NOT NULL THEN pv.id END)::int AS weighted_count,
-        (SELECT count(*)::int FROM public.product_category_map pcm WHERE pcm.product_id = p.id) AS category_count
-       FROM public.products p LEFT JOIN public.product_variants pv ON pv.product_id = p.id AND pv.status = 'ACTIVE'
-       LEFT JOIN public.product_prices pp ON pp.variant_id = pv.id AND pp.effective_from <= now() AND (pp.effective_to IS NULL OR pp.effective_to > now())
-       WHERE p.id = $1 GROUP BY p.id`,
-      [parsedId.data],
-    );
-    const row = completeness.rows[0];
-    if (!row) return reply.code(404).send({ error: { code: 'PRODUCT_NOT_FOUND', message: 'Product not found' } });
-    if (row.variant_count < 1 || row.priced_count !== row.variant_count || row.weighted_count !== row.variant_count || row.category_count < 1) {
-      return reply.code(422).send({ error: { code: 'PRODUCT_INCOMPLETE', message: 'Product needs active priced variants, shipping weights and at least one category before publishing' } });
-    }
-    const updated = await database.query(
-      `UPDATE public.products SET status = 'ACTIVE', published_at = COALESCE(published_at, now()), updated_at = now()
-       WHERE id = $1 AND status IN ('DRAFT','IN_REVIEW') RETURNING id, product_code AS "productCode", slug, name, status, published_at AS "publishedAt"`,
-      [parsedId.data],
-    );
-    if (!updated.rows[0]) return reply.code(409).send({ error: { code: 'PRODUCT_STATE_CONFLICT', message: 'Product cannot be published from its current state' } });
-    return reply.send({ data: updated.rows[0] });
-  });
+  app.get('/price-approvals',
+    { preHandler: requirePermission(database, 'catalogue.price.approve', globalScope) },
+    async (request, reply) => {
+      if (!database) return reply.code(503).send({ error: { code: 'DATABASE_NOT_CONFIGURED', message: 'Price approval queue is unavailable' } });
+      const result = await database.query(
+        `SELECT pp.id AS "priceId", p.id AS "productId", p.product_code AS "productCode",
+          p.name AS "productName", pv.id AS "variantId", pv.sku, pv.variant_name AS "variantName",
+          pp.amount_minor::text AS "priceMinor", pp.compare_at_minor::text AS "compareAtMinor",
+          pp.effective_from AS "effectiveFrom", pp.created_at AS "submittedAt",
+          maker.id AS "makerId", staff.employee_code AS "makerEmployeeCode"
+         FROM public.product_prices pp
+         JOIN public.product_variants pv ON pv.id = pp.variant_id
+         JOIN public.products p ON p.id = pv.product_id
+         LEFT JOIN public.app_users maker ON maker.id = pp.created_by
+         LEFT JOIN public.staff_profiles staff ON staff.user_id = maker.id
+         WHERE pp.approved_at IS NULL AND pp.effective_to IS NULL
+         ORDER BY pp.created_at ASC, pp.id ASC
+         LIMIT 100`,
+      );
+      return reply.send({ data: result.rows });
+    });
+
+  app.post<{ Params: { productId: string; variantId: string; priceId: string } }>(
+    '/products/:productId/variants/:variantId/price/:priceId/approve',
+    { preHandler: requirePermission(database, 'catalogue.price.approve', globalScope) },
+    async (request, reply) => {
+      if (!database || !request.identity) return reply.code(503).send({ error: { code: 'DATABASE_NOT_CONFIGURED', message: 'Price approval is unavailable' } });
+      const productId = z.string().uuid().safeParse(request.params.productId);
+      const variantId = z.string().uuid().safeParse(request.params.variantId);
+      const priceId = z.string().uuid().safeParse(request.params.priceId);
+      if (!productId.success || !variantId.success || !priceId.success) return reply.code(400).send({ error: { code: 'VALIDATION_ERROR', message: 'Invalid price approval identifiers' } });
+      const client = await database.connect();
+      try {
+        await client.query('BEGIN');
+        const actor = await client.query<{ id: string }>(
+          "SELECT id FROM public.app_users WHERE auth_issuer = $1 AND auth_subject = $2 AND user_type = 'STAFF' AND status = 'ACTIVE' FOR SHARE",
+          [request.identity.issuer, request.identity.subject],
+        );
+        if (!actor.rows[0]) { await client.query('ROLLBACK'); return reply.code(403).send({ error: { code: 'ACTOR_NOT_PROVISIONED', message: 'Staff account is not provisioned' } }); }
+        const pending = await client.query<{ id: string; created_by: string | null; effective_from: Date; amount_minor: string }>(
+          `SELECT pp.id, pp.created_by, pp.effective_from, pp.amount_minor::text
+           FROM public.product_prices pp
+           JOIN public.product_variants pv ON pv.id = pp.variant_id
+           WHERE pp.id = $1 AND pv.id = $2 AND pv.product_id = $3
+             AND pp.approved_at IS NULL AND pp.effective_to IS NULL
+           FOR UPDATE OF pp`,
+          [priceId.data, variantId.data, productId.data],
+        );
+        const price = pending.rows[0];
+        if (!price) { await client.query('ROLLBACK'); return reply.code(404).send({ error: { code: 'PENDING_PRICE_NOT_FOUND', message: 'Pending price change not found' } }); }
+        if (price.created_by && price.created_by === actor.rows[0].id) {
+          await client.query('ROLLBACK');
+          return reply.code(409).send({ error: { code: 'MAKER_CHECKER_REQUIRED', message: 'A different staff member must approve this price' } });
+        }
+        const current = await client.query<{ id: string; effective_from: Date }>(
+          `SELECT id, effective_from FROM public.product_prices
+           WHERE variant_id = $1 AND approved_at IS NOT NULL AND effective_to IS NULL
+           ORDER BY effective_from DESC LIMIT 1 FOR UPDATE`,
+          [variantId.data],
+        );
+        if (current.rows[0]) {
+          if (new Date(current.rows[0].effective_from).getTime() >= new Date(price.effective_from).getTime()) {
+            await client.query('ROLLBACK');
+            return reply.code(409).send({ error: { code: 'PRICE_EFFECTIVE_DATE_CONFLICT', message: 'Current price changed; submit a new price change' } });
+          }
+          await client.query('UPDATE public.product_prices SET effective_to = $2 WHERE id = $1', [current.rows[0].id, price.effective_from]);
+        }
+        const approved = await client.query(
+          `UPDATE public.product_prices SET approved_by = $2, approved_at = now()
+           WHERE id = $1 AND approved_at IS NULL
+           RETURNING id, amount_minor::text AS "priceMinor", effective_from AS "effectiveFrom", approved_at AS "approvedAt"`,
+          [price.id, actor.rows[0].id],
+        );
+        await client.query(
+          `INSERT INTO public.audit_logs (actor_id, action, entity_type, entity_id, after_json, reason, correlation_id)
+           VALUES ($1,'PRODUCT_PRICE_APPROVED','PRODUCT_VARIANT',$2,$3::jsonb,'Maker-checker price approval',$4)`,
+          [actor.rows[0].id, variantId.data, JSON.stringify({ priceId: price.id, amountMinor: price.amount_minor }), request.id],
+        );
+        await client.query('COMMIT');
+        return reply.send({ data: approved.rows[0] });
+      } catch (error) {
+        await client.query('ROLLBACK').catch(() => undefined);
+        request.log.error({ err: error }, 'Price approval failed');
+        return reply.code(500).send({ error: { code: 'PRICE_APPROVAL_FAILED', message: 'Could not approve price' } });
+      } finally { client.release(); }
+    });
+
+  app.post<{ Params: { productId: string } }>('/products/:productId/publish',
+    { preHandler: requirePermission(database, 'catalogue.product.publish', globalScope) },
+    async (request, reply) => {
+      if (!database || !request.identity) return reply.code(503).send({ error: { code: 'DATABASE_NOT_CONFIGURED', message: 'Catalogue admin is unavailable' } });
+      const productId = z.string().uuid().safeParse(request.params.productId);
+      if (!productId.success) return reply.code(400).send({ error: { code: 'VALIDATION_ERROR', message: 'Invalid product id' } });
+      const client = await database.connect();
+      try {
+        await client.query('BEGIN');
+        const actor = await client.query<{ id: string }>(
+          "SELECT id FROM public.app_users WHERE auth_issuer = $1 AND auth_subject = $2 AND user_type = 'STAFF' AND status = 'ACTIVE' FOR SHARE",
+          [request.identity.issuer, request.identity.subject],
+        );
+        if (!actor.rows[0]) { await client.query('ROLLBACK'); return reply.code(403).send({ error: { code: 'ACTOR_NOT_PROVISIONED', message: 'Staff account is not provisioned' } }); }
+        const product = await client.query<{ id: string; status: string; created_by: string | null; updated_by: string | null }>(
+          'SELECT id, status, created_by, updated_by FROM public.products WHERE id = $1 FOR UPDATE',
+          [productId.data],
+        );
+        const row = product.rows[0];
+        if (!row) { await client.query('ROLLBACK'); return reply.code(404).send({ error: { code: 'PRODUCT_NOT_FOUND', message: 'Product not found' } }); }
+        if (!['DRAFT','IN_REVIEW'].includes(row.status)) { await client.query('ROLLBACK'); return reply.code(409).send({ error: { code: 'PRODUCT_STATE_CONFLICT', message: 'Product cannot be published from its current state' } }); }
+        const makerId = row.updated_by ?? row.created_by;
+        if (makerId && makerId === actor.rows[0].id) {
+          await client.query('ROLLBACK');
+          return reply.code(409).send({ error: { code: 'MAKER_CHECKER_REQUIRED', message: 'A different staff member must approve this product' } });
+        }
+        const completeness = await client.query<{ variant_count: number; priced_count: number; weighted_count: number; category_count: number }>(
+          `SELECT count(DISTINCT pv.id)::int AS variant_count,
+            count(DISTINCT CASE WHEN pp.id IS NOT NULL THEN pv.id END)::int AS priced_count,
+            count(DISTINCT CASE WHEN pv.weight_g IS NOT NULL THEN pv.id END)::int AS weighted_count,
+            (SELECT count(*)::int FROM public.product_category_map pcm WHERE pcm.product_id = p.id) AS category_count
+           FROM public.products p
+           LEFT JOIN public.product_variants pv ON pv.product_id = p.id AND pv.status = 'ACTIVE'
+           LEFT JOIN public.product_prices pp ON pp.variant_id = pv.id AND pp.approved_at IS NOT NULL
+             AND pp.effective_from <= now() AND (pp.effective_to IS NULL OR pp.effective_to > now())
+           WHERE p.id = $1 GROUP BY p.id`,
+          [productId.data],
+        );
+        const complete = completeness.rows[0];
+        if (!complete || complete.variant_count < 1 || complete.priced_count !== complete.variant_count
+          || complete.weighted_count !== complete.variant_count || complete.category_count < 1) {
+          await client.query('ROLLBACK');
+          return reply.code(422).send({ error: { code: 'PRODUCT_INCOMPLETE', message: 'Product needs approved active prices, shipping weights and category membership for every active variant' } });
+        }
+        const updated = await client.query(
+          `UPDATE public.products SET status = 'ACTIVE', approved_by = $2, approved_at = now(),
+            published_at = COALESCE(published_at, now()), updated_at = now()
+           WHERE id = $1 RETURNING id, product_code AS "productCode", slug, name, status, published_at AS "publishedAt"`,
+          [productId.data, actor.rows[0].id],
+        );
+        await client.query(
+          `INSERT INTO public.audit_logs (actor_id, action, entity_type, entity_id, after_json, reason, correlation_id)
+           VALUES ($1,'PRODUCT_PUBLISHED','PRODUCT',$2,$3::jsonb,'Maker-checker product publication',$4)`,
+          [actor.rows[0].id, productId.data, JSON.stringify({ status: 'ACTIVE', makerId }), request.id],
+        );
+        await client.query('COMMIT');
+        return reply.send({ data: updated.rows[0] });
+      } catch (error) {
+        await client.query('ROLLBACK').catch(() => undefined);
+        request.log.error({ err: error }, 'Product publication failed');
+        return reply.code(500).send({ error: { code: 'PRODUCT_PUBLISH_FAILED', message: 'Could not publish product' } });
+      } finally { client.release(); }
+    });
+
 };
