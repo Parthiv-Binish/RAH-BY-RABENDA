@@ -124,7 +124,8 @@ export const placeOrderRoutes: FastifyPluginAsync<Options> = async (app, { datab
       );
       const policy = policyResult.rows[0];
       if (!policy || policy.price_tax_mode !== quote.price_tax_mode || policy.shipping_tax_mode !== quote.shipping_tax_mode
-        || policy.shipping_tax_category_id !== quote.shipping_tax_category_id || policy.shipping_gst_rate !== quote.gst_rate) {
+        || policy.shipping_tax_category_id !== quote.shipping_tax_category_id || policy.shipping_gst_rate !== quote.gst_rate
+        || quote.shipping_tax_inclusive !== (quote.shipping_tax_mode === 'INCLUSIVE')) {
         throw new PlaceOrderError(422, 'CHECKOUT_POLICY_CHANGED', 'Checkout tax policy changed; request a fresh shipping quote');
       }
 
