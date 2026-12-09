@@ -29,7 +29,7 @@ const environmentSchema = z.object({
   MEDIA_S3_SECRET_ACCESS_KEY: optionalEnvString,
   MEDIA_PUBLIC_BASE_URL: optionalEnvUrl,
   MEDIA_UPLOAD_URL_TTL_SECONDS: z.coerce.number().int().min(60).max(900).default(300),
-  MEDIA_PRIVATE_URL_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(300),
+  MEDIA_SIGNED_GET_URL_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(3600),
 }).superRefine((value, context) => {
   const oidcValues = [value.OIDC_ISSUER_URL, value.OIDC_JWKS_URL, value.OIDC_AUDIENCE];
   if (oidcValues.some(Boolean) && !oidcValues.every(Boolean)) {
