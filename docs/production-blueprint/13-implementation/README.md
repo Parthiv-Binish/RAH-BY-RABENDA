@@ -74,3 +74,5 @@ Implementation is tracked separately from the production blueprint. Each phase m
 - Phase 30 admin workspace completion: added a protected catch-all catalogue proxy, a maker-checker price approval queue, and an accurate OIDC implementation guide. Product editing, variants, media, attributes, CSV import, publish/archive, operations dashboards and end-to-end IdP UAT remain open.
 
 - Phase 31 operations workspace: added protected staff API proxy and read-only order, support/SLA, shipment, return and cancellation queues. Dedicated operational write forms, privacy case dashboard and role-specific UAT remain open.
+
+- Phase 32 inventory visibility: added scoped read-only stock balance and append-only ledger APIs and a warehouse stock panel in operations. Stock mutation, transfer, cycle-count and replenishment workflows remain open.
