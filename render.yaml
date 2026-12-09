@@ -81,6 +81,35 @@ services:
           type: web
           envVarKey: WEB_BASE_URL
 
+
+  - type: cron
+    name: rah-product-media-cleanup-staging
+    runtime: node
+    region: singapore
+    plan: starter
+    schedule: '15 * * * *'
+    buildCommand: corepack enable && pnpm install --no-frozen-lockfile
+    startCommand: pnpm --filter @rah/api worker:cleanup-product-media
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: rah-staging-db
+          property: connectionString
+      - key: DATABASE_SSL
+        value: 'true'
+      - key: MEDIA_S3_ENDPOINT
+        sync: false
+      - key: MEDIA_S3_REGION
+        value: ap-south-1
+      - key: MEDIA_S3_BUCKET
+        sync: false
+      - key: MEDIA_S3_ACCESS_KEY_ID
+        sync: false
+      - key: MEDIA_S3_SECRET_ACCESS_KEY
+        sync: false
+
   - type: keyvalue
     name: rah-staging-redis
     region: singapore

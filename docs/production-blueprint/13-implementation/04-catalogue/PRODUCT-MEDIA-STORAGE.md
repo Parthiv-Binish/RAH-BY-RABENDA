@@ -33,6 +33,9 @@ Configure bucket CORS to allow the exact `WEB_BASE_URL` origin, `PUT` method and
 ## Limitations / launch gates
 - No image resizing, responsive derivatives, EXIF stripping, malware scanning or human moderation pipeline is included.
 - CDN cache invalidation and image transformation policies are provider-side.
-- Failed uploads are marked and hidden; pending/failed object cleanup needs a scheduled retention worker.
+- Failed uploads are marked and hidden; the hourly cleanup worker removes pending/failed objects older than 24 hours and retries soft-deleted object cleanup after one hour.
 - The public storefront image component and final image dimensions still need UAT.
 - Do not configure public bucket access or production credentials until storage policy, retention, CORS and domain are approved.
+
+## Cleanup worker
+The staging Blueprint includes `rah-product-media-cleanup-staging`, scheduled hourly at minute 15. It processes up to 100 records per run using `FOR UPDATE SKIP LOCKED`, deletes expired or already-deleted objects, records cleanup completion and appends an audit event. The cron service must receive the same S3 endpoint, region, bucket and least-privilege credentials as the API. If storage is not configured, the worker safely skips without changing records.
