@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { cookies } from 'next/headers';
-import { EncryptJWT, jwtDecrypt, decodeJwt } from 'jose';
+import { EncryptJWT, jwtDecrypt, decodeJwt, type JWTPayload } from 'jose';
 import {
   authorizationCodeGrant,
   buildAuthorizationUrl,
@@ -44,13 +44,21 @@ function environment() {
     redirectUri: process.env.AUTH_OIDC_REDIRECT_URI,
     sessionSecret: process.env.AUTH_SESSION_SECRET,
     acrValues: process.env.AUTH_OIDC_ACR_VALUES,
+    resource: process.env.AUTH_OIDC_RESOURCE,
+    scope: process.env.AUTH_OIDC_SCOPE ?? 'openid profile email offline_access',
   };
 }
 
 export function authIsConfigured(): boolean {
   const env = environment();
-  return Boolean(env.issuer && env.clientId && env.clientSecret && env.redirectUri
-    && env.sessionSecret && env.sessionSecret.length >= 32);
+  if (!env.issuer || !env.clientId || !env.clientSecret || !env.redirectUri
+    || !env.sessionSecret || env.sessionSecret.length < 32) return false;
+  try {
+    const issuer = new URL(env.issuer);
+    const redirect = new URL(env.redirectUri);
+    if (process.env.NODE_ENV === 'production' && (issuer.protocol !== 'https:' || redirect.protocol !== 'https:')) return false;
+    return true;
+  } catch { return false; }
 }
 
 function encryptionKey(): Uint8Array {
@@ -71,7 +79,7 @@ function cookieOptions(maxAge: number) {
 
 export async function encryptCookiePayload(payload: Record<string, unknown>, ttlSeconds: number): Promise<string> {
   const now = Math.floor(Date.now() / 1000);
-  return new EncryptJWT(payload)
+  return new EncryptJWT(payload as JWTPayload)
     .setProtectedHeader({ alg: 'dir', enc: 'A256GCM' })
     .setIssuedAt(now)
     .setExpirationTime(now + ttlSeconds)
@@ -102,7 +110,7 @@ export async function createLoginRedirect(returnTo: string): Promise<{ url: URL;
   const codeChallenge = await calculatePKCECodeChallenge(codeVerifier);
   const parameters: Record<string, string> = {
     redirect_uri: env.redirectUri,
-    scope: 'openid profile email',
+    scope: env.scope,
     response_type: 'code',
     state,
     nonce,
@@ -111,6 +119,7 @@ export async function createLoginRedirect(returnTo: string): Promise<{ url: URL;
     prompt: 'login',
   };
   if (env.acrValues) parameters.acr_values = env.acrValues;
+  if (env.resource) parameters.resource = env.resource;
   return {
     url: buildAuthorizationUrl(configuration, parameters),
     transaction: { state, nonce, codeVerifier, returnTo },
@@ -128,7 +137,7 @@ export async function exchangeAuthorizationCode(
     expectedState: transaction.state,
     expectedNonce: transaction.nonce,
     idTokenExpected: true,
-  });
+  }, env.resource ? { resource: env.resource } : undefined);
   if (!tokens.access_token || !tokens.id_token) throw new Error('OIDC provider did not return required tokens');
   const claims = decodeJwt(tokens.id_token);
   if (typeof claims.sub !== 'string' || typeof claims.iss !== 'string' || claims.iss !== env.issuer) {
@@ -182,6 +191,11 @@ export async function getAuthSession(): Promise<AuthSession | null> {
   catch { return null; }
 }
 
+function envResourceParameter(): Record<string, string> | undefined {
+  const resource = process.env.AUTH_OIDC_RESOURCE;
+  return resource ? { resource } : undefined;
+}
+
 export async function getFreshAuthSession(): Promise<AuthSession | null> {
   const session = await getAuthSession();
   if (!session) return null;
@@ -192,7 +206,7 @@ export async function getFreshAuthSession(): Promise<AuthSession | null> {
   }
   try {
     const configuration = await getOidcConfiguration();
-    const tokens = await refreshTokenGrant(configuration, session.refreshToken);
+    const tokens = await refreshTokenGrant(configuration, session.refreshToken, envResourceParameter());
     if (!tokens.access_token) throw new Error('OIDC refresh did not return an access token');
     const refreshed: AuthSession = {
       ...session,
