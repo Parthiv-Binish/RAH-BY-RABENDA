@@ -11,7 +11,7 @@ Requires a verified customer identity and active saved address IDs. Customer ide
 - Current effective-dated prices are read from the server, not accepted from the browser.
 - Active catalogue variants and products are checked.
 - Available stock is aggregated only from active warehouses.
-- Active, date-effective GST tax-category metadata is surfaced for each item.
+- Active, date-effective GST tax-category metadata is used with the active finance policy to calculate standard line-level CGST/SGST or IGST using integer paise arithmetic.
 
 ## Deliberate launch gates
 This endpoint is a preflight, not an order-placement endpoint. It always returns `canPlaceOrder: false` until both are implemented and configured:
