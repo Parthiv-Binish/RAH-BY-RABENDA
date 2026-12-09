@@ -1,7 +1,7 @@
 import Link from 'next/link';
 export const metadata = { title: 'Staff sign in | RAH BY RABENDA', robots: { index: false, follow: false } };
 
-export default async function AdminLoginPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
+export default async function AdminLoginPage({ searchParams }: { searchParams: Promise<{ error?: string; signed_out?: string }> }) {
   const { error, signed_out } = await searchParams;
   const message = signed_out ? 'You have signed out of the staff workspace.' : error === 'auth_not_configured'
     ? 'Staff sign-in is not configured yet. Add the OIDC settings before enabling admin access.'
