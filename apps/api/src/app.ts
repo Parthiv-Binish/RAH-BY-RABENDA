@@ -24,7 +24,7 @@ export async function buildApp(): Promise<FastifyInstance> {
       try { await database.query('SELECT 1'); databaseStatus = 'ok'; }
       catch (error) { app.log.warn({ err: error }, 'Database readiness check failed'); databaseStatus = 'unavailable'; }
     }
-    const queueStatus = config.REDIS_URL ? 'not-connected' : 'not-configured';
+    const queueStatus: string = config.REDIS_URL ? 'not-connected' : 'not-configured';
     const ready = databaseStatus === 'ok' && queueStatus === 'ok';
     return reply.code(ready ? 200 : 503).send({ status: ready ? 'ready' : 'not_ready', dependencies: { database: databaseStatus, queue: queueStatus } });
   });
