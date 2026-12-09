@@ -40,3 +40,5 @@ Implementation is tracked separately from the production blueprint. Each phase m
 - Phase 13 catalogue bulk import: strict CSV parsing, grouped variant validation, row-level error persistence, active reference checks, two-person commit, transactional product/variant/price creation and audit logging implemented and CI-validated.
 
 - Phase 14 product media: optional S3-compatible signed upload URLs, MIME/size/magic-byte verification, private pending records, verified public delivery, soft deletion, audit events and deployment/env documentation implemented; provider bucket/CDN credentials and image processing remain unconfigured.
+
+- Phase 15 media operations: hourly cleanup worker for expired pending/failed uploads and retries of soft-deleted object cleanup, with row locking, audit events and staging cron configuration implemented; CI validation pending.
