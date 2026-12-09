@@ -48,3 +48,5 @@ Implementation is tracked separately from the production blueprint. Each phase m
 - Phase 17 customer address book: full replacement update endpoint with ownership locking, active Indian postal/post-office validation, safe default shipping/billing switching, immutable order address snapshots and schema validation tests implemented; customer UI and integration testing against a configured identity provider remain pending.
 
 - Phase 18 privacy-safe address audit: create, update and deactivate operations now append transactional audit records containing only address IDs, address type and default flags; recipient names, phone numbers and address lines are excluded from audit metadata.
+
+- Phase 19 privacy audit verification: extracted explicit allowlisted address audit metadata builders and added unit tests proving contact details, street fields and locality data are excluded from audit payloads.
