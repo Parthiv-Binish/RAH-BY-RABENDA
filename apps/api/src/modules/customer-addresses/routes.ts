@@ -2,6 +2,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 import { requireIdentity } from '../identity/oidc.js';
+import { customerAddressAuditMetadata, customerAddressDeactivationAuditMetadata } from './audit.js';
 
 type Options = { database: Pool | null };
 export const createAddressSchema = z.strictObject({
@@ -105,8 +106,7 @@ export const customerAddressRoutes: FastifyPluginAsync<Options> = async (app, { 
       await client.query(
         `INSERT INTO public.audit_logs (actor_id, action, entity_type, entity_id, after_json, reason)
          VALUES ($1,'CUSTOMER_ADDRESS_CREATED','CUSTOMER_ADDRESS',$2,$3::jsonb,'Customer created a saved address')`,
-        [customerId, addressId, JSON.stringify({ addressType: parsed.data.addressType,
-          isDefaultShipping: parsed.data.isDefaultShipping, isDefaultBilling: parsed.data.isDefaultBilling })],
+        [customerId, addressId, JSON.stringify(customerAddressAuditMetadata(parsed.data))],
       );
       await client.query('COMMIT');
       return reply.code(201).send({ data: inserted.rows[0] });
@@ -216,7 +216,7 @@ export const customerAddressRoutes: FastifyPluginAsync<Options> = async (app, { 
       await client.query(
         `INSERT INTO public.audit_logs (actor_id, action, entity_type, entity_id, after_json, reason)
          VALUES ($1,'CUSTOMER_ADDRESS_DEACTIVATED','CUSTOMER_ADDRESS',$2,$3::jsonb,'Customer removed a saved address')`,
-        [customerId, parsedId.data, JSON.stringify({ status: 'INACTIVE', isDefaultShipping: false, isDefaultBilling: false })],
+        [customerId, parsedId.data, JSON.stringify(customerAddressDeactivationAuditMetadata())],
       );
       await client.query('COMMIT');
       return reply.code(204).send();
