@@ -12,7 +12,12 @@ describe('order totals', () => {
     });
   });
 
-  it('does not add included GST twice to the grand total', () => {\n    expect(calculateOrderTotals([{ quantity: 1, unitPriceMinor: 11800, discountMinor: 0, taxMinor: 1800 }], 500, 'INCLUSIVE'))\n      .toMatchObject({ subtotalMinor: 11800, taxMinor: 1800, itemsTotalMinor: 11800, grandTotalMinor: 12300 });\n  });\n\n  it('rejects empty orders and invalid amounts', () => {
+  it('does not add included GST twice to the grand total', () => {
+    expect(calculateOrderTotals([{ quantity: 1, unitPriceMinor: 11800, discountMinor: 0, taxMinor: 1800 }], 500, 'INCLUSIVE'))
+      .toMatchObject({ subtotalMinor: 11800, taxMinor: 1800, itemsTotalMinor: 11800, grandTotalMinor: 12300 });
+  });
+
+  it('rejects empty orders and invalid amounts', () => {
     expect(() => calculateOrderTotals([], 0)).toThrow();
     expect(() => calculateOrderTotals([{ quantity: 1, unitPriceMinor: 100, discountMinor: 101, taxMinor: 0 }], 0)).toThrow();
     expect(() => calculateOrderTotals([{ quantity: 11, unitPriceMinor: 100, discountMinor: 0, taxMinor: 0 }], 0)).toThrow();
