@@ -7,6 +7,7 @@
 - Provider settlement batch and transaction matching schema.
 - Reconciliation run and variance item schema for payments, settlements, refunds, inventory, orders and POS cash.
 - Double-entry journal header/line schema with immutable journal lines.
+- POS cashier session open/close APIs and UI with store-scoped MFA access, opening cash movements, expected-vs-counted cash, mandatory variance reasons and independent manager review before closing a mismatched till.
 - Journal posting helper validates integer minor units, debit/credit balance and idempotent payload hash before posting.
 - RLS enabled and browser table grants revoked.
 
