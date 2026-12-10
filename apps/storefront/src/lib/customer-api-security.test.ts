@@ -5,6 +5,8 @@ describe('customer API path allowlist', () => {
   it('resolves only the supported customer API namespaces', () => {
     expect(resolveCustomerApiPath(['cart', 'items'])).toBe('/api/v1/cart/items');
     expect(resolveCustomerApiPath(['checkout', 'place-order'])).toBe('/api/v1/checkout/place-order');
+    expect(resolveCustomerApiPath(['payments', 'razorpay', 'orders', '00000000-0000-4000-8000-000000000000'])).toBe('/api/v1/payments/razorpay/orders/00000000-0000-4000-8000-000000000000');
+    expect(resolveCustomerApiPath(['payments', 'razorpay', 'verify'])).toBe('/api/v1/payments/razorpay/verify');
     expect(resolveCustomerApiPath(['locations'])).toBe('/api/v1/master/postal-codes');
   });
 
