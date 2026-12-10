@@ -22,6 +22,8 @@ try {
   let batch: OutboxRow[] = [];
   try {
     await client.query('BEGIN');
+    await client.query("DELETE FROM public.notification_outbox WHERE status IN ('SENT','FAILED') AND created_at < now() - interval '90 days'");
+    await client.query("DELETE FROM public.customer_phone_verification_challenges WHERE expires_at < now() - interval '30 days' OR consumed_at < now() - interval '30 days'");
     await client.query(
       "UPDATE public.notification_outbox SET status = 'FAILED', locked_at = NULL, last_error_code = 'RETRY_LIMIT_EXCEEDED' WHERE status = 'SENDING' AND attempts >= 5 AND locked_at < now() - interval '10 minutes'",
     );
