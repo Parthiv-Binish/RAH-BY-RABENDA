@@ -69,7 +69,7 @@ export function AdminHomeClient() {
   useEffect(() => { void load(); }, [load]);
 
   return (
-    <main className="admin-content">
+    <div className="admin-content">
       <div className="admin-title-row">
         <div>
           <p className="eyebrow">RAH BY RABENDA / STAFF</p>
@@ -124,6 +124,6 @@ export function AdminHomeClient() {
         <p className="admin-hint">If a workspace is unavailable, ask an organisation administrator to review your staff access. Do not share identity-provider credentials or MFA codes.</p>
       </section>
       <p><Link className="admin-back-link" href="/">Return to storefront</Link></p>
-    </main>
+    </div>
   );
 }
