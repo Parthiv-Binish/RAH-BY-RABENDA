@@ -12,6 +12,10 @@ export const openPosSessionSchema = z.strictObject({
   terminalId: z.string().uuid(),
   openingCashMinor: z.number().int().min(0).max(1_000_000_000_000),
 });
+export const reconcilePosVarianceSchema = z.strictObject({
+  storeId: z.string().uuid(),
+  resolutionNote: z.string().trim().min(10).max(500),
+});
 export const closePosSessionSchema = z.strictObject({
   storeId: z.string().uuid(),
   countedCashMinor: z.number().int().min(0).max(1_000_000_000_000),
@@ -22,6 +26,35 @@ const storeScope = (request: { body?: unknown; query?: unknown }) => {
   const query = request.query as { storeId?: string } | undefined;
   const id = body?.storeId ?? query?.storeId;
   return id && storeIdSchema.safeParse(id).success ? { type: 'STORE' as const, id } : { type: 'GLOBAL' as const };
+  app.post<{ Params: { sessionId: string } }>('/sessions/:sessionId/reconcile', {
+    preHandler: requirePermission(database, 'pos.session.close', storeScope),
+  }, async (request, reply) => {
+    if (!database || !request.identity) return reply.code(503).send({ error: { code: 'POS_UNAVAILABLE', message: 'POS variance review is unavailable' } });
+    const sessionId = z.string().uuid().safeParse(request.params.sessionId);
+    const parsed = reconcilePosVarianceSchema.safeParse(request.body);
+    if (!sessionId.success || !parsed.success) return reply.code(400).send({ error: { code: 'VALIDATION_ERROR', message: 'Invalid POS variance review' } });
+    const client = await database.connect();
+    try {
+      await client.query('BEGIN');
+      const actorId = await staffActor(client, request.identity);
+      if (!actorId) { await client.query('ROLLBACK'); return reply.code(403).send({ error: { code: 'STAFF_NOT_PROVISIONED', message: 'Staff account is not provisioned' } }); }
+      const found = await client.query<{ status: string; store_id: string; closed_by: string | null; variance_minor: string | null }>(
+        'SELECT ps.status,pt.store_id,ps.closed_by,ps.variance_minor::text FROM public.pos_sessions ps JOIN public.pos_terminals pt ON pt.id=ps.terminal_id WHERE ps.id=$1 FOR UPDATE OF ps,pt', [sessionId.data]);
+      const item = found.rows[0];
+      if (!item || item.store_id !== parsed.data.storeId) { await client.query('ROLLBACK'); return reply.code(404).send({ error: { code: 'POS_SESSION_NOT_FOUND', message: 'Session was not found in this store' } }); }
+      if (item.status !== 'RECONCILIATION_REQUIRED') { await client.query('ROLLBACK'); return reply.code(409).send({ error: { code: 'POS_VARIANCE_NOT_PENDING', message: 'Session has no pending cash variance review' } }); }
+      if (item.closed_by === actorId) { await client.query('ROLLBACK'); return reply.code(403).send({ error: { code: 'POS_MAKER_CHECKER_REQUIRED', message: 'A different store manager must review the cash variance' } }); }
+      await client.query("UPDATE public.pos_sessions SET status='CLOSED',variance_reviewed_by=$1,variance_resolution_note=$2 WHERE id=$3", [actorId,parsed.data.resolutionNote,sessionId.data]);
+      await client.query("INSERT INTO public.audit_logs (actor_id,action,entity_type,entity_id,before_json,after_json,reason,correlation_id) VALUES ($1,'POS_CASH_VARIANCE_REVIEWED','POS_SESSION',$2,$3::jsonb,$4::jsonb,$5,$6)",
+        [actorId,sessionId.data,JSON.stringify({status:'RECONCILIATION_REQUIRED',varianceMinor:item.variance_minor}),JSON.stringify({status:'CLOSED',varianceReviewedBy:actorId}),parsed.data.resolutionNote,request.id]);
+      await client.query('COMMIT');
+      return reply.send({ data: { sessionId: sessionId.data, status: 'CLOSED', varianceMinor: item.variance_minor } });
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined); request.log.error({ err: error }, 'POS cash variance review failed');
+      return reply.code(500).send({ error: { code: 'POS_VARIANCE_REVIEW_FAILED', message: 'Could not review POS cash variance' } });
+    } finally { client.release(); }
+  });
+
 };
 
 async function staffActor(client: PoolClient, identity: { issuer: string; subject: string }): Promise<string | null> {
@@ -71,7 +104,7 @@ export const posAdminRoutes: FastifyPluginAsync<Options> = async (app, { databas
     const result = await database.query(
       `SELECT ps.id, ps.terminal_id AS "terminalId", pt.terminal_code AS "terminalCode",
         ps.status, ps.opening_cash_minor::text AS "openingCashMinor",
-        ps.expected_cash_minor::text AS "expectedCashMinor", ps.opened_at AS "openedAt"
+        ps.expected_cash_minor::text AS "expectedCashMinor", ps.variance_minor::text AS "varianceMinor", ps.cashier_id AS "cashierId", ps.closed_by AS "closedBy", ps.opened_at AS "openedAt"
        FROM public.pos_sessions ps JOIN public.pos_terminals pt ON pt.id=ps.terminal_id
        WHERE pt.store_id=$1 AND ps.status IN ('OPEN','RECONCILIATION_REQUIRED')
        ORDER BY ps.opened_at DESC LIMIT 50`,
@@ -130,8 +163,8 @@ export const posAdminRoutes: FastifyPluginAsync<Options> = async (app, { databas
       await client.query('BEGIN');
       const actorId = await staffActor(client, request.identity);
       if (!actorId) { await client.query('ROLLBACK'); return reply.code(403).send({ error: { code: 'STAFF_NOT_PROVISIONED', message: 'Staff account is not provisioned' } }); }
-      const session = await client.query<{ id: string; status: string; cashier_id: string; opening_cash_minor: string; store_id: string }>(
-        `SELECT ps.id,ps.status,ps.cashier_id,ps.opening_cash_minor::text,pt.store_id
+      const session = await client.query<{ id: string; status: string; cashier_id: string; opening_cash_minor: string; store_id: string; closed_by: string | null }>(
+        `SELECT ps.id,ps.status,ps.cashier_id,ps.opening_cash_minor::text,ps.closed_by,pt.store_id
          FROM public.pos_sessions ps JOIN public.pos_terminals pt ON pt.id=ps.terminal_id
          WHERE ps.id=$1 FOR UPDATE OF ps,pt`,
         [sessionId.data],
@@ -139,6 +172,7 @@ export const posAdminRoutes: FastifyPluginAsync<Options> = async (app, { databas
       const item = session.rows[0];
       if (!item || item.store_id !== parsed.data.storeId) { await client.query('ROLLBACK'); return reply.code(404).send({ error: { code: 'POS_SESSION_NOT_FOUND', message: 'Session was not found in this store' } }); }
       if (item.status !== 'OPEN') { await client.query('ROLLBACK'); return reply.code(409).send({ error: { code: 'POS_SESSION_NOT_OPEN', message: 'Only open sessions can be closed' } }); }
+      if (item.cashier_id === actorId) { await client.query('ROLLBACK'); return reply.code(403).send({ error: { code: 'POS_MAKER_CHECKER_REQUIRED', message: 'A different store manager must close the cashier session' } }); }
       const movements = await client.query<{ expected: string }>(
         `SELECT COALESCE(SUM(CASE
           WHEN movement_type IN ('OPENING','SALE','PAID_IN') THEN amount_minor
@@ -156,8 +190,8 @@ export const posAdminRoutes: FastifyPluginAsync<Options> = async (app, { databas
       }
       const status = variance === 0n ? 'CLOSED' : 'RECONCILIATION_REQUIRED';
       await client.query(
-        'UPDATE public.pos_sessions SET expected_cash_minor=$1,counted_cash_minor=$2,variance_minor=$3,status=$4,closed_at=now() WHERE id=$5',
-        [expected.toString(),counted.toString(),variance.toString(),status,sessionId.data],
+        'UPDATE public.pos_sessions SET expected_cash_minor=$1,counted_cash_minor=$2,variance_minor=$3,status=$4,closed_by=$5,closed_at=now() WHERE id=$6',
+        [expected.toString(),counted.toString(),variance.toString(),status,actorId,sessionId.data],
       );
       await client.query(
         "INSERT INTO public.pos_cash_movements (session_id,movement_type,amount_minor,reason,created_by) VALUES ($1,'CLOSING',$2,$3,$4)",
