@@ -53,7 +53,7 @@ Check `https://YOUR_DOMAIN/`. The API health endpoints are intentionally not pub
 docker compose --env-file .env.production exec -T api node -e "fetch('http://127.0.0.1:4000/health/ready').then(async r=>{console.log(r.status,await r.text());process.exit(r.ok?0:1)}).catch(e=>{console.error(e);process.exit(1)})"
 ```
 
-The API readiness endpoint requires both PostgreSQL and Redis. The storefront's account and staff flows additionally require a correctly configured OIDC provider. Verify customer and staff sign-in separately; the staff identity must have explicitly provisioned roles and permissions.
+The API readiness endpoint requires both PostgreSQL and Redis. The storefront's account and staff flows additionally require a correctly configured OIDC provider. Verify customer and staff sign-in separately; the staff identity must have explicitly provisioned roles and permissions. For transactional order email, configure the API access token to include a valid `email` claim and boolean `email_verified: true`; the API deliberately skips email delivery when the provider does not assert verified email.
 
 For Gmail SMTP, enable Google 2-Step Verification and create an App Password for a dedicated mailbox. Set `SMTP_USER`, `SMTP_PASSWORD` and `MAIL_FROM` in `.env.production`; do not use the normal Gmail password. For OpenWA, run `docker compose --env-file .env.production logs -f openwa` over SSH on first start and scan the QR code from WhatsApp > Linked devices. Keep the `openwa_sessions` volume: it contains sensitive linked-device credentials. Verify `/health` from the VPS loopback and wait for `connected: true` and `session.ready: true` before testing sends. The bridge's `/health/live` is only a process check, not proof the WhatsApp account is linked.
 
