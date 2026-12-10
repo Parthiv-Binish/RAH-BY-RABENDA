@@ -1,5 +1,12 @@
 # CI validation status
 
-The PostgreSQL-backed CI workflow now disables package-manager cache until the repository lockfile is generated and committed. The workflow runs on pull requests and pushes to main/build branches, provisions PostgreSQL 17, applies migrations and seeds, then runs lint, typecheck, tests and builds.
+**Last verified feature commit:** `6527b56728fa603201a0aa0eea4a96d069f626ec` — manual shipment workspace.  
+**Result:** successful full PostgreSQL-backed GitHub Actions run.
 
-A prior run stopped at setup-node because the lockfile was missing and package-manager cache was implicitly enabled. That workflow-only failure was corrected. The full validation run is still pending.
+The workflow provisions PostgreSQL 17, applies migrations and reference seeds, verifies migration/seed idempotency and concurrent runners, then runs lint, TypeScript, tests, production dependency audit and the production build.
+
+The customer-care/returns and manual-shipment feature commits passed these gates. A later documentation-only commit is undergoing the same validation separately; its build step was still running at the last status check. Do not treat a running workflow as a completed pass.
+
+## Operational note
+
+The CI database is disposable PostgreSQL 17. It is not the production Neon database. Production database migrations and live data operations remain subject to the release gates in [production readiness](../12-production-readiness/README.md).
