@@ -2,6 +2,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
 import { requirePermission } from '../access/guards.js';
+import { requireIdentity } from '../identity/oidc.js';
 
 type Options = { database: Pool | null };
 const storeIdSchema = z.string().uuid();
@@ -32,6 +33,26 @@ async function staffActor(client: PoolClient, identity: { issuer: string; subjec
 }
 
 export const posAdminRoutes: FastifyPluginAsync<Options> = async (app, { database }) => {
+  app.get('/stores', { preHandler: requireIdentity }, async (request, reply) => {
+    if (!database || !request.identity) return reply.code(503).send({ error: { code: 'POS_UNAVAILABLE', message: 'POS stores are unavailable' } });
+    if (!request.identity.amr.includes('mfa')) return reply.code(403).send({ error: { code: 'MFA_REQUIRED', message: 'Multi-factor authentication is required for POS access' } });
+    const result = await database.query(
+      `SELECT s.id,s.code,s.name,s.timezone
+       FROM public.stores s
+       WHERE s.active=true AND EXISTS (
+         SELECT 1 FROM public.user_roles ur
+         JOIN public.app_users u ON u.id=ur.user_id
+         JOIN public.roles r ON r.id=ur.role_id AND r.scope_type=ur.scope_type
+         JOIN public.role_permissions rp ON rp.role_id=r.id
+         JOIN public.permissions p ON p.id=rp.permission_id
+         WHERE u.auth_issuer=$1 AND u.auth_subject=$2 AND u.user_type='STAFF' AND u.status='ACTIVE'
+           AND p.code='pos.session.open' AND (ur.expires_at IS NULL OR ur.expires_at>now())
+           AND ((ur.scope_type='GLOBAL' AND ur.scope_id IS NULL) OR (ur.scope_type='STORE' AND ur.scope_id=s.id))
+       ) ORDER BY s.code`,
+      [request.identity.subject,request.identity.issuer],
+    );
+    return reply.send({ data: result.rows });
+  });
   app.get('/terminals', { preHandler: requirePermission(database, 'pos.session.open', storeScope) }, async (request, reply) => {
     if (!database) return reply.code(503).send({ error: { code: 'POS_UNAVAILABLE', message: 'POS terminals are unavailable' } });
     const parsed = querySchema.safeParse(request.query);
