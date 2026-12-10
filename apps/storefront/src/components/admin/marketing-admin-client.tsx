@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 type Template = { id: string; code: string; channel: 'EMAIL' | 'SMS' | 'WHATSAPP' | 'PUSH'; locale: string; version: number; subject: string | null };
 type Segment = { id: string; code: string; name: string; description: string | null; version: number; memberCount: number };
 type Campaign = { id: string; code: string; name: string; channel: string; status: string; timezone: string; scheduledAt: string; segmentName: string | null; templateCode: string; createdBy: string; approvedBy: string | null };
+type AudiencePreview = { campaignId: string; channel: string; consentPurpose: string | null; segmentActive: boolean; audienceCount: number; consentedCount: number; suppressedCount: number; previewOnly: true; deliveryEnabled: false };
 type Envelope<T> = { data?: T; error?: { code?: string; message?: string } };
 
 function formatDate(value: string) {
@@ -17,6 +18,7 @@ export function MarketingAdminClient() {
   const router = useRouter();
   const [templates, setTemplates] = useState<Template[]>([]);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
+  const [audiencePreviews, setAudiencePreviews] = useState<Record<string, AudiencePreview>>({});
   const [segments, setSegments] = useState<Segment[]>([]);
   const [channel, setChannel] = useState<Template['channel']>('EMAIL');
   const [templateId, setTemplateId] = useState('');
@@ -78,6 +80,18 @@ export function MarketingAdminClient() {
     finally { setBusy(''); }
   }
 
+  async function previewAudience(item: Campaign) {
+    setBusy('preview:' + item.id); setError(''); setMessage('');
+    try {
+      const response = await fetch('/api/admin/marketing/campaigns/' + item.id + '/audience-preview', { cache: 'no-store' });
+      const payload = await response.json() as Envelope<AudiencePreview>;
+      if (!response.ok || !payload.data) throw new Error(payload.error?.message ?? 'Audience preview is unavailable.');
+      setAudiencePreviews(state => ({ ...state, [item.id]: payload.data! }));
+      setMessage('Audience preview calculated from current segment membership and latest channel consent. No messages were sent.');
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Audience preview failed.'); }
+    finally { setBusy(''); }
+  }
+
   async function transition(item: Campaign, action: 'submit' | 'approve' | 'pause') {
     const note = window.prompt(action === 'approve' ? 'Approval reason (min 10 characters):' : action === 'pause' ? 'Pause reason (min 10 characters):' : 'Submission note (min 10 characters):');
     if (!note || note.trim().length < 10) return;
@@ -122,7 +136,11 @@ export function MarketingAdminClient() {
           <td>{item.channel}<small>{item.templateCode}</small></td>
           <td>{formatDate(item.scheduledAt)}<small>{item.timezone}</small></td>
           <td><span className="admin-status">{item.status}</span></td>
-          <td>{item.status === 'DRAFT' ? <button className="admin-secondary-button" type="button" disabled={busy !== ''} onClick={() => void transition(item, 'submit')}>Submit</button> : item.status === 'PENDING_APPROVAL' ? <button className="admin-secondary-button" type="button" disabled={busy !== ''} onClick={() => void transition(item, 'approve')}>Approve</button> : ['SCHEDULED','ACTIVE'].includes(item.status) ? <button className="admin-secondary-button" type="button" disabled={busy !== ''} onClick={() => void transition(item, 'pause')}>Pause</button> : '—'}</td>
+          <td>
+            <button className="admin-secondary-button" type="button" disabled={busy !== ''} onClick={() => void previewAudience(item)}>{busy === 'preview:' + item.id ? 'Previewing…' : 'Preview audience'}</button>
+            {audiencePreviews[item.id] && <small>{audiencePreviews[item.id].audienceCount} in audience · {audiencePreviews[item.id].consentedCount} consented · {audiencePreviews[item.id].suppressedCount} suppressed</small>}
+            <div>{item.status === 'DRAFT' ? <button className="admin-secondary-button" type="button" disabled={busy !== ''} onClick={() => void transition(item, 'submit')}>Submit</button> : item.status === 'PENDING_APPROVAL' ? <button className="admin-secondary-button" type="button" disabled={busy !== ''} onClick={() => void transition(item, 'approve')}>Approve</button> : ['SCHEDULED','ACTIVE'].includes(item.status) ? <button className="admin-secondary-button" type="button" disabled={busy !== ''} onClick={() => void transition(item, 'pause')}>Pause</button> : '—'}</div>
+          </td>
         </tr>)}
       </tbody></table></div>}
     </section>
