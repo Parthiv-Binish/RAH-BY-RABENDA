@@ -5,6 +5,8 @@ import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 type Envelope<T> = { data?: T; error?: { code?: string; message?: string } };
 type Product = { id: string; productCode: string; name: string; slug: string; status: string; sourceStrategy?: string; description?: string | null; seoTitle?: string | null; seoDescription?: string | null; brandId?: string | null; taxCategoryId?: string | null; categoryId?: string | null };
 type Variant = { id: string; sku: string; barcode?: string | null; variantName?: string | null; weightGrams?: number | null; currentPrice?: { priceMinor: string; compareAtMinor?: string | null } | null };
+type Category = { id: string; code: string; name: string; slug: string; parentId?: string | null; departmentId?: string | null; active: boolean; sortOrder: number };
+type ReferenceData = { brands: Array<{id:string;name:string;slug:string}>; taxCategories: Array<{id:string;code:string;label:string;hsnSac?:string|null;gstRate?:string|null}>; departments: Array<{id:string;code:string;name:string}> };
 type Attribute = { id: string; code: string; label: string; dataType: string; appliesTo: string; required: boolean; filterable: boolean; variantDefining: boolean };
 type ImportPreview = { jobId: string; status: string; totalProducts: number; validProducts: number; invalidProducts: number; products: Array<{ productCode: string; firstCsvRow: number; errors: string[] }> };
 type Media = { id: string; altText: string; contentType: string; byteSize: number; uploadStatus: string; sortOrder: number };
@@ -22,11 +24,16 @@ export function CatalogueToolsClient() {
   const [selected, setSelected] = useState<Product | null>(null);
   const [variants, setVariants] = useState<Variant[]>([]);
   const [attributes, setAttributes] = useState<Attribute[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [referenceData, setReferenceData] = useState<ReferenceData>({ brands: [], taxCategories: [], departments: [] });
   const [media, setMedia] = useState<Media[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [productName, setProductName] = useState('');
+  const [productBrandId, setProductBrandId] = useState('');
+  const [productTaxCategoryId, setProductTaxCategoryId] = useState('');
+  const [productCategoryId, setProductCategoryId] = useState('');
   const [description, setDescription] = useState('');
   const [seoTitle, setSeoTitle] = useState('');
   const [seoDescription, setSeoDescription] = useState('');
@@ -57,7 +64,7 @@ export function CatalogueToolsClient() {
     const detail = await api<Product>(`products/${id}`);
     const product = detail.response.ok ? detail.payload.data ?? products.find((item) => item.id === id) ?? null : products.find((item) => item.id === id) ?? null;
     setSelected(product);
-    if (product) { setProductName(product.name); setDescription(product.description ?? ''); setSeoTitle(product.seoTitle ?? ''); setSeoDescription(product.seoDescription ?? ''); setSourceStrategy(product.sourceStrategy ?? 'SUPPLIER_PURCHASE'); }
+    if (product) { setProductName(product.name); setProductBrandId(product.brandId ?? ''); setProductTaxCategoryId(product.taxCategoryId ?? ''); setProductCategoryId(product.categoryId ?? ''); setDescription(product.description ?? ''); setSeoTitle(product.seoTitle ?? ''); setSeoDescription(product.seoDescription ?? ''); setSourceStrategy(product.sourceStrategy ?? 'SUPPLIER_PURCHASE'); }
     const [variantResult, mediaResult] = await Promise.all([
       api<Variant[]>(`products/${id}/variants`),
       api<Media[]>(`products/${id}/media`),
@@ -75,6 +82,9 @@ export function CatalogueToolsClient() {
     ]);
     if (attributeResult.response.ok) setAttributes(attributeResult.payload.data ?? []);
     if (jobsResult.response.ok) setImportJobs(jobsResult.payload.data ?? []);
+    const [categoryResult, referenceResult] = await Promise.all([api<Category[]>('categories'), api<ReferenceData>('reference-data')]);
+    if (categoryResult.response.ok) setCategories(categoryResult.payload.data ?? []);
+    if (referenceResult.response.ok && referenceResult.payload.data) setReferenceData(referenceResult.payload.data);
   }
 
   useEffect(() => {
@@ -92,7 +102,7 @@ export function CatalogueToolsClient() {
     try {
       const { response, payload } = await api<Product>(`products/${selected.id}`, {
         method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: productName.trim(), description, seoTitle, seoDescription, sourceStrategy }),
+        body: JSON.stringify({ name: productName.trim(), description, seoTitle, seoDescription, sourceStrategy, brandId: productBrandId || null, taxCategoryId: productTaxCategoryId || null, ...(productCategoryId ? { categoryId: productCategoryId } : {}) }),
       });
       if (!response.ok) throw new Error(payload.error?.message ?? 'Product update failed');
       setNotice('Product metadata saved. Changes to a live product return it to review.');
@@ -221,6 +231,7 @@ export function CatalogueToolsClient() {
       <form className="admin-product-form" onSubmit={saveProduct}>
         <h3>Product details · {selected.productCode}</h3>
         <label>Product name<input required minLength={2} maxLength={240} value={productName} onChange={(event) => setProductName(event.target.value)} /></label>
+        <div className="admin-form-row"><label>Brand<select value={productBrandId} onChange={(event) => setProductBrandId(event.target.value)}><option value="">No brand</option>{referenceData.brands.map((brand) => <option key={brand.id} value={brand.id}>{brand.name}</option>)}</select></label><label>Tax category<select value={productTaxCategoryId} onChange={(event) => setProductTaxCategoryId(event.target.value)}><option value="">No tax category</option>{referenceData.taxCategories.map((tax) => <option key={tax.id} value={tax.id}>{tax.code} · {tax.label}</option>)}</select></label><label>Primary category<select value={productCategoryId} onChange={(event) => setProductCategoryId(event.target.value)}><option value="">Keep current</option>{categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label></div>
         <label>Description<textarea rows={3} maxLength={12000} value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Product description" /></label>
         <div className="admin-form-row">
           <label>SEO title<input maxLength={240} value={seoTitle} onChange={(event) => setSeoTitle(event.target.value)} /></label>
