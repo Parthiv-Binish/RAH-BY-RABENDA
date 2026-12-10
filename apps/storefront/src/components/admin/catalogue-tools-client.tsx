@@ -62,7 +62,7 @@ export function CatalogueToolsClient() {
     const detail = await api<Product>(`products/${id}`);
     const product = detail.response.ok ? detail.payload.data ?? products.find((item) => item.id === id) ?? null : products.find((item) => item.id === id) ?? null;
     setSelected(product);
-    if (product) { setProductName(product.name); setProductBrandId(product.brandId ?? ''); setProductTaxCategoryId(product.taxCategoryId ?? ''); setProductCategoryId(product.categoryId ?? ''); setProductAttributesJson(JSON.stringify(product.attributes ?? [], null, 2)); setDescription(product.description ?? ''); setSeoTitle(product.seoTitle ?? ''); setSeoDescription(product.seoDescription ?? ''); setSourceStrategy(product.sourceStrategy ?? 'SUPPLIER_PURCHASE'); }
+    if (product) { setProductName(product.name); setProductBrandId(product.brandId ?? ''); setProductTaxCategoryId(product.taxCategoryId ?? ''); setProductCategoryId(product.categoryId ?? ''); setDescription(product.description ?? ''); setSeoTitle(product.seoTitle ?? ''); setSeoDescription(product.seoDescription ?? ''); setSourceStrategy(product.sourceStrategy ?? 'SUPPLIER_PURCHASE'); }
     const [variantResult, mediaResult] = await Promise.all([
       api<Variant[]>(`products/${id}/variants`),
       api<Media[]>(`products/${id}/media`),
