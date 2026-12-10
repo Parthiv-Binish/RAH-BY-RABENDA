@@ -7,7 +7,7 @@ describe('adminApiPath', () => {
   });
 
   it('maps the operations shipment desk to the dedicated shipment API', () => {
-    expect(adminApiPath(['shipments'])).toBe('/api/v1/admin/shipments/');
+    expect(adminApiPath(['shipments'])).toBe('/api/v1/admin/shipments');
     expect(adminApiPath(['shipments', 'order-id'])).toBe('/api/v1/admin/shipments/order-id');
     expect(adminApiPath(['shipments', 'shipment-id', 'status'])).toBe('/api/v1/admin/shipments/shipment-id/status');
   });
