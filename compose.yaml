@@ -5,8 +5,9 @@ services:
     image: ${OPENWA_IMAGE:-ghcr.io/rmyndharis/openwa:latest}
     init: true
     environment:
+      NODE_ENV: production
       PORT: "2785"
-      WA_API_KEY: ${OPENWA_API_KEY:?Set OPENWA_API_KEY in .env.production}
+      API_MASTER_KEY: ${OPENWA_API_KEY:?Set OPENWA_API_KEY in .env.production}
     ports:
       - "127.0.0.1:2785:2785"
     volumes:
