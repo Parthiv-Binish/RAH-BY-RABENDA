@@ -1,7 +1,5 @@
 # Implementation workspace
 
-> **Current implementation note (10 December 2026):** Several early phase notes below are historical snapshots and their “pending” lists were not kept in sync with later merged work. Current delivered scope is summarized in the repository [progress dashboard](../../../README.md), and the latest feature-specific evidence is in [admin workspace](13-admin-workspace/README.md), [operations workspace](14-operations-workspace/README.md), [inventory visibility](15-inventory-visibility/README.md), [catalogue editor](16-catalogue-product-editor/README.md), [CI status](09-launch/CI-STATUS.md) and [production readiness](12-production-readiness/README.md). Do not use the old phase bullet list alone to infer current missing code.
-
 Implementation is tracked separately from the production blueprint. Each phase must produce code, tests, operational evidence and updated documentation before moving to the next phase.
 
 ## Folder order
