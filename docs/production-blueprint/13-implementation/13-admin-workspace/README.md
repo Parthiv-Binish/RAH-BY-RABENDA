@@ -33,3 +33,7 @@
 ## Release limitations
 
 This phase does not create a production identity provider, Neon project, media bucket, staff accounts or production secrets. No customer data or real production secrets are to be used in test fixtures. Razorpay remains disabled. The admin UI is not complete until the remaining screens and operational UAT are complete.
+
+## Current-main integration
+
+This delivery is rebased on the current `main` branch. The release gate is the full CI workflow against disposable PostgreSQL, including migration/seed idempotency and concurrency, lint, typecheck, tests and production build. Production catalogue changes remain subject to server-side permissions, maker-checker approvals and audit events.
