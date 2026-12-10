@@ -46,7 +46,7 @@ export function FinanceAdminClient() {
   const [creditNotes, setCreditNotes] = useState<CreditNote[]>([]);
   const [selectedRefundId, setSelectedRefundId] = useState('');
   const [creditNoteNumber, setCreditNoteNumber] = useState('');
-  const [creditNoteDate, setCreditNoteDate] = useState(new Date().toISOString().slice(0, 10));
+  const [creditNoteDate, setCreditNoteDate] = useState(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()));
   const [creditNoteReason, setCreditNoteReason] = useState('');
   const [taxableRupees, setTaxableRupees] = useState('');
   const [cgstRupees, setCgstRupees] = useState('0');
