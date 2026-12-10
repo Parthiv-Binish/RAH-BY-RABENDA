@@ -38,11 +38,13 @@ export const customerPhoneVerificationRoutes: FastifyPluginAsync<Options> = asyn
     let challengeId = '';
     try {
       await client.query('BEGIN');
-      const address = await client.query<{ phone: string }>(
-        "SELECT phone FROM public.customer_addresses WHERE id = $1 AND customer_id = $2 AND status = 'ACTIVE' FOR UPDATE",
+      const address = await client.query<{ phone: string; iso2: string }>(
+        "SELECT a.phone, c.iso2 FROM public.customer_addresses a JOIN public.countries c ON c.id = a.country_id WHERE a.id = $1 AND a.customer_id = $2 AND a.status = 'ACTIVE' FOR UPDATE OF a",
         [parsed.data.addressId, customerId],
       );
-      phone = address.rows[0]?.phone ?? '';
+      const savedPhone = address.rows[0]?.phone.trim() ?? '';
+      const country = address.rows[0]?.iso2 ?? '';
+      phone = savedPhone.startsWith('+') ? savedPhone : country === 'IN' && /^[6-9][0-9]{9}$/.test(savedPhone) ? '+91' + savedPhone : '';
       if (!E164.test(phone)) {
         await client.query('ROLLBACK');
         return reply.code(422).send({ error: { code: 'PHONE_FORMAT_INVALID', message: 'Save this phone number in international format, including country code, before verification' } });
@@ -106,8 +108,8 @@ export const customerPhoneVerificationRoutes: FastifyPluginAsync<Options> = asyn
     const client = await database.connect();
     try {
       await client.query('BEGIN');
-      const result = await client.query<{ id: string; code_hmac: string; attempts: number }>(
-        "SELECT id, code_hmac, attempts FROM public.customer_phone_verification_challenges WHERE customer_id = $1 AND address_id = $2 AND consumed_at IS NULL AND expires_at > now() AND attempts < 5 ORDER BY created_at DESC LIMIT 1 FOR UPDATE",
+      const result = await client.query<{ id: string; code_hmac: string; attempts: number; phone_e164: string; current_phone: string; iso2: string }>(
+        "SELECT v.id, v.code_hmac, v.attempts, v.phone_e164, a.phone AS current_phone, c.iso2 FROM public.customer_phone_verification_challenges v JOIN public.customer_addresses a ON a.id = v.address_id JOIN public.countries c ON c.id = a.country_id WHERE v.customer_id = $1 AND v.address_id = $2 AND v.consumed_at IS NULL AND v.expires_at > now() AND v.attempts < 5 AND a.status = 'ACTIVE' ORDER BY v.created_at DESC LIMIT 1 FOR UPDATE OF v, a",
         [customerId, parsed.data.addressId],
       );
       const challenge = result.rows[0];
@@ -115,7 +117,9 @@ export const customerPhoneVerificationRoutes: FastifyPluginAsync<Options> = asyn
         await client.query('ROLLBACK');
         return reply.code(400).send({ error: { code: 'OTP_INVALID_OR_EXPIRED', message: 'The code is invalid or expired. Request a new one.' } });
       }
-      const valid = verifyPhoneVerificationCode(
+      const savedPhone = challenge.current_phone.trim();
+      const currentPhone = savedPhone.startsWith('+') ? savedPhone : challenge.iso2 === 'IN' && /^[6-9][0-9]{9}$/.test(savedPhone) ? '+91' + savedPhone : '';
+      const valid = currentPhone === challenge.phone_e164 && verifyPhoneVerificationCode(
         config.CUSTOMER_OTP_HMAC_SECRET, customerId, parsed.data.addressId, parsed.data.code, challenge.code_hmac,
       );
       if (!valid) {
