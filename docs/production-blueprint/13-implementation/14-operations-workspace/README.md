@@ -1,36 +1,34 @@
-# Phase 64 — operations workspace
+# Phase 64 — operations and warehouse workspace
 
-**Status:** Read-only operational queue dashboard implemented; write workflows remain deliberately disabled in this UI until each queue has dedicated form validation and UAT.
+**Status:** Operational API foundations and controlled warehouse staff actions implemented on the operations workstream branch. Full production release remains gated on CI, PostgreSQL concurrency tests, role-based UAT and completing the remaining list/detail screens.
 
 ## Delivered
 
-- Added a protected same-origin operations proxy for API routes under `/api/v1/admin/*`.
-- Proxy requires a refreshed server-side staff session, forwards access tokens server-to-server, validates origin for state-changing requests, restricts path segments, limits bodies to 1 MiB, disables caching and requires an HTTPS API origin in production.
-- Added `/admin/operations` with API-authorized read-only queues for:
-  - Orders and payment/fulfilment state.
-  - Customer support tickets and grievance SLA overdue indicators.
-  - Shipments and tracking metadata.
-  - Open return requests.
-  - Open cancellation requests.
-- Added navigation between catalogue and operations workspaces.
-- Each queue loads independently. A permission failure or unavailable module does not grant access or block the other queues.
+- Protected same-origin operations proxy and MFA-backed API authorization.
+- Existing read-only staff queues for orders, support, shipments, returns, cancellations and warehouse stock.
+- Append-only inventory ledger with idempotent stock adjustments and reason codes.
+- Warehouse transfers with scoped source/destination authorization, dispatch/receipt state checks, ledger movements and maker-checker dispatch.
+- Cycle counts with captured stock-balance versions, mandatory variance reasons, independent approval and stale-snapshot rejection.
+- Purchase order creation, maker-checker approval and PO-scoped goods receipt recording.
+- Goods receipt quality inspection; only accepted quantities become on-hand stock, while rejected quantities remain out of sellable inventory.
+- Idempotency keys and request fingerprints for stock adjustments, transfers, cycle counts, purchase orders and goods receipts.
+- Transactional writes and audit log entries for the implemented operational state changes.
+- Staff UI forms for warehouse adjustments, transfer draft creation/dispatch and cycle count submission.
 
-## Remaining operations UI
+## Existing operational modules reused
 
-- Order detail, controlled status transitions and fulfilment packing checklist.
-- Support ticket detail, acknowledgement, customer reply and status resolution with SLA safeguards.
-- Shipment creation and carrier status update workflow.
-- Cancellation decision workflow with refund/payment state reconciliation.
-- Return decision, receipt, inspection and disposition screens.
-- Refund approval and processing UI; payment provider remains disabled until explicitly configured.
-- Privacy request/grievance case dashboard with identity verification and retention exceptions.
-- Audit timeline, role-aware navigation and staff assignment.
+- Order lifecycle and fulfilment APIs.
+- Cancellation decision APIs.
+- Return inspection and refund-link workflows.
+- Support ticket acknowledgement, messaging and status management.
+- Shipment metadata APIs; no courier provider is connected.
 
-## Verification and release gates
+## Remaining release work
 
-- Run CI migrations, seeds, lint, typecheck, tests and production build.
-- Validate proxy origin/path/body limits and upstream failure behavior.
-- Run queue UAT with role-specific staff accounts; verify 401/403/503 handling and no customer PII leakage.
-- Do not enable any destructive or financial operation until dedicated confirmation, idempotency, maker-checker and audit requirements are tested.
+- Add complete list/detail/action screens for transfers, cycle counts, purchase orders and goods receipts, including independent approval and receiving views.
+- Add database-backed integration tests for concurrent last-unit adjustments, duplicate idempotency requests, transfer dispatch/receipt and stale cycle-count approval.
+- Validate warehouse-scoped staff roles, maker-checker separation, audit history and failure/retry behavior against disposable PostgreSQL.
+- Run the full CI pipeline (migrations, seeds, lint, typecheck, tests and production build).
+- Perform staff UAT and operational runbook sign-off.
 
-Razorpay remains disabled. No external courier integration is activated. This dashboard is not a production launch approval.
+Razorpay remains disabled. No courier integration is included. This workstream does not authorize production launch by itself.
