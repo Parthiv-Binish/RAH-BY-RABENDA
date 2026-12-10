@@ -1,6 +1,6 @@
 # Phase 63 — staff workspace completion
 
-**Status:** In progress. Secure catalogue proxy and first maker-checker UI delivered; full operational workspace remains in progress.
+**Status:** In progress. Secure catalogue proxy, maker-checker queue, product editor, variant/price workflow, media lifecycle, attribute authoring/assignment and CSV import preview/commit UI are delivered on `feat/admin-workspace`. Category CRUD and end-to-end staff MFA UAT remain blocked by missing contracts/environment.
 
 ## Delivered in this phase
 
@@ -13,21 +13,21 @@
 - Added a staff price-approval queue to the catalogue workspace. API remains the authority for MFA, RBAC and maker-checker enforcement; successful approvals are audited by the API.
 - Replaced the stale staff OIDC guide with documentation that matches the actual `jose`-based JWE/PKCE implementation.
 
-## Remaining admin UI work
+## Remaining admin workspace work
 
-1. Product edit form for product metadata, SEO, brand, tax category and category mapping.
-2. Variant list and edit workflow, with SKU immutability and validation rules retained in the API.
-3. Product media workflow: signed upload intent, browser upload, completion verification, media ordering and deletion.
-4. Product attribute definition and assignment screens.
-5. CSV import workflow: preview, row-level errors, import job history, and separate maker-checker commit.
-6. Publish/archive workflow with completeness feedback and clear maker-checker restrictions.
-7. Staff dashboard for order, return, shipment, grievance and privacy request queues.
-8. Audit history and role/permission-aware navigation.
+1. Category create/edit/archive screens: the current API exposes category reads for the storefront but no admin category mutation contract. Add a separately permissioned API/schema and audit events before exposing writes.
+2. Complete product editor hydration for existing description/SEO fields, brand and tax-category selectors, and category assignment. The current editor safely omits untouched optional fields rather than blanking them.
+3. Replace JSON attribute assignment controls with typed controls generated from attribute definitions; add enum option management to existing attributes.
+4. Add media ordering/focal-point editing and image previews; upload, server-side content inspection, completion and deletion are wired.
+5. Add route/UI automated tests and end-to-end tests with actual provider-issued MFA tokens and provisioned staff roles.
+6. Staff dashboard for order, return, shipment, grievance and privacy request queues.
+7. Audit history and role/permission-aware navigation.
 
 ## Verification
 
 - CI must pass migration, seed, lint, typecheck, unit/integration test and production build steps.
 - Add route-handler and UI tests for authenticated proxy behavior, invalid origins, invalid paths, oversized requests, upstream errors and price approval outcomes.
+- Admin UI changes have not yet been executed through the repository CI pipeline; verify lint, typecheck, unit/integration tests and production build before merge.
 - Complete end-to-end tests with actual provider-issued MFA tokens and provisioned staff roles before release.
 
 ## Release limitations
