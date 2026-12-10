@@ -229,7 +229,7 @@ export function CatalogueToolsClient() {
         <button className="admin-primary-button" disabled={busy}>Save product metadata</button>
       </form>
       <h3>Product attribute assignments</h3>
-      <label>Assignments JSON · [{"attributeId":"UUID","value":"value"}]
+      <label>Assignments JSON · example: {'[{\"attributeId\":\"UUID\",\"value\":\"value\"}]'}
         <textarea rows={3} value={productAttributesJson} onChange={(event) => setProductAttributesJson(event.target.value)} />
       </label>
       <button className="admin-secondary-button" type="button" disabled={busy} onClick={() => void saveAttributeAssignments(`products/${selected.id}/attributes`, productAttributesJson)}>Save product attributes</button>
@@ -245,7 +245,7 @@ export function CatalogueToolsClient() {
           <label>New price (paise)<input name="priceMinor" type="number" min="1" step="1" defaultValue={variant.currentPrice?.priceMinor ?? ''} required /></label>
           <label>Compare-at (paise)<input name="compareAtMinor" type="number" min="1" step="1" defaultValue={variant.currentPrice?.compareAtMinor ?? ''} /></label>
         </div>
-        <label>Variant attribute assignments JSON · [{"attributeId":"UUID","value":"value"}]
+        <label>Variant attribute assignments JSON · example: {'[{\"attributeId\":\"UUID\",\"value\":\"value\"}]'}
           <textarea rows={2} value={variantAttributesJson} onChange={(event) => setVariantAttributesJson(event.target.value)} />
         </label>
         <button className="admin-secondary-button" type="button" disabled={busy} onClick={() => void saveAttributeAssignments(`products/${selectedId}/variants/${variant.id}/attributes`, variantAttributesJson)}>Save variant attributes</button>
