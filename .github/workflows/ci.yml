@@ -49,6 +49,17 @@ jobs:
         run: pnpm db:migrate
       - name: Apply reference data seeds
         run: pnpm db:seed
+      - name: Verify migration and seed reruns are idempotent
+        run: |
+          pnpm db:migrate
+          pnpm db:seed
+          expected_migrations=$(find db/migrations -maxdepth 1 -type f -name '*.sql' | wc -l | tr -d ' ')
+          expected_seeds=$(find db/seeds -maxdepth 1 -type f -name '*.sql' | wc -l | tr -d ' ')
+          applied_migrations=$(psql "$DATABASE_URL" -Atc 'SELECT count(*) FROM app_private.schema_migrations')
+          applied_seeds=$(psql "$DATABASE_URL" -Atc 'SELECT count(*) FROM app_private.seed_runs')
+          test "$applied_migrations" = "$expected_migrations"
+          test "$applied_seeds" = "$expected_seeds"
+          echo "Verified $applied_migrations migrations and $applied_seeds seeds"
       - name: Lint
         run: pnpm lint
       - name: Typecheck
