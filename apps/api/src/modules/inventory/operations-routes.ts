@@ -421,7 +421,7 @@ export const operationsAdminRoutes: FastifyPluginAsync<Options> = async (app, { 
         if(!['APPROVED','SENT','PARTIALLY_RECEIVED'].includes(po.status)){await client.query('ROLLBACK');return reply.code(409).send({error:{code:'INVALID_PURCHASE_ORDER_STATE',message:'Purchase order is not approved for receiving'}});}
         const poItems=await client.query<{id:string;variant_id:string;ordered_qty:number;received_qty:number}>('SELECT id,variant_id,ordered_qty,received_qty FROM public.purchase_order_items WHERE purchase_order_id=$1 ORDER BY variant_id FOR UPDATE',[id.data]);
         if(poItems.rows.length!==grouped.size||poItems.rows.some(line=>!grouped.has(line.variant_id)||Number(line.received_qty)+(grouped.get(line.variant_id)??0)>Number(line.ordered_qty))){
-          await client.query('ROLLBACK');return reply.code(409).send({error:{code:'RECEIPT_QUANTITY_EXCEEDED',message:'Receipt lines must match PO SKUs and cannot exceed outstanding quantities'});}
+          await client.query('ROLLBACK');return reply.code(409).send({error:{code:'RECEIPT_QUANTITY_EXCEEDED',message:'Receipt lines must match PO SKUs and cannot exceed outstanding quantities'}});}
         }
         const receiptNumber=`GR-${new Date().toISOString().slice(0,10).replaceAll('-','')}-${randomUUID().slice(0,8).toUpperCase()}`;
         const receipt=await client.query<{id:string}>(`INSERT INTO public.goods_receipts (receipt_number,purchase_order_id,warehouse_id,received_by,status,idempotency_key,request_hash)
