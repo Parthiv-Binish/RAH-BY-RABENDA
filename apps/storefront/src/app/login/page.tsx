@@ -22,7 +22,7 @@ export default async function CustomerLoginPage({ searchParams }: { searchParams
         {params.error && <p className="customer-auth-error" role="alert">We couldn’t complete sign in. Please try again.</p>}
         <Link className="customer-auth-submit" href={signInUrl}>Continue to sign in <span>↗</span></Link>
         <p className="customer-auth-privacy">Secure sign-in is handled by our identity provider. New-customer registration is available there when enabled for your account.</p>
-        <Link className="customer-auth-back" href="/">← Back to shopping</Link>
+        <div className="customer-auth-links"><Link href="/register">Create an account</Link><Link href="/forgot-password">Forgot password?</Link></div>\n        <Link className="customer-auth-back" href="/">← Back to shopping</Link>
       </div>
     </section>
   </main>;
