@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { safeCustomerReturnTo } from './customer-auth-url.js';
+import { isCustomerReturnPath, safeCustomerReturnTo } from './customer-auth-url.js';
 
 describe('safe customer login return path', () => {
   it('preserves allowed customer paths and their query/hash', () => {
@@ -16,5 +16,19 @@ describe('safe customer login return path', () => {
 
   it('normalizes path traversal before checking the allowlist', () => {
     expect(safeCustomerReturnTo('/checkout/../../admin')).toBe('/checkout');
+  });
+});
+
+describe('customer callback return paths', () => {
+  it('recognizes exact account, checkout, orders and support destinations', () => {
+    expect(isCustomerReturnPath('/account')).toBe(true);
+    expect(isCustomerReturnPath('/checkout')).toBe(true);
+    expect(isCustomerReturnPath('/orders/123')).toBe(true);
+    expect(isCustomerReturnPath('/support')).toBe(true);
+  });
+
+  it('rejects staff and lookalike paths', () => {
+    expect(isCustomerReturnPath('/admin')).toBe(false);
+    expect(isCustomerReturnPath('/accounting')).toBe(false);
   });
 });
