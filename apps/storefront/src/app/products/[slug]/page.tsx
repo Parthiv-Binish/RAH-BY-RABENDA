@@ -1,4 +1,5 @@
-import Image from 'next/image';\nimport Link from 'next/link';
+import Image from 'next/image';
+import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
 import { formatMoney } from '@/lib/format-money';
