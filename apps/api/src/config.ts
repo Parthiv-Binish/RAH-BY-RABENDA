@@ -21,6 +21,7 @@ export const environmentSchema = z.object({
   REDIS_URL: optionalEnvUrl,
   NOTIFICATION_SERVICE_URL: optionalEnvUrl,
   NOTIFICATION_SERVICE_TOKEN: optionalEnvString,
+  CUSTOMER_OTP_HMAC_SECRET: optionalEnvString,
   PAYMENTS_ENABLED: z.enum(['true','false']).default('false').transform((value) => value === 'true'),
   MANUAL_SHIPPING_FEE_MINOR: z.preprocess((value) => value === '' ? undefined : value, z.coerce.number().int().min(0).max(100_000_000).optional()),
   MANUAL_SHIPPING_SERVICE_CODE: z.string().min(1).max(40).default('MANUAL_STANDARD'),
@@ -45,6 +46,9 @@ export const environmentSchema = z.object({
   }
   if (Boolean(value.NOTIFICATION_SERVICE_URL) !== Boolean(value.NOTIFICATION_SERVICE_TOKEN)) {
     context.addIssue({ code: 'custom', path: ['NOTIFICATION_SERVICE_URL'], message: 'Notification service URL and token must be configured together' });
+  }
+  if (value.NODE_ENV === 'production' && (!value.CUSTOMER_OTP_HMAC_SECRET || value.CUSTOMER_OTP_HMAC_SECRET.length < 32)) {
+    context.addIssue({ code: 'custom', path: ['CUSTOMER_OTP_HMAC_SECRET'], message: 'A 32-character OTP HMAC secret is required in production' });
   }
   if (value.PAYMENTS_ENABLED && (!value.RAZORPAY_KEY_ID || !value.RAZORPAY_KEY_SECRET || !value.RAZORPAY_WEBHOOK_SECRET)) {
     context.addIssue({ code: 'custom', path: ['PAYMENTS_ENABLED'], message: 'Payment activation requires Razorpay key ID, key secret and webhook secret' });
