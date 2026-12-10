@@ -47,7 +47,12 @@ async function proxy(request: NextRequest, context: RouteContext, method: string
     }
   }
 
-  const target = new URL(`/api/v1/admin/${path.map(encodeURIComponent).join('/')}`, base);
+  // Shipment administration is mounted at /api/v1/admin/shipments in Fastify;
+  // the staff UI keeps it under the operations BFF namespace.
+  const upstreamPath = path[0] === 'shipments'
+    ? `/api/v1/admin/shipments/${path.slice(1).map(encodeURIComponent).join('/')}`
+    : `/api/v1/admin/${path.map(encodeURIComponent).join('/')}`;
+  const target = new URL(upstreamPath, base);
   target.search = request.nextUrl.search;
   try {
     const upstream = await fetch(target, {
