@@ -45,7 +45,7 @@ docker compose --env-file .env.production ps
 docker compose --env-file .env.production logs --tail=200 migrate api storefront caddy
 ```
 
-The migration service applies checksum-verified migrations and idempotent reference seeds before the API starts. A failed migration keeps the API from starting. Do not bypass this dependency or run migrations concurrently by hand.
+The migration service applies checksum-verified migrations and idempotent reference seeds before the API starts. A failed migration keeps the API from starting. Do not bypass this dependency or run migrations concurrently by hand. Compose also starts a private notification bridge and an OpenWA Easy API session; neither is exposed publicly through Caddy. The OpenWA port is bound to VPS loopback only for local administration.
 
 Check `https://YOUR_DOMAIN/`. The API health endpoints are intentionally not public because the API is private. Check API readiness from inside the API container:
 
@@ -54,6 +54,10 @@ docker compose --env-file .env.production exec -T api node -e "fetch('http://127
 ```
 
 The API readiness endpoint requires both PostgreSQL and Redis. The storefront's account and staff flows additionally require a correctly configured OIDC provider. Verify customer and staff sign-in separately; the staff identity must have explicitly provisioned roles and permissions.
+
+For Gmail SMTP, enable Google 2-Step Verification and create an App Password for a dedicated mailbox. Set `SMTP_USER`, `SMTP_PASSWORD` and `MAIL_FROM` in `.env.production`; do not use the normal Gmail password. For OpenWA, run `docker compose --env-file .env.production logs -f openwa` over SSH on first start and scan the QR code from WhatsApp > Linked devices. Keep the `openwa_sessions` volume: it contains sensitive linked-device credentials. Verify `/health` from the VPS loopback and wait for `connected: true` and `session.ready: true` before testing sends. The bridge's `/health/live` is only a process check, not proof the WhatsApp account is linked.
+
+Customer phone verification is an authenticated saved-address flow, not a replacement for OIDC login MFA: request a code through `POST /api/customer/verification/phone/request` with an `addressId`, then verify through `POST /api/customer/verification/phone/verify` with the same `addressId` and six-digit code. The saved address phone must be E.164 (`+` and country code). Codes expire after five minutes, are single-use, are HMAC-protected at rest, and are limited to one request per minute and five per address per day. OpenWA may require a license to initiate a first-time chat with a recipient who has never messaged the linked account; test this before relying on first-contact OTP delivery.
 
 ## Scheduled workers
 
