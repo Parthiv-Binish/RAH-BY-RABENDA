@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getFreshAuthSession } from '@/lib/auth';
+import { resolveApiBaseUrl } from '@/lib/api-base-url';
 import { adminApiPath } from '@/lib/admin-api-path';
 
 export const runtime = 'nodejs';
@@ -8,15 +9,7 @@ export const dynamic = 'force-dynamic';
 type RouteContext = { params: Promise<{ path: string[] }> };
 
 function apiBase(): string | null {
-  const configured = process.env.API_BASE_URL;
-  if (!configured) return process.env.NODE_ENV === 'production' ? null : 'http://localhost:4000';
-  try {
-    const url = new URL(configured);
-    if (process.env.NODE_ENV === 'production' && url.protocol !== 'https:') return null;
-    return url.origin.replace(/\/$/, '');
-  } catch {
-    return null;
-  }
+  return resolveApiBaseUrl(process.env.API_BASE_URL, process.env.NODE_ENV);
 }
 
 async function proxy(request: NextRequest, context: RouteContext, method: string) {

@@ -3,7 +3,7 @@ import { ProductListing } from '@/components/product-listing';
 import { StoreHeader } from '@/components/storefront';
 
 export const metadata: Metadata = { title: 'Search', description: 'Search considered clothing and lifestyle pieces at RAH BY RABENDA.' };
-type Product = { id: string; slug: string; name: string; brand: string | null; priceMinor: number | string | null; lowestPrior30DaysMinor: number | string | null; categories: { name: string; slug: string }[] };
+type Product = { id: string; slug: string; name: string; brand: string | null; priceMinor: number | string | null; lowestPrior30DaysMinor: number | string | null; categories: { name: string; slug: string }[]; media?: { url: string | null; altText: string }[] };
 type ListingResponse = { data: Product[]; page: { limit: number; nextCursor: string | null } };
 
 async function searchProducts(q: string): Promise<ListingResponse | null> {

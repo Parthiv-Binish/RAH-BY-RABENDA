@@ -6,7 +6,7 @@
 - Order records with separate order, payment and fulfilment states.
 - Immutable order line and billing/shipping address snapshots.
 - Append-only order event history.
-- Payment transaction attempts, deduplicated provider webhook event ledger and refund request workflow; provider endpoints are disabled until explicit activation.
+- Payment transaction attempts, deduplicated provider webhook event ledger, customer Razorpay order initiation/callback verification, payment retry policy, staff refund approval/processing and refund webhook workflow; provider endpoints are disabled until explicit activation.
 - Request idempotency ledger for checkout/payment/refund operations.
 - RLS enabled and browser table grants revoked.
 - Authenticated customer cart read/add/update/remove endpoints with owner isolation, active-variant checks and per-variant quantity cap.
@@ -29,7 +29,7 @@
 ## Pending
 - Customer account provisioning and address CRUD APIs.
 - Checkout quote/create flows with inventory reservations.
-- Razorpay activation, provider credentials, webhook verification in the provider test environment and settlement reconciliation (intentionally deferred).
+- Razorpay activation, customer Checkout SDK/UI, provider test-account end-to-end verification, webhook registration, settlement/fee reconciliation and finance sign-off (intentionally deferred).
 - Courier integration (intentionally deferred); current checkout supports an explicitly configured manual flat shipping fee and fails closed when it is unset.
 - Promotions/coupon engine and GST accountant validation.
-- End-to-end tests for duplicate webhooks, payment races, stock contention and partial refunds.
+- Full browser/API end-to-end tests for duplicate provider webhooks, payment races, stock contention, ambiguous provider responses and partial refunds.

@@ -1,0 +1,80 @@
+name: Container build
+
+on:
+  pull_request:
+    paths:
+      - 'Dockerfile'
+      - '.dockerignore'
+      - 'compose.yaml'
+      - 'apps/**'
+      - 'packages/**'
+      - 'db/**'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.github/workflows/container-build.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'Dockerfile'
+      - '.dockerignore'
+      - 'compose.yaml'
+      - 'apps/**'
+      - 'packages/**'
+      - 'db/**'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.github/workflows/container-build.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build API image
+        run: docker build --target api --tag rah-api:ci .
+      - name: Build storefront image
+        run: docker build --target storefront --tag rah-storefront:ci .
+      - name: Smoke test compiled migration and seed jobs
+        run: |
+          docker network create rah-migration-smoke
+          docker run -d --name rah-postgres-smoke --network rah-migration-smoke -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=rah_test postgres:17-alpine
+          trap 'docker rm -f rah-postgres-smoke >/dev/null 2>&1 || true; docker network rm rah-migration-smoke >/dev/null 2>&1 || true' EXIT
+          for attempt in $(seq 1 30); do
+            if docker exec rah-postgres-smoke pg_isready -U postgres -d rah_test >/dev/null 2>&1; then break; fi
+            sleep 2
+          done
+          docker run --rm --network rah-migration-smoke -e NODE_ENV=test -e DATABASE_URL=postgresql://postgres:postgres@rah-postgres-smoke:5432/rah_test -e DATABASE_URL_UNPOOLED=postgresql://postgres:postgres@rah-postgres-smoke:5432/rah_test -e DATABASE_SSL=false --entrypoint sh rah-api:ci -lc 'cd apps/api && node dist/infrastructure/database/migrate.js && node dist/infrastructure/database/seed.js'
+      - name: Smoke test API production image
+        run: |
+          docker run -d --rm --name rah-api-smoke -p 127.0.0.1:4000:4000 -e NODE_ENV=test -e HOST=0.0.0.0 -e PORT=4000 rah-api:ci
+          trap 'docker rm -f rah-api-smoke >/dev/null 2>&1 || true' EXIT
+          test "$(docker exec rah-api-smoke id -u)" != "0"
+          for attempt in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:4000/health/live; then exit 0; fi
+            sleep 2
+          done
+          docker logs rah-api-smoke
+          exit 1
+      - name: Smoke test storefront production image
+        run: |
+          docker run -d --rm --name rah-storefront-smoke -p 127.0.0.1:3000:3000 -e NODE_ENV=production -e HOSTNAME=0.0.0.0 -e PORT=3000 -e API_BASE_URL=http://api:4000 -e AUTH_OIDC_ISSUER=https://identity.example.test -e AUTH_OIDC_CLIENT_ID=ci-test-client -e AUTH_OIDC_CLIENT_SECRET=ci-test-secret -e AUTH_OIDC_REDIRECT_URI=https://shop.example.test/api/auth/callback -e AUTH_SESSION_SECRET=ci-only-session-secret-which-is-long-enough-123456 rah-storefront:ci
+          trap 'docker rm -f rah-storefront-smoke >/dev/null 2>&1 || true' EXIT
+          test "$(docker exec rah-storefront-smoke id -u)" != "0"
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3000/ >/dev/null; then
+              curl -fsS http://127.0.0.1:3000/login >/dev/null
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs rah-storefront-smoke
+          exit 1
+      - name: Validate Compose configuration
+        run: |
+          cp .env.vps.example .env.production
+          docker compose --env-file .env.production config --quiet
+          rm -f .env.production

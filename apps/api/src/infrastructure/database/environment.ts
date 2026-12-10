@@ -20,7 +20,6 @@ export function parseDatabaseEnvironment(source: NodeJS.ProcessEnv): DatabaseEnv
 
   if (value.NODE_ENV === 'production') {
     if (!value.DATABASE_URL) throw new Error('A pooled DATABASE_URL is required in production');
-    if (!value.DATABASE_URL_UNPOOLED) throw new Error('A direct DATABASE_URL_UNPOOLED is required for production migrations');
     if (!value.DATABASE_SSL) throw new Error('DATABASE_SSL=true is required for production PostgreSQL connections');
   }
 
