@@ -10,7 +10,17 @@ This document is the release contract for the production-readiness workstream. A
 - Keep `PAYMENTS_ENABLED=false`; payment routes must remain unmounted until Razorpay test-mode verification and business approval.
 - VPS, DNS, production Neon credentials and provider credentials are external dependencies. Build and test their integration points now; do not fabricate credentials or claim live integration.
 - Never seed a default administrator password or allow public staff registration. Staff access is provisioned out-of-band with least-privilege roles and mandatory MFA.
-- Use a supported WhatsApp Business provider for production OTP. An OpenWA/WhatsApp-Web session is unofficial and must not be treated as a production-grade identity or delivery dependency. A provider adapter may be implemented, but the production adapter must be approved and policy-compliant.
+- The selected implementation uses OpenWA/WhatsApp-Web automation at the user's direction. It is unofficial, can disconnect or trigger account restrictions, and may require a license for first-contact messages. It is not equivalent to an official WhatsApp Business API or a production-grade identity provider. Production remains NO-GO until this risk is explicitly accepted, first-contact delivery is tested, session recovery is rehearsed and an operational fallback is approved.
+
+
+## Current notification integration evidence (PR #146 merged)
+
+- Gmail SMTP bridge uses STARTTLS on port 587 and expects a dedicated Gmail mailbox with a Google App Password. Store credentials only in the VPS environment file. The identity provider's own hosted signup/recovery email transport must be configured separately; the bridge handles storefront transactional email.
+- OpenWA Easy API runs in its own Compose service. Its port is bound to VPS loopback only, the linked-device session is persisted in `openwa_sessions`, and its API key is separate from the internal notification-service token. Pin `OPENWA_IMAGE` to a tested immutable digest before production.
+- Authenticated customers can request a WhatsApp OTP for a saved delivery-address phone. The code is six digits, HMAC-protected at rest, bound to customer/address, expires in five minutes, is single-use, and has a five-attempt ceiling plus one-request-per-minute/five-per-day rate limits. Changing the saved phone invalidates verification and pending challenges.
+- This is saved-contact verification only; it does not implement WhatsApp login MFA or replace OIDC login. If OpenWA cannot accept the OTP, the challenge is invalidated; email is not used as a substitute for phone ownership proof.
+- Order email is queued only for a valid OIDC `email` claim with `email_verified: true`. WhatsApp order updates are queued only for a phone with `phone_verified_at`. Both use a transactional PostgreSQL outbox with bounded retries and stable idempotency keys.
+- Provider delivery receipts/read receipts are not asserted. OpenWA API acceptance is not proof of delivery. Gmail SMTP and OpenWA still require real credentials, session pairing and browser/UAT on the VPS.
 
 ## P0 — must pass before any production release
 
