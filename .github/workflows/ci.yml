@@ -76,6 +76,8 @@ jobs:
           applied_seeds=$(psql "$DATABASE_URL" -Atc 'SELECT count(*) FROM app_private.seed_runs')
           test "$applied_migrations" = "$expected_migrations"
           test "$applied_seeds" = "$expected_seeds"
+      - name: Notification provider tests
+        run: python -m unittest discover -s apps/notifications -p 'test_*.py'
       - name: Lint
         run: pnpm lint
       - name: Typecheck
