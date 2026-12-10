@@ -1,20 +1,20 @@
 import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { config } from '../../config.js';
+import { databaseEnvironment } from './environment.js';
 import { Pool } from 'pg';
 import { resolveMigrationConnectionString } from './connection.js';
 
 const migrationUrl = resolveMigrationConnectionString({
-  DATABASE_URL_UNPOOLED: config.DATABASE_URL_UNPOOLED,
-  DATABASE_URL: config.DATABASE_URL,
+  DATABASE_URL_UNPOOLED: databaseEnvironment.DATABASE_URL_UNPOOLED,
+  DATABASE_URL: databaseEnvironment.DATABASE_URL,
 });
 const database = new Pool({
   connectionString: migrationUrl,
   max: 1,
   connectionTimeoutMillis: 10_000,
   application_name: 'rah-by-rabenda-migrations',
-  ...(config.DATABASE_SSL ? { ssl: { rejectUnauthorized: true } } : {}),
+  ...(databaseEnvironment.DATABASE_SSL ? { ssl: { rejectUnauthorized: true } } : {}),
 });
 const directory = resolve(process.cwd(), '../../db/migrations');
 const checksum = (content: string) => createHash('sha256').update(content).digest('hex');
