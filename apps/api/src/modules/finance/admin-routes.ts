@@ -14,7 +14,7 @@ export const creditNoteDraftSchema = z.strictObject({
   invoiceId: z.string().uuid(),
   refundRequestId: z.string().uuid(),
   returnRequestId: z.string().uuid().nullable().optional(),
-  issueDate: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),
+  issueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   reason: z.string().trim().min(10).max(500),
   taxableValueMinor: z.number().int().min(0).max(1000000000000),
   cgstMinor: z.number().int().min(0).max(1000000000000).default(0),
