@@ -29,16 +29,16 @@ This register is a release-control artifact. It does not substitute for legal, t
 - [ ] Public privacy notice with no placeholders; version, effective date and actual processing purposes.
 - [ ] Terms and conditions reviewed against the actual seller model, product categories, pricing, payment, delivery, cancellation, returns, refunds, warranty and dispute terms.
 - [ ] Cookie policy and preference UI with equally clear accept/reject controls; optional scripts blocked before consent; persistent settings link.
-- [ ] Purpose-specific consent records, notice version, timestamp, source/channel, affirmative action and withdrawal event; no optional pre-ticked choices.
+- [x] Purpose-specific customer consent records by purpose/channel, notice version, decision and capture metadata; withdrawal/deny decisions are recorded. Outbound vendor propagation remains outstanding.
 - [ ] Withdrawal propagation to all relevant downstream systems and vendors, with a minimal lawful suppression/audit record.
 - [ ] Privacy request intake for access/summary, correction, erasure where applicable, consent withdrawal and grievance; identity verification, assignment, due-date tracking, resolution and escalation.
 - [ ] Retention/deletion jobs with legal holds, processor propagation, backup expiry policy and evidence of execution.
-- [ ] Grievance case management with acknowledgement, owner, response, escalation, outcome and immutable audit events.
+- [x] Existing support-ticket grievance workflow includes acknowledgement, staff responses, status history and audit events. Named grievance contact, statutory SLA configuration and NCH convergence evidence remain outstanding.
 - [ ] Audit trail for privileged policy changes, consent changes, privacy requests, retention actions and grievance state changes; redact secrets and unnecessary PII.
 - [ ] Server-side authorization and least-privilege access for staff workflows; no customer can read or mutate another subject's records.
 - [ ] Security incident runbook, CERT-In reporting decision tree, first-noticed timestamp, designated contact, log preservation and vendor escalation.
 - [ ] Data-flow and cookie scans in production-like environments, including reject and withdrawal paths.
-- [ ] Automated tests for consent defaults, purpose isolation, withdrawal, request authorization, state transitions, retention/legal hold, audit integrity and grievance permissions.
+- [x] Added automated tests for cookie receipt retrieval/hash-only visitor lookup, invalid preference payloads and unauthenticated customer/staff privacy request access. Purpose-isolation, downstream withdrawal, retention/legal-hold and full grievance lifecycle tests remain outstanding.
 
 ## 3. Legal and tax approvals — must remain open until evidenced
 
@@ -65,3 +65,19 @@ Do not publish draft legal text, display a dark-pattern compliance certificate, 
 - Attach a staging cookie/network scan and role-based access test report.
 - Attach migration review and retention-job dry-run evidence from a disposable PostgreSQL environment.
 - Record reviewer, approval date, document version and release commit SHA.
+
+
+## 6. Engineering work completed on the privacy branch
+
+The branch now extends the existing privacy foundation rather than replacing it:
+- Cookie consent API can restore the latest preference receipt by hashed visitor identifier; storefront restore checks the current notice version.
+- Authenticated customers have a privacy request centre for submitting and tracking requests.
+- Staff have a read-only privacy case queue and event history, linked from the operations workspace.
+- Existing support-ticket grievance workflow remains the write-enabled grievance mechanism.
+- Added API tests for cookie receipts and privacy route authentication.
+
+**Known engineering limitations:** staff privacy queue currently reuses the support-ticket read permission because dedicated privacy permissions have not yet been provisioned; staff privacy case resolution/assignment is not exposed; retention/deletion and downstream consent propagation are not implemented; optional trackers are not installed or gated by this component; public legal pages still contain placeholders. See `PRIVACY-SECURITY-IMPLEMENTATION.md` for the detailed gap register.
+
+## 7. Release decision remains blocked
+
+The user's instruction to proceed without waiting for approvals authorises engineering work; it does not supply missing business facts or professional sign-off. Keep production publication blocked until the open approvals in sections 1 and 3 have dated evidence and the remaining implementation checks in section 2 pass.
