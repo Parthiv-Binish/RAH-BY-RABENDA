@@ -58,7 +58,7 @@ export const reportingRoutes:FastifyPluginAsync<Options>=async(app,{database})=>
      FROM public.stock_ledger WHERE created_at>=now()-interval '30 days' GROUP BY movement_type ORDER BY count(*) DESC`)
    ]);
    return reply.send({data:{summary:summary.rows[0],warehouses:warehouses.rows,lowStock:lowStock.rows,recentMovements:movements.rows}});
-  }catch(error){request.log.error({err:error},'Inventory report query failed');return reply.code(503).send({error:{code:'REPORTS_UNAVAILABLE',message:'Inventory reports are unavailable'}});}
+  }catch(error){_request.log.error({err:error},'Inventory report query failed');return reply.code(503).send({error:{code:'REPORTS_UNAVAILABLE',message:'Inventory reports are unavailable'}});}
  });
  app.get('/customers',{preHandler:guard},async(_request,reply)=>{
   if(!database)return reply.code(503).send({error:{code:'REPORTS_UNAVAILABLE',message:'Customer reports are unavailable'}});
