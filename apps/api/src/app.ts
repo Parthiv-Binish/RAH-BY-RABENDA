@@ -45,7 +45,7 @@ export async function buildApp(): Promise<FastifyInstance> {
       redact: { paths: ['req.headers.authorization','req.headers.cookie','res.headers.set-cookie'], censor: '[REDACTED]' },
     },
     // The API is private to the Compose network; Caddy is its sole trusted reverse proxy.
-    trustProxy: 1,
+    trustProxy: '172.16.0.0/12',
     bodyLimit: 1_048_576,
   });
   const database = createDatabasePool();
