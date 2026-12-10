@@ -15,6 +15,7 @@ const workspaces = [
   { href: '/admin/marketing', title: 'Marketing', description: 'Campaign drafts, audience segments, approvals and consent-aware planning.', group: 'GROWTH' },
   { href: '/admin/privacy', title: 'Privacy cases', description: 'Customer privacy requests, verification, assignment and case handling.', group: 'GOVERNANCE' },
   { href: '/admin/audit', title: 'Audit history', description: 'Review redacted, permission-scoped administrative activity.', group: 'GOVERNANCE' },
+  { href: '/admin/master-data', title: 'Master data', description: 'Manage controlled department reference data and review protected master records.', group: 'GOVERNANCE' },
 ];
 
 async function queueCount<T>(url: string): Promise<number | null> {
