@@ -23,7 +23,7 @@ export const requireIdentity: preHandlerAsyncHookHandler = async (request, reply
     if (!payload.sub) throw new Error('Token subject missing');
     const amr = Array.isArray(payload.amr) ? payload.amr.filter((value): value is string => typeof value === 'string') : [];
     const acr = typeof payload.acr === 'string' ? payload.acr : null;
-    const email = typeof payload.email === 'string' && /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(payload.email) ? payload.email : undefined;
+    const email = typeof payload.email === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(payload.email) ? payload.email : undefined;
     const emailVerified = payload.email_verified === true;
     request.identity = { subject: payload.sub, issuer: config.OIDC_ISSUER_URL, amr, acr, ...(email ? { email } : {}), emailVerified };
   } catch {
