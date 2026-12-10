@@ -62,6 +62,17 @@ export const privacyAdminRoutes: FastifyPluginAsync<Options> = async (app, { dat
          WHERE privacy_request_id = $1 ORDER BY created_at ASC`,
         [record.rows[0].id],
       );
+      if (!request.identity) return reply.code(401).send({ error: { code: 'UNAUTHENTICATED', message: 'Authentication required' } });
+      const actor = await database.query<{ id: string }>(
+        "SELECT id FROM public.app_users WHERE auth_issuer = $1 AND auth_subject = $2 AND user_type = 'STAFF' AND status = 'ACTIVE' LIMIT 1",
+        [request.identity.issuer, request.identity.subject],
+      );
+      if (!actor.rows[0]) return reply.code(403).send({ error: { code: 'STAFF_NOT_PROVISIONED', message: 'Staff account is not provisioned' } });
+      await database.query(
+        `INSERT INTO public.audit_logs (actor_id, action, entity_type, entity_id, after_json, reason, correlation_id)
+         VALUES ($1,'PRIVACY_REQUEST_VIEWED','PRIVACY_REQUEST',$2,$3::jsonb,'Staff accessed a privacy request record',$4)`,
+        [actor.rows[0].id, record.rows[0].id, JSON.stringify({ requestNumber: number.data }), request.id],
+      );
       return reply.send({ data: { ...record.rows[0], events: events.rows } });
     } catch (error) {
       request.log.error({ err: error }, 'Privacy case detail query failed');
