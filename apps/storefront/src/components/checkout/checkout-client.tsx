@@ -87,6 +87,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export function CheckoutClient() {
+  const router = useRouter();
   const [addresses, setAddresses] = useState<Address[]>([]);
   const [addressId, setAddressId] = useState('');
   const [cart, setCart] = useState<{ id: string | null; items: CartItem[]; subtotalMinor: number; currency: string } | null>(null);
