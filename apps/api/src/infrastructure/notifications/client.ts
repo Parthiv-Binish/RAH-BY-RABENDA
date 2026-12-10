@@ -35,3 +35,7 @@ export function sendOrderWhatsApp(to: string, orderNumber: string, amountMinor: 
 export function sendEmail(to: string, subject: string, text: string, idempotencyKey: string): Promise<NotificationResult> {
   return deliver('/v1/email/send', { to, subject, text }, idempotencyKey);
 }
+
+export function sendWhatsAppText(to: string, text: string, idempotencyKey: string): Promise<NotificationResult> {
+  return deliver('/v1/whatsapp/send', { to, text }, idempotencyKey);
+}
