@@ -62,7 +62,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(productMediaAdminRoutes, { prefix: '/api/v1/admin/catalogue', database });
   await app.register(cartRoutes, { prefix: '/api/v1/cart', database });
   await app.register(customerAddressRoutes, { prefix: '/api/v1/customer/addresses', database });
-  await app.register(checkoutRoutes, { prefix: '/api/v1/checkout', database });
+  await app.register(checkoutRoutes, { prefix: '/api/v1/checkout', database, paymentsEnabled: config.PAYMENTS_ENABLED });
   // Payment endpoints are not mounted until the business deliberately enables and configures a provider.
   if (config.PAYMENTS_ENABLED) {
     await app.register(razorpayWebhookRoutes, { prefix: '/api/v1/payments/razorpay', database });
@@ -84,7 +84,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(checkoutPricingPolicyRoutes, { prefix: '/api/v1/admin/checkout-pricing', database });
   await app.register(warehouseShippingProfileRoutes, { prefix: '/api/v1/admin/warehouses', database });
   await app.register(shippingQuoteRoutes, { prefix: '/api/v1/checkout/shipping', database });
-  await app.register(placeOrderRoutes, { prefix: '/api/v1/checkout', database });
+  await app.register(placeOrderRoutes, { prefix: '/api/v1/checkout', database, paymentsEnabled: config.PAYMENTS_ENABLED });
   await app.register(cookieConsentRoutes, { prefix: '/api/v1/privacy/cookie-consent', database });
   await app.register(customerConsentRoutes, { prefix: '/api/v1/customer/consent', database });
   await app.register(privacyRequestRoutes, { prefix: '/api/v1/privacy/requests', database });
