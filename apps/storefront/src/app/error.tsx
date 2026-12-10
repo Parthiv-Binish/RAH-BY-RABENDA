@@ -1,0 +1,2 @@
+'use client';
+export default function Error({reset}:{error:Error&{digest?:string};reset:()=>void}){return <main className="not-found" role="alert"><p className="eyebrow">A SMALL PAUSE</p><h1>Something did not load.</h1><p className="product-note">Please try again. Your saved bag and wishlist remain on this device.</p><button className="primary-link" onClick={()=>reset()}>Try again</button></main>;}

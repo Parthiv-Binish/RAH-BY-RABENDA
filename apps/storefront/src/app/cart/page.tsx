@@ -1,9 +1,3 @@
 import Link from 'next/link';
-export default function CartPage() {
-  return <main className="not-found">
-    <p className="eyebrow">YOUR BAG</p>
-    <h1>Your everyday edit starts here.</h1>
-    <p className="product-note">Cart APIs are in place. Customer sign-in and checkout are still being connected, so bag contents are not shown yet.</p>
-    <Link href="/collections/men" className="primary-link">Continue shopping <span aria-hidden="true">↗</span></Link>
-  </main>;
-}
+import { CartContents, StoreHeader } from '@/components/storefront';
+export default function CartPage(){return <main className="catalogue-page"><StoreHeader/><section className="collection-intro"><p className="eyebrow">YOUR EVERYDAY EDIT</p><h1>Your bag</h1><p>Pieces you have chosen to bring into your everyday.</p></section><CartContents/><p className="cart-continue"><Link href="/collections/men">← Continue exploring</Link></p></main>;}
