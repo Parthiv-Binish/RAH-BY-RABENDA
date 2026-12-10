@@ -9,6 +9,10 @@ const globalScope = () => ({ type: 'GLOBAL' as const });
 const requestNumberSchema = z.string().regex(/^PRV-[0-9]{8}-[A-F0-9]{8}$/);
 const assignSchema = z.strictObject({ assignedTo: z.string().uuid().nullable(), note: z.string().trim().min(3).max(500) });
 const verifySchema = z.strictObject({ verificationStatus: z.enum(['VERIFIED','FAILED']), note: z.string().trim().min(5).max(500) });
+export const deletionJobPreviewSchema = z.strictObject({
+  jobType: z.enum(['DELETE','ANONYMIZE','PROCESSOR_PROPAGATION']),
+  note: z.string().trim().min(10).max(500),
+});
 const statusSchema = z.strictObject({ status: z.enum(['IN_PROGRESS','COMPLETED','REJECTED','CANCELLED']), resolutionNote: z.string().trim().min(10).max(2000) });
 const querySchema = z.object({
   status: z.string().trim().min(1).max(40).optional(),
@@ -104,6 +108,51 @@ export const privacyAdminRoutes: FastifyPluginAsync<Options> = async (app, { dat
     }
   });
 
+  app.get<{ Params: { requestNumber: string } }>('/requests/:requestNumber/deletion-jobs', {
+    preHandler: requirePermission(database, 'privacy.request.read', globalScope),
+  }, async (request, reply) => {
+    if (!database) return reply.code(503).send({ error: { code: 'PRIVACY_UNAVAILABLE', message: 'Deletion job history is unavailable' } });
+    const number = requestNumberSchema.safeParse(request.params.requestNumber);
+    if (!number.success) return reply.code(400).send({ error: { code: 'VALIDATION_ERROR', message: 'Invalid privacy request number' } });
+    const result = await database.query(
+      'SELECT j.id, j.job_type AS "jobType", j.status, j.dry_run AS "dryRun", j.result_summary AS "resultSummary", j.created_at AS "createdAt", j.completed_at AS "completedAt" FROM public.data_deletion_jobs j JOIN public.privacy_requests pr ON pr.id = j.privacy_request_id WHERE pr.request_number = $1 ORDER BY j.created_at DESC LIMIT 50',
+      [number.data]);
+    return reply.send({ data: result.rows });
+  });
+
+  app.post<{ Params: { requestNumber: string } }>('/requests/:requestNumber/deletion-jobs/preview', {
+    preHandler: requirePermission(database, 'privacy.request.manage', globalScope),
+  }, async (request, reply) => {
+    if (!database || !request.identity) return reply.code(503).send({ error: { code: 'PRIVACY_UNAVAILABLE', message: 'Deletion preview is unavailable' } });
+    const number = requestNumberSchema.safeParse(request.params.requestNumber);
+    const parsed = deletionJobPreviewSchema.safeParse(request.body);
+    if (!number.success || !parsed.success) return reply.code(400).send({ error: { code: 'VALIDATION_ERROR', message: 'Invalid deletion preview request' } });
+    const client = await database.connect();
+    try {
+      await client.query('BEGIN');
+      const actor = await client.query<{ id: string }>("SELECT id FROM public.app_users WHERE auth_issuer = $1 AND auth_subject = $2 AND user_type = 'STAFF' AND status = 'ACTIVE' FOR SHARE", [request.identity.issuer, request.identity.subject]);
+      if (!actor.rows[0]) { await client.query('ROLLBACK'); return reply.code(403).send({ error: { code: 'STAFF_NOT_PROVISIONED', message: 'Staff account is not provisioned' } }); }
+      const record = await client.query<{ id: string; requester_id: string; request_type: string; status: string; verification_status: string; assigned_to: string | null }>(
+        'SELECT id, requester_id, request_type, status, verification_status, assigned_to FROM public.privacy_requests WHERE request_number = $1 FOR UPDATE', [number.data]);
+      const item = record.rows[0];
+      if (!item) { await client.query('ROLLBACK'); return reply.code(404).send({ error: { code: 'PRIVACY_REQUEST_NOT_FOUND', message: 'Privacy request not found' } }); }
+      if (item.request_type !== 'ERASURE' || item.status !== 'IN_PROGRESS' || item.verification_status !== 'VERIFIED' || !item.assigned_to) {
+        await client.query('ROLLBACK'); return reply.code(409).send({ error: { code: 'ERASURE_PRECONDITIONS_NOT_MET', message: 'A verified, assigned erasure case must be in progress before a deletion preview can be created' } });
+      }
+      const inserted = await client.query<{ id: string }>(
+        "INSERT INTO public.data_deletion_jobs (requester_id, privacy_request_id, job_type, status, dry_run, result_summary) VALUES ($1,$2,$3,'PENDING',true,$4::jsonb) RETURNING id",
+        [item.requester_id, item.id, parsed.data.jobType, JSON.stringify({ previewOnly: true, executionAllowed: false, note: parsed.data.note, policyEvaluation: 'NOT_PERFORMED' })]);
+      const jobId = inserted.rows[0]?.id;
+      if (!jobId) throw new Error('Deletion preview insert returned no id');
+      await client.query("INSERT INTO public.privacy_request_events (privacy_request_id, event_type, from_status, to_status, actor_id, note) VALUES ($1,'DELETION_PREVIEW_CREATED',$2,$2,$3,$4)", [item.id, item.status, actor.rows[0].id, parsed.data.jobType + ': dry-run preview only. ' + parsed.data.note]);
+      await client.query("INSERT INTO public.audit_logs (actor_id, action, entity_type, entity_id, after_json, reason, correlation_id) VALUES ($1,'PRIVACY_DELETION_PREVIEW_CREATED','DATA_DELETION_JOB',$2,$3::jsonb,$4,$5)", [actor.rows[0].id, jobId, JSON.stringify({ privacyRequestId: item.id, jobType: parsed.data.jobType, dryRun: true, executionAllowed: false }), parsed.data.note, request.id]);
+      await client.query('COMMIT');
+      return reply.code(201).send({ data: { jobId, jobType: parsed.data.jobType, status: 'PENDING', dryRun: true, executionAllowed: false } });
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined); request.log.error({ err: error }, 'Privacy deletion preview creation failed');
+      return reply.code(503).send({ error: { code: 'PRIVACY_DELETION_PREVIEW_FAILED', message: 'Could not create deletion preview' } });
+    } finally { client.release(); }
+  });
   async function getStaffActor(client: PoolClient, issuer: string, subject: string): Promise<string> {
     const actor = await client.query<{ id: string }>(
       "SELECT id FROM public.app_users WHERE auth_issuer = $1 AND auth_subject = $2 AND user_type = 'STAFF' AND status = 'ACTIVE' LIMIT 1",

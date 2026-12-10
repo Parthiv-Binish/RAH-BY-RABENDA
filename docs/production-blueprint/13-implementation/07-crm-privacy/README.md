@@ -21,6 +21,7 @@
 - Campaign delivery requires a current positive consent event for that exact channel and purpose.
 - Internal support notes and sensitive CRM fields are not returned through customer APIs.
 - Privacy requests are not auto-approved or auto-deleted; verify the requester and assess statutory retention/legal holds before action.
+- Erasure cases support staff-only, audited dry-run deletion/anonymisation/processor-propagation preview records. Preview jobs are always marked `dry_run=true`; they do not mutate customer data or contact processors.
 
 ## Pending
 - Configure customer identity provider and connect preference centre to authenticated consent APIs.
@@ -28,4 +29,4 @@
 - Add suppression checks immediately before every message send, frequency caps and quiet hours.
 - Configure official WhatsApp Business provider, email/SMS provider and DLT/template requirements.
 - Replace all legal-page placeholders, confirm actual data map/vendors/retention and obtain counsel approval before launch.
-- Implement privacy request assignment, verification, fulfilment, deletion/anonymisation and processor propagation workflows.
+- Implement policy-approved, non-dry-run deletion/anonymisation and processor propagation only after counsel confirms retention schedules, legal holds, processor inventory and irreversible deletion semantics. Current code intentionally stops at audited dry-run previews.

@@ -1,6 +1,6 @@
 import Fastify from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
-import { privacyAdminRoutes } from './admin-routes.js';
+import { deletionJobPreviewSchema, privacyAdminRoutes } from './admin-routes.js';
 import { privacyRequestRoutes } from './requests.js';
 
 const apps: ReturnType<typeof Fastify>[] = [];
@@ -31,5 +31,17 @@ describe('privacy request authorization', () => {
     });
     expect(response.statusCode).toBe(401);
     expect(response.json()).toMatchObject({ error: { code: 'UNAUTHENTICATED' } });
+  });
+});
+
+describe('privacy deletion preview validation', () => {
+  it('accepts only supported dry-run job types with an audit note', () => {
+    expect(deletionJobPreviewSchema.safeParse({ jobType: 'DELETE', note: 'Preview the approved erasure request only.' }).success).toBe(true);
+    expect(deletionJobPreviewSchema.safeParse({ jobType: 'PROCESSOR_PROPAGATION', note: 'Check processor notification requirements.' }).success).toBe(true);
+  });
+
+  it('rejects missing notes and unsupported job types', () => {
+    expect(deletionJobPreviewSchema.safeParse({ jobType: 'DELETE', note: 'short' }).success).toBe(false);
+    expect(deletionJobPreviewSchema.safeParse({ jobType: 'EXECUTE', note: 'This must not execute deletion.' }).success).toBe(false);
   });
 });
