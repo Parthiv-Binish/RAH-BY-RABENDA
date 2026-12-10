@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
 type Order = { id: string; orderNumber: string; orderStatus: string; paymentStatus: string; grandTotalMinor: string; currency: string; createdAt: string };
 type OrderDetail = Order & { items: Array<{ id: string; sku: string; productName: string; quantity: number }>; returns: Array<{ returnNumber: string; status: string; reasonCode: string; items: Array<{ orderItemId: string; quantity: number }> }> };
 type Envelope<T> = { data?: T; error?: { message?: string } };
-const reasons = ['DAMAGED','DEFECTIVE','WRONG_ITEM','NOT_AS_DESCRIBED','SIZE_OR_FIT','OTHER'] as const;
+type ReturnReason = 'DAMAGED' | 'DEFECTIVE' | 'WRONG_ITEM' | 'NOT_AS_DESCRIBED' | 'SIZE_OR_FIT' | 'OTHER';
 const money = (minor: string, currency: string) => new Intl.NumberFormat('en-IN', { style: 'currency', currency }).format(Number(minor) / 100);
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
@@ -33,7 +33,7 @@ export function CustomerReturnsClient() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [selected, setSelected] = useState<OrderDetail | null>(null);
   const [quantities, setQuantities] = useState<Record<string, number>>({});
-  const [reason, setReason] = useState<(typeof reasons)[number]>('OTHER');
+  const [reason, setReason] = useState<ReturnReason>('OTHER');
   const [note, setNote] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -106,7 +106,7 @@ export function CustomerReturnsClient() {
           </label>;
         })}
         <label>Reason
-          <select value={reason} onChange={(event) => setReason(event.target.value as (typeof reasons)[number])}>
+          <select value={reason} onChange={(event) => setReason(event.target.value as ReturnReason)}>
             <option value="DAMAGED">Damaged</option><option value="DEFECTIVE">Defective</option><option value="WRONG_ITEM">Wrong item</option><option value="NOT_AS_DESCRIBED">Not as described</option><option value="SIZE_OR_FIT">Size or fit</option><option value="OTHER">Other</option>
           </select>
         </label>
