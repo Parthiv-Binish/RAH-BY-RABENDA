@@ -29,15 +29,19 @@ export function OperationsWorkflowQueuesClient({ warehouseId, onChanged }: { war
       '/api/admin/operations/goods-receipts',
     ];
     const responses = await Promise.all(paths.map(async (path) => {
-      const response = await fetch(path, { cache: 'no-store' });
-      const payload = await response.json() as { data?: unknown[] };
-      if (!response.ok) throw new Error('One or more workflow queues are unavailable for this account.');
-      return payload.data ?? [];
+      try {
+        const response = await fetch(path, { cache: 'no-store' });
+        const payload = await response.json() as { data?: unknown[] };
+        return { ok: response.ok, data: response.ok ? payload.data ?? [] : [] };
+      } catch {
+        return { ok: false, data: [] as unknown[] };
+      }
     }));
-    setTransfers(responses[0] as Transfer[]);
-    setCounts(responses[1] as Count[]);
-    setOrders(responses[2] as PurchaseOrder[]);
-    setReceipts(responses[3] as Receipt[]);
+    setTransfers(responses[0].data as Transfer[]);
+    setCounts(responses[1].data as Count[]);
+    setOrders(responses[2].data as PurchaseOrder[]);
+    setReceipts(responses[3].data as Receipt[]);
+    setError(responses.some((item) => !item.ok) ? 'Some workflow queues are unavailable to this staff role; accessible queues remain active.' : '');
   }, [warehouseId]);
 
   useEffect(() => { void load().catch((e) => setError(e instanceof Error ? e.message : 'Could not load workflow queues.')); }, [load]);
