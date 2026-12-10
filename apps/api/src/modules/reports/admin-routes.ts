@@ -17,21 +17,21 @@ export const reportingRoutes:FastifyPluginAsync<Options>=async(app,{database})=>
      COALESCE(sum(tax_minor),0)::text AS "taxMinor",COALESCE(sum(discount_minor),0)::text AS "discountMinor",
      COALESCE(sum(shipping_minor),0)::text AS "shippingMinor",count(*) FILTER(WHERE payment_status='PENDING')::int AS "pendingPaymentCount",
      count(*) FILTER(WHERE payment_status='FAILED')::int AS "failedPaymentCount"
-     FROM public.orders WHERE ($1::date IS NULL OR placed_at >= $1::date) AND ($2::date IS NULL OR placed_at < ($2::date + interval '1 day'))`,[parsed.data.from??null,parsed.data.to??null]),
+     FROM public.orders WHERE ($1::date IS NULL OR placed_at >= $1::date) AND ($2::date IS NULL OR placed_at < ($2::date + interval '1 day'))`,[from,to]),
     database.query(`SELECT date_trunc('day',placed_at)::date::text AS day,count(*)::int AS "orderCount",
      COALESCE(sum(grand_total_minor-COALESCE((SELECT sum(rr.amount_minor) FROM public.refund_requests rr WHERE rr.order_id=orders.id AND rr.status='SUCCEEDED'),0)) FILTER(WHERE payment_status IN('CAPTURED','PARTIALLY_REFUNDED','REFUNDED')),0)::text AS "netCapturedOrderValueMinor"
      FROM public.orders WHERE ($1::date IS NULL OR placed_at >= $1::date) AND ($2::date IS NULL OR placed_at < ($2::date + interval '1 day'))
-     GROUP BY 1 ORDER BY 1`,[parsed.data.from??null,parsed.data.to??null]),
+     GROUP BY 1 ORDER BY 1`,[from,to]),
     database.query(`SELECT channel,count(*)::int AS "orderCount",COALESCE(sum(grand_total_minor-COALESCE((SELECT sum(rr.amount_minor) FROM public.refund_requests rr WHERE rr.order_id=orders.id AND rr.status='SUCCEEDED'),0)) FILTER(WHERE payment_status IN('CAPTURED','PARTIALLY_REFUNDED','REFUNDED')),0)::text AS "netCapturedOrderValueMinor"
-     FROM public.orders WHERE ($1::date IS NULL OR placed_at >= $1::date) AND ($2::date IS NULL OR placed_at < ($2::date + interval '1 day')) GROUP BY channel ORDER BY 2 DESC`,[parsed.data.from??null,parsed.data.to??null]),
+     FROM public.orders WHERE ($1::date IS NULL OR placed_at >= $1::date) AND ($2::date IS NULL OR placed_at < ($2::date + interval '1 day')) GROUP BY channel ORDER BY 2 DESC`,[from,to]),
     database.query(`SELECT oi.product_name_snapshot AS "productName",oi.sku_snapshot AS sku,sum(oi.quantity)::int AS units,
      COALESCE(sum(oi.line_total_minor),0)::text AS "salesMinor" FROM public.order_items oi JOIN public.orders o ON o.id=oi.order_id
      WHERE ($1::date IS NULL OR o.placed_at >= $1::date) AND ($2::date IS NULL OR o.placed_at < ($2::date + interval '1 day'))
-     AND o.payment_status IN('CAPTURED','PARTIALLY_REFUNDED') GROUP BY oi.product_name_snapshot,oi.sku_snapshot ORDER BY sum(oi.line_total_minor) DESC LIMIT 10`,[parsed.data.from??null,parsed.data.to??null]),
+     AND o.payment_status IN('CAPTURED','PARTIALLY_REFUNDED') GROUP BY oi.product_name_snapshot,oi.sku_snapshot ORDER BY sum(oi.line_total_minor) DESC LIMIT 10`,[from,to]),
     database.query(`SELECT order_status AS status,count(*)::int AS count FROM public.orders
-     WHERE ($1::date IS NULL OR placed_at >= $1::date) AND ($2::date IS NULL OR placed_at < ($2::date + interval '1 day')) GROUP BY order_status ORDER BY count(*) DESC`,[parsed.data.from??null,parsed.data.to??null])
+     WHERE ($1::date IS NULL OR placed_at >= $1::date) AND ($2::date IS NULL OR placed_at < ($2::date + interval '1 day')) GROUP BY order_status ORDER BY count(*) DESC`,[from,to])
    ]);
-   return reply.send({data:{range:parsed.data,summary:summary.rows[0],daily:daily.rows,channels:channels.rows,topProducts:topProducts.rows,statuses:statuses.rows}});
+   return reply.send({data:{range:{from,to},summary:summary.rows[0],daily:daily.rows,channels:channels.rows,topProducts:topProducts.rows,statuses:statuses.rows}});
   }catch(error){request.log.error({err:error},'Sales report query failed');return reply.code(503).send({error:{code:'REPORTS_UNAVAILABLE',message:'Sales reports are unavailable'}});}
  });
  app.get('/inventory',{preHandler:guard},async(_request,reply)=>{
