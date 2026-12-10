@@ -14,8 +14,8 @@ Prepare a repeatable self-hosted deployment without provisioning a server, purch
 - Container workflow builds both targets and validates Compose configuration.
 
 ## Verification
-- Application CI: run [48537929649](https://github.com/Parthiv-Binish/RAH-BY-RABENDA/actions/runs/48537929649) passed migrations, seeds, idempotency/concurrency checks, lint, typecheck, tests, production dependency audit and build.
-- Container CI: run [48537929605](https://github.com/Parthiv-Binish/RAH-BY-RABENDA/actions/runs/48537929605) passed API image build, storefront image build and Compose validation.
+- Application CI: run [48540265861](https://github.com/Parthiv-Binish/RAH-BY-RABENDA/actions/runs/48540265861) passed migrations, seeds, idempotency/concurrency checks, lint, typecheck, tests, production dependency audit and build.
+- Container CI: run [48540266004](https://github.com/Parthiv-Binish/RAH-BY-RABENDA/actions/runs/48540266004) passed production-only API/storefront image builds, compiled migration/seed execution against disposable PostgreSQL, API/storefront runtime smoke tests and Compose validation.
 - Pull request: [#138](https://github.com/Parthiv-Binish/RAH-BY-RABENDA/pull/138).
 
 ## Explicitly not completed
