@@ -14,6 +14,42 @@ type Address = {
 type CartItem = { id: string; variantId: string; quantity: number; unitPriceMinor: number | string | null; productName: string; variantName: string };
 type ApiResult<T> = { data?: T; error?: { code?: string; message?: string } };
 const money = (minor: number) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(minor / 100);
+declare global {
+  interface Window {
+    Razorpay?: new (options: {
+      key: string; amount: number; currency: string; name: string; description: string;
+      order_id: string; handler: (response: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) => void | Promise<void>;
+      modal?: { ondismiss?: () => void };
+    }) => { open: () => void; on: (event: 'payment.failed', callback: (response: { error?: { description?: string } }) => void) => void };
+  }
+}
+
+type RazorpayOrder = {
+  paymentTransactionId: string; razorpayKeyId: string; razorpayOrderId: string;
+  amount: number; currency: 'INR'; orderId: string; orderNumber: string;
+};
+
+async function loadRazorpayCheckout(): Promise<void> {
+  if (window.Razorpay) return;
+  await new Promise<void>((resolve, reject) => {
+    const existing = document.querySelector<HTMLScriptElement>('script[data-razorpay-checkout]');
+    if (existing) {
+      existing.addEventListener('load', () => resolve(), { once: true });
+      existing.addEventListener('error', () => reject(new Error('Razorpay checkout could not be loaded.')), { once: true });
+      if (window.Razorpay) resolve();
+      return;
+    }
+    const script = document.createElement('script');
+    script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+    script.async = true;
+    script.dataset.razorpayCheckout = 'true';
+    script.onload = () => resolve();
+    script.onerror = () => reject(new Error('Razorpay checkout could not be loaded. Check your connection and try again.'));
+    document.head.appendChild(script);
+  });
+  if (!window.Razorpay) throw new Error('Razorpay checkout did not initialise correctly.');
+}
+
 const pendingCheckoutStorageKey = 'rah.checkout.pending.v1';
 type CartSnapshot = { id: string | null; items: CartItem[]; subtotalMinor: number; currency: string };
 type PendingCheckout = { key: string; addressId: string; quote: Record<string, unknown>; cart: CartSnapshot; createdAt: number };
@@ -147,12 +183,50 @@ export function CheckoutClient() {
         headers: { 'Idempotency-Key': pending.key },
         body: JSON.stringify({ shippingAddressId: pending.addressId, shippingQuoteId: quoteId }),
       });
+      if (!order.id) throw new Error('Order was created but the server did not return its identifier. Contact support before retrying.');
       pendingCheckoutRef.current = null;
       clearPendingCheckout();
       writeBag([]);
-      setNotice(`Order placed successfully${order.orderNumber ? ` — ${order.orderNumber}` : ''}. Payment remains unavailable until the business enables a provider.`);
       setCart({ id: null, items: [], subtotalMinor: 0, currency: 'INR' });
       setQuote(null); setPreflight(null);
+      setNotice(`Order ${order.orderNumber ?? ''} created. Preparing secure payment…`);
+      const payment = await request<RazorpayOrder>(`payments/razorpay/orders/${order.id}`, {
+        method: 'POST',
+        headers: { 'Idempotency-Key': `${pending.key}:payment` },
+      });
+      await loadRazorpayCheckout();
+      const checkout = new window.Razorpay!({
+        key: payment.razorpayKeyId,
+        amount: payment.amount,
+        currency: payment.currency,
+        name: 'RAH BY RABENDA',
+        description: `Order ${payment.orderNumber}`,
+        order_id: payment.razorpayOrderId,
+        handler: async (response) => {
+          setBusy(true);
+          try {
+            const verified = await request<{ verified: boolean; paymentStatus: string }>('payments/razorpay/verify', {
+              method: 'POST',
+              body: JSON.stringify({
+                orderId: payment.orderId,
+                razorpayOrderId: response.razorpay_order_id,
+                razorpayPaymentId: response.razorpay_payment_id,
+                razorpaySignature: response.razorpay_signature,
+              }),
+            });
+            setNotice(verified.verified
+              ? `Payment authorised for order ${payment.orderNumber}. We are waiting for the provider's capture confirmation before marking it paid.`
+              : `Payment verification is pending for order ${payment.orderNumber}. Please check your order history.`);
+          } catch (cause) {
+            setError((cause as Error).message || 'Payment verification is pending. Please check your order history.');
+          } finally { setBusy(false); }
+        },
+        modal: { ondismiss: () => setNotice(`Payment window closed. Order ${payment.orderNumber} is still awaiting payment; continue from your order history.`) },
+      });
+      checkout.on('payment.failed', (response) => {
+        setError(response.error?.description ?? `Payment failed for order ${payment.orderNumber}. You can retry from your order history.`);
+      });
+      checkout.open();
     } catch (cause) { setError((cause as Error).message); }
     finally { setBusy(false); }
   }
