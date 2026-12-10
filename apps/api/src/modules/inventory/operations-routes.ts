@@ -333,7 +333,7 @@ export const operationsAdminRoutes: FastifyPluginAsync<Options> = async (app, { 
     const query=z.strictObject({warehouseId:uuid}).safeParse(request.query);
     if(!query.success)return reply.code(400).send({error:{code:'VALIDATION_ERROR',message:'A warehouse scope is required'}});
     const result=await database.query(
-      `SELECT st.id,st.transfer_number AS "transferNumber",st.status,st.created_at AS "createdAt",
+      `SELECT st.id,st.transfer_number AS "transferNumber",st.status,st.created_at AS "createdAt",st.source_warehouse_id AS "sourceWarehouseId",st.destination_warehouse_id AS "destinationWarehouseId",
         sw.code AS "sourceWarehouseCode",sw.name AS "sourceWarehouseName",
         dw.code AS "destinationWarehouseCode",dw.name AS "destinationWarehouseName",
         st.requested_by AS "requestedBy",st.approved_by AS "dispatchedBy",
