@@ -42,7 +42,16 @@ def idempotency_db():
         response_json TEXT,
         created_at INTEGER NOT NULL
     )""")
-    try:\n        yield connection\n        connection.commit()\n    except Exception:\n        connection.rollback()\n        raise\n    finally:\n        connection.close()\n\ndef json_response(handler, status, payload):
+    try:
+        yield connection
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
+
+def json_response(handler, status, payload):
     body = json.dumps(payload, separators=(",", ":")).encode()
     handler.send_response(status)
     handler.send_header("Content-Type", "application/json")
@@ -59,7 +68,8 @@ def send_email(payload):
     text = payload.get("text")
     if not isinstance(recipient, str) or len(recipient) > 254 or not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", recipient):
         raise ValueError("Invalid email recipient")
-    if not isinstance(subject, str) or not subject.strip() or len(subject) > 180 or "\\r" in subject or "\\n" in subject:
+    if not isinstance(subject, str) or not subject.strip() or len(subject) > 180 or "\\r" in subject or "\
+" in subject:
         raise ValueError("Invalid email subject")
     if not isinstance(text, str) or not text.strip() or len(text) > 10000:
         raise ValueError("Invalid email body")
