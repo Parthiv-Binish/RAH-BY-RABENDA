@@ -82,6 +82,43 @@ export const cartRoutes: FastifyPluginAsync<Options> = async (app, { database })
     } finally { client.release(); }
   });
 
+
+  // Absolute quantity update for safe browser-bag synchronisation. Repeating this
+  // request cannot increment quantity or duplicate a cart line.
+  app.put<{ Params: { variantId: string } }>('/items/variant/:variantId', async (request, reply) => {
+    if (!database || !request.identity) return reply.code(503).send({ error: { code: 'CART_UNAVAILABLE', message: 'Cart is temporarily unavailable' } });
+    const parsedId = z.string().uuid().safeParse(request.params.variantId);
+    const parsedBody = z.strictObject({ quantity: z.number().int().min(1).max(10) }).safeParse(request.body);
+    if (!parsedId.success || !parsedBody.success) return reply.code(400).send({ error: { code: 'VALIDATION_ERROR', message: 'Invalid variant or cart quantity' } });
+    const customerId = await getCustomerId(database, request.identity.issuer, request.identity.subject);
+    if (!customerId) return reply.code(403).send({ error: { code: 'CUSTOMER_NOT_PROVISIONED', message: 'Customer account is not provisioned' } });
+    const client = await database.connect();
+    try {
+      await client.query('BEGIN');
+      const variant = await client.query(
+        "SELECT pv.id FROM public.product_variants pv JOIN public.products p ON p.id = pv.product_id WHERE pv.id = $1 AND pv.status = 'ACTIVE' AND p.status = 'ACTIVE' FOR SHARE OF pv, p",
+        [parsedId.data],
+      );
+      if (!variant.rows[0]) {
+        await client.query('ROLLBACK');
+        return reply.code(404).send({ error: { code: 'VARIANT_UNAVAILABLE', message: 'This item is not available' } });
+      }
+      const cartId = await getOrCreateCart(client, customerId);
+      const result = await client.query(
+        `INSERT INTO public.cart_items (cart_id, variant_id, quantity) VALUES ($1,$2,$3)
+         ON CONFLICT (cart_id, variant_id) DO UPDATE SET quantity = EXCLUDED.quantity, updated_at = now()
+         RETURNING id, variant_id AS "variantId", quantity`,
+        [cartId, parsedId.data, parsedBody.data.quantity],
+      );
+      await client.query('COMMIT');
+      return reply.send({ data: result.rows[0] });
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      request.log.error({ err: error }, 'Failed to synchronise cart item quantity');
+      return reply.code(500).send({ error: { code: 'CART_UPDATE_FAILED', message: 'Could not synchronise cart item' } });
+    } finally { client.release(); }
+  });
+
   app.patch<{ Params: { itemId: string } }>('/items/:itemId', async (request, reply) => {
     if (!database || !request.identity) return reply.code(503).send({ error: { code: 'CART_UNAVAILABLE', message: 'Cart is temporarily unavailable' } });
     const parsedId = z.string().uuid().safeParse(request.params.itemId);
