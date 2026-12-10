@@ -7,6 +7,11 @@ import { requireIdentity } from '../identity/oidc.js';
 type Options = { database: Pool | null };
 const storeIdSchema = z.string().uuid();
 const querySchema = z.object({ storeId: z.string().uuid() });
+export const posTerminalSchema = z.strictObject({
+  storeId: z.string().uuid(),
+  terminalCode: z.string().trim().toUpperCase().regex(/^[A-Z0-9][A-Z0-9_-]{1,30}$/),
+  name: z.string().trim().min(2).max(120),
+});
 export const openPosSessionSchema = z.strictObject({
   storeId: z.string().uuid(),
   terminalId: z.string().uuid(),
@@ -86,6 +91,34 @@ export const posAdminRoutes: FastifyPluginAsync<Options> = async (app, { databas
     );
     return reply.send({ data: result.rows });
   });
+  app.post('/terminals', { preHandler: requirePermission(database, 'pos.terminal.manage', storeScope) }, async (request, reply) => {
+    if (!database || !request.identity) return reply.code(503).send({ error: { code: 'POS_UNAVAILABLE', message: 'POS terminal management is unavailable' } });
+    const parsed = posTerminalSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: { code: 'VALIDATION_ERROR', message: 'Invalid POS terminal' } });
+    const client = await database.connect();
+    try {
+      await client.query('BEGIN');
+      const actorId = await staffActor(client, request.identity);
+      if (!actorId) { await client.query('ROLLBACK'); return reply.code(403).send({ error: { code: 'STAFF_NOT_PROVISIONED', message: 'Staff account is not provisioned' } }); }
+      const store = await client.query('SELECT id FROM public.stores WHERE id=$1 AND active=true FOR SHARE',[parsed.data.storeId]);
+      if (!store.rows[0]) { await client.query('ROLLBACK'); return reply.code(404).send({ error: { code: 'STORE_NOT_FOUND', message: 'Active store was not found' } }); }
+      const inserted = await client.query<{ id: string }>(
+        'INSERT INTO public.pos_terminals (store_id,terminal_code,name) VALUES ($1,$2,$3) RETURNING id',
+        [parsed.data.storeId,parsed.data.terminalCode,parsed.data.name]);
+      const terminalId = inserted.rows[0]?.id;
+      if (!terminalId) throw new Error('POS terminal insert returned no id');
+      await client.query("INSERT INTO public.audit_logs (actor_id,action,entity_type,entity_id,after_json,reason,correlation_id) VALUES ($1,'POS_TERMINAL_CREATED','POS_TERMINAL',$2,$3::jsonb,'Store terminal configured',$4)",
+        [actorId,terminalId,JSON.stringify(parsed.data),request.id]);
+      await client.query('COMMIT');
+      return reply.code(201).send({ data: { id: terminalId } });
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      if ((error as { code?: string }).code === '23505') return reply.code(409).send({ error: { code: 'POS_TERMINAL_CODE_CONFLICT', message: 'Terminal code already exists in this store' } });
+      request.log.error({ err: error }, 'POS terminal creation failed');
+      return reply.code(500).send({ error: { code: 'POS_TERMINAL_CREATE_FAILED', message: 'Could not create POS terminal' } });
+    } finally { client.release(); }
+  });
+
   app.get('/terminals', { preHandler: requirePermission(database, 'pos.session.open', storeScope) }, async (request, reply) => {
     if (!database) return reply.code(503).send({ error: { code: 'POS_UNAVAILABLE', message: 'POS terminals are unavailable' } });
     const parsed = querySchema.safeParse(request.query);
