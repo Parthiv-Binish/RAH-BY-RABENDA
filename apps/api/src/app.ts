@@ -108,8 +108,10 @@ export async function buildApp(): Promise<FastifyInstance> {
   app.setNotFoundHandler(async (_request, reply) => reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Route not found' } }));
   app.setErrorHandler(async (error, request, reply) => {
     request.log.error({ err: error }, 'Unhandled request error');
-    const statusCode = error.statusCode && error.statusCode >= 400 ? error.statusCode : 500;
-    return reply.code(statusCode).send({ error: { code: statusCode >= 500 ? 'INTERNAL_ERROR' : 'REQUEST_ERROR', message: statusCode >= 500 ? 'An unexpected error occurred' : error.message } });
+    const candidateStatus = error && typeof error === 'object' && 'statusCode' in error ? error.statusCode : undefined;
+    const statusCode = typeof candidateStatus === 'number' && candidateStatus >= 400 ? candidateStatus : 500;
+    const clientMessage = error instanceof Error ? error.message : 'Request failed';
+    return reply.code(statusCode).send({ error: { code: statusCode >= 500 ? 'INTERNAL_ERROR' : 'REQUEST_ERROR', message: statusCode >= 500 ? 'An unexpected error occurred' : clientMessage } });
   });
   return app;
 }
