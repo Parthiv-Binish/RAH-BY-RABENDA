@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 
 type Store = { id: string; code: string; name: string; timezone: string };
@@ -71,7 +71,7 @@ export function PosSessionAdminClient() {
 
   useEffect(() => { void load(); }, [load]);
 
-  async function openSession(event: React.FormEvent<HTMLFormElement>) {
+  async function openSession(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const amount = minorFromRupees(openingCash);
     if (amount === null || !storeId || !terminalId) { setError('Choose a store and terminal and enter a valid opening float.'); return; }
