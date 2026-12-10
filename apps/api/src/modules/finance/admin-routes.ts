@@ -236,11 +236,20 @@ export const financeAdminRoutes: FastifyPluginAsync<Options> = async (app, { dat
       if (!item) { await client.query('ROLLBACK'); return reply.code(404).send({ error: { code: 'CREDIT_NOTE_DRAFT_NOT_FOUND', message: 'Credit note draft not found' } }); }
       if (item.created_by !== actorId) { await client.query('ROLLBACK'); return reply.code(403).send({ error: { code: 'CREDIT_NOTE_MAKER_ONLY', message: 'Only the draft maker can submit it' } }); }
       if (item.status !== 'DRAFT') { await client.query('ROLLBACK'); return reply.code(409).send({ error: { code: 'CREDIT_NOTE_INVALID_STATE', message: 'Only draft credit notes can be submitted' } }); }
-      const refund = await client.query("SELECT id FROM public.refund_requests WHERE id=$1 AND status='SUCCEEDED' AND approved_by IS NOT NULL FOR SHARE",[item.refund_request_id]);
+      const refund = await client.query(
+        `SELECT id FROM public.refund_requests WHERE id=$1 AND status='SUCCEEDED' AND approved_by IS NOT NULL FOR SHARE`,
+        [item.refund_request_id],
+      );
       if (!refund.rows[0]) { await client.query('ROLLBACK'); return reply.code(409).send({ error: { code: 'REFUND_NOT_SUCCEEDED', message: 'Refund must remain succeeded before submission' } }); }
-      await client.query("UPDATE public.credit_note_drafts SET status='PENDING_APPROVAL',submitted_at=now() WHERE id=$1",[id.data]);
-      await client.query("INSERT INTO public.audit_logs (actor_id,action,entity_type,entity_id,after_json,reason,correlation_id) VALUES ($1,'CREDIT_NOTE_DRAFT_SUBMITTED','CREDIT_NOTE_DRAFT',$2,$3::jsonb,$4,$5)",
-        [actorId,id.data,JSON.stringify({status:'PENDING_APPROVAL'}),parsed.data.note,request.id]);
+      await client.query(
+        `UPDATE public.credit_note_drafts SET status='PENDING_APPROVAL',submitted_at=now() WHERE id=$1`,
+        [id.data],
+      );
+      await client.query(
+        `INSERT INTO public.audit_logs (actor_id,action,entity_type,entity_id,after_json,reason,correlation_id)
+         VALUES ($1,'CREDIT_NOTE_DRAFT_SUBMITTED','CREDIT_NOTE_DRAFT',$2,$3::jsonb,$4,$5)`,
+        [actorId,id.data,JSON.stringify({status:'PENDING_APPROVAL'}),parsed.data.note,request.id],
+      );
       await client.query('COMMIT');
       return reply.send({ data: { id:id.data,status:'PENDING_APPROVAL' } });
     } catch (error) {
