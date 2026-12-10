@@ -1,4 +1,5 @@
 import { checkStorefrontAuthRateLimit } from '@/lib/storefront-auth-rate-limit';
+import { isCustomerReturnPath } from '@/lib/customer-auth-url';
 import { NextRequest, NextResponse } from 'next/server';
 import {
   authIsConfigured, clearOidcTransaction, exchangeAuthorizationCode,
@@ -14,7 +15,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Too many authentication callbacks. Please try again later.' }, { status: 429, headers: { 'Retry-After': String(rate.retryAfterSeconds), 'Cache-Control': 'no-store' } });
   }
   const transaction = await getOidcTransaction();
-  const isCustomerReturn = transaction?.returnTo.startsWith('/checkout') || transaction?.returnTo.startsWith('/account/') || transaction?.returnTo.startsWith('/support');
+  const isCustomerReturn = transaction ? isCustomerReturnPath(transaction.returnTo) : false;
   const failurePath = isCustomerReturn ? `${transaction?.returnTo ?? '/checkout'}?error=sign_in_failed` : '/admin/login?error=sign_in_failed';
   const loginUrl = new URL(failurePath, request.url);
   if (!authIsConfigured()) return NextResponse.redirect(new URL(isCustomerReturn ? `${transaction?.returnTo ?? '/checkout'}?error=auth_not_configured` : '/admin/login?error=auth_not_configured', request.url));

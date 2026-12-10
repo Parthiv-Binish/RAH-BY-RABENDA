@@ -10,3 +10,7 @@ export function safeCustomerReturnTo(value: string | null): string {
     return '/checkout';
   }
 }
+
+export function isCustomerReturnPath(path: string): boolean {
+  return ['/checkout', '/account', '/orders', '/support'].some((prefix) => path === prefix || path.startsWith(prefix + '/'));
+}
