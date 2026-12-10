@@ -38,6 +38,18 @@ jobs:
         run: docker build --target api --tag rah-api:ci .
       - name: Build storefront image
         run: docker build --target storefront --tag rah-storefront:ci .
+      - name: Build notification bridge image
+        run: docker build --tag rah-notifications:ci ./apps/notifications
+      - name: Smoke test notification bridge image
+        run: |
+          docker run -d --rm --name rah-notifications-smoke -p 127.0.0.1:8090:8090 -e NOTIFICATION_SERVICE_TOKEN=ci-only-notification-token-with-sufficient-length -e OPENWA_API_KEY=ci-only-openwa-key rah-notifications:ci
+          trap 'docker rm -f rah-notifications-smoke >/dev/null 2>&1 || true' EXIT
+          test "$(docker exec rah-notifications-smoke id -u)" != "0"
+          for attempt in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:8090/health/live; then break; fi
+            sleep 1
+          done
+          test "$(curl -sS -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8090/v1/whatsapp/send -H 'Content-Type: application/json' -d '{\"to\":\"+919876543210\",\"text\":\"test\"}')" = "401"
       - name: Smoke test compiled migration and seed jobs
         run: |
           docker network create rah-migration-smoke
