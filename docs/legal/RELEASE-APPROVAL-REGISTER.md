@@ -76,7 +76,7 @@ The branch now extends the existing privacy foundation rather than replacing it:
 - Existing support-ticket grievance workflow remains the write-enabled grievance mechanism.
 - Added API tests for cookie receipts and privacy route authentication.
 
-**Known engineering limitations:** staff privacy queue currently reuses the support-ticket read permission because dedicated privacy permissions have not yet been provisioned; staff privacy case resolution/assignment is not exposed; retention/deletion and downstream consent propagation are not implemented; optional trackers are not installed or gated by this component; public legal pages still contain placeholders. See `PRIVACY-SECURITY-IMPLEMENTATION.md` for the detailed gap register.
+**Known engineering limitations:** staff privacy queue now uses the dedicated `privacy.request.read` permission; the seed grants it to `PLATFORM_ADMIN` only. Staff privacy case resolution/assignment is not exposed; retention/deletion and downstream consent propagation are not implemented; optional trackers are not installed or gated by this component; public legal pages still contain placeholders. See `PRIVACY-SECURITY-IMPLEMENTATION.md` for the detailed gap register.
 
 ## 7. Release decision remains blocked
 
