@@ -16,7 +16,7 @@ type Shipment = { id: string; shipmentNumber: string; orderNumber: string; couri
 type ReturnRequest = { returnRequestId: string; returnNumber: string; orderNumber: string; reason: string; status: string; requestedAt: string; itemCount: number };
 type Cancellation = { requestId: string; orderNumber: string; orderStatus: string; paymentStatus: string; grandTotalMinor: string; reason: string; status: string; requestedAt: string };
 type Warehouse = { id: string; code: string; name: string };
-type StockBalance = { id: string; variantId: string; productCode: string; productName: string; sku: string; warehouseCode: string; warehouseName: string; onHandQty: number; reservedQty: number; blockedQty: number; availableQty: number; lowStock: boolean; updatedAt: string };
+type StockBalance = { id: string; variantId: string; productCode: string; productName: string; sku: string; warehouseCode: string; warehouseName: string; onHandQty: number; reservedQty: number; blockedQty: number; availableQty: number; reorderPointQty: number | null; reorderQuantity: number | null; lowStock: boolean; updatedAt: string };
 
 function date(value: string) {
   const parsed = new Date(value);
@@ -35,6 +35,8 @@ export function OperationsAdminClient() {
   const [returns, setReturns] = useState<ReturnRequest[]>([]);
   const [cancellations, setCancellations] = useState<Cancellation[]>([]);
   const [stockBalances, setStockBalances] = useState<StockBalance[]>([]);
+  const [replenishmentDrafts, setReplenishmentDrafts] = useState<Record<string, { reorderPointQty: string; reorderQuantity: string }>>({});
+  const [replenishmentBusy, setReplenishmentBusy] = useState<string | null>(null);
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [selectedWarehouseId, setSelectedWarehouseId] = useState('');
   const [unavailable, setUnavailable] = useState<string[]>([]);
@@ -83,13 +85,46 @@ export function OperationsAdminClient() {
       setShipments((byLabel.get('Shipments') ?? []) as Shipment[]);
       setReturns((byLabel.get('Returns') ?? []) as ReturnRequest[]);
       setCancellations((byLabel.get('Cancellations') ?? []) as Cancellation[]);
-      setStockBalances((byLabel.get('Inventory') ?? []) as StockBalance[]);
+      const nextBalances = (byLabel.get('Inventory') ?? []) as StockBalance[];
+      setStockBalances(nextBalances);
+      setReplenishmentDrafts(Object.fromEntries(nextBalances.map((item) => [item.id, {
+        reorderPointQty: item.reorderPointQty == null ? '' : String(item.reorderPointQty),
+        reorderQuantity: item.reorderQuantity == null ? '' : String(item.reorderQuantity),
+      }])));
     } catch {
       setError('Could not load the operations workspace.');
     } finally {
       setLoading(false);
     }
   }, [router, selectedWarehouseId]);
+
+  async function saveReplenishmentPolicy(item: StockBalance) {
+    const draft = replenishmentDrafts[item.id];
+    if (!draft) return;
+    if ((draft.reorderPointQty === '') !== (draft.reorderQuantity === '')) {
+      setError('Enter both the reorder point and suggested quantity, or clear both to disable the alert.');
+      return;
+    }
+    const reorderPointQty = draft.reorderPointQty === '' ? null : Number(draft.reorderPointQty);
+    const reorderQuantity = draft.reorderQuantity === '' ? null : Number(draft.reorderQuantity);
+    if ((reorderPointQty !== null && (!Number.isSafeInteger(reorderPointQty) || reorderPointQty < 0))
+      || (reorderQuantity !== null && (!Number.isSafeInteger(reorderQuantity) || reorderQuantity < 1))) {
+      setError('Replenishment values must be whole, non-negative quantities; suggested quantity must be at least one.');
+      return;
+    }
+    setReplenishmentBusy(item.id); setError('');
+    try {
+      const response = await fetch('/api/admin/operations/inventory/replenishment-policy', {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ warehouseId: item.warehouseId, variantId: item.variantId, reorderPointQty, reorderQuantity }),
+      });
+      const payload = await response.json() as Envelope<unknown>;
+      if (!response.ok) throw new Error(payload.error?.message ?? 'Replenishment policy could not be saved.');
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Replenishment policy could not be saved.');
+    } finally { setReplenishmentBusy(null); }
+  }
 
   useEffect(() => { void load(); }, [load]);
 
@@ -135,9 +170,18 @@ export function OperationsAdminClient() {
         <section className="admin-panel admin-product-list">
           <div className="admin-list-heading"><div><p className="eyebrow">WAREHOUSE CONTROL</p><h2>Stock balances</h2></div><span>{stockBalances.length}</span></div>
           {warehouses.length > 0 && <label>Warehouse scope<select value={selectedWarehouseId} onChange={(event) => setSelectedWarehouseId(event.target.value)}>{warehouses.map((warehouse) => <option key={warehouse.id} value={warehouse.id}>{warehouse.name} ({warehouse.code})</option>)}</select></label>}
-          {stockBalances.length === 0 ? <p>{warehouses.length === 0 ? 'No inventory warehouse access is assigned to this staff account.' : 'No inventory balances are recorded for this warehouse.'}</p> : <div className="admin-table-wrap"><table><thead><tr><th>Product / SKU</th><th>Warehouse</th><th>On hand / reserved</th><th>Available</th></tr></thead><tbody>
-            {stockBalances.map((item) => <tr key={item.id}><td><strong>{item.productName}</strong><small>{item.productCode} · {item.sku}</small></td><td>{item.warehouseName}<small>{item.warehouseCode}</small></td><td>{item.onHandQty} / {item.reservedQty}<small>{item.blockedQty} blocked</small></td><td>{item.lowStock ? <span className="admin-status admin-status-error">{item.availableQty} · Low stock</span> : item.availableQty}</td></tr>)}
+          {stockBalances.length === 0 ? <p>{warehouses.length === 0 ? 'No inventory warehouse access is assigned to this staff account.' : 'No inventory balances are recorded for this warehouse.'}</p> : <div className="admin-table-wrap"><table><thead><tr><th>Product / SKU</th><th>Warehouse</th><th>On hand / reserved</th><th>Available</th><th>Reorder point</th><th>Suggested qty</th><th>Policy</th></tr></thead><tbody>
+            {stockBalances.map((item) => <tr key={item.id}>
+              <td><strong>{item.productName}</strong><small>{item.productCode} · {item.sku}</small></td>
+              <td>{item.warehouseName}<small>{item.warehouseCode}</small></td>
+              <td>{item.onHandQty} / {item.reservedQty}<small>{item.blockedQty} blocked</small></td>
+              <td>{item.lowStock ? <span className="admin-status admin-status-error">{item.availableQty} · Reorder</span> : item.availableQty}</td>
+              <td><label className="admin-inline-field"><span className="sr-only">Reorder point for {item.sku}</span><input aria-label={'Reorder point for ' + item.sku} type="number" min="0" max="1000000" step="1" value={replenishmentDrafts[item.id]?.reorderPointQty ?? ''} onChange={(event) => setReplenishmentDrafts((state) => ({ ...state, [item.id]: { ...(state[item.id] ?? { reorderPointQty: '', reorderQuantity: '' }), reorderPointQty: event.target.value } }))} /></label></td>
+              <td><label className="admin-inline-field"><span className="sr-only">Suggested replenishment quantity for {item.sku}</span><input aria-label={'Suggested replenishment quantity for ' + item.sku} type="number" min="1" max="1000000" step="1" value={replenishmentDrafts[item.id]?.reorderQuantity ?? ''} onChange={(event) => setReplenishmentDrafts((state) => ({ ...state, [item.id]: { ...(state[item.id] ?? { reorderPointQty: '', reorderQuantity: '' }), reorderQuantity: event.target.value } }))} /></label></td>
+              <td><button className="admin-secondary-button" type="button" disabled={replenishmentBusy !== null} onClick={() => void saveReplenishmentPolicy(item)}>{replenishmentBusy === item.id ? 'Saving…' : 'Save policy'}</button></td>
+            </tr>)}
           </tbody></table></div>}
+          <p className="admin-hint">Reorder points and suggested quantities are blank until configured by an authorised warehouse manager. No default stock threshold is assumed.</p>
         </section>
       </div>
     )}
