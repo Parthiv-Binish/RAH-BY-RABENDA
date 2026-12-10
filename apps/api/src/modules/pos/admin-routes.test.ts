@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { closePosSessionSchema, openPosSessionSchema } from './admin-routes.js';
+import { closePosSessionSchema, openPosSessionSchema, reconcilePosVarianceSchema } from './admin-routes.js';
 
 describe('POS cashier session validation', () => {
   it('accepts valid opening float and store/terminal identifiers', () => {
@@ -28,6 +28,19 @@ describe('POS cashier session validation', () => {
     }).success).toBe(true);
     expect(closePosSessionSchema.safeParse({
       storeId: 'bad-id', countedCashMinor: -1,
+    }).success).toBe(false);
+  });
+});
+
+describe('POS variance review validation', () => {
+  it('requires a store ID and a substantive independent review note', () => {
+    expect(reconcilePosVarianceSchema.safeParse({
+      storeId: '11111111-1111-4111-8111-111111111111',
+      resolutionNote: 'Reviewed the variance against the cash drawer record.',
+    }).success).toBe(true);
+    expect(reconcilePosVarianceSchema.safeParse({
+      storeId: '11111111-1111-4111-8111-111111111111',
+      resolutionNote: 'ok',
     }).success).toBe(false);
   });
 });
