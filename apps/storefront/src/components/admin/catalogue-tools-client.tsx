@@ -7,7 +7,7 @@ type Product = { id: string; productCode: string; name: string; slug: string; st
 type Variant = { id: string; sku: string; barcode?: string | null; variantName?: string | null; weightGrams?: number | null; currentPrice?: { priceMinor: string; compareAtMinor?: string | null } | null; attributes?: Array<{ attributeId: string; value: string | number | boolean }> };
 type Category = { id: string; code: string; name: string; slug: string; parentId?: string | null; departmentId?: string | null; active: boolean; sortOrder: number };
 type ReferenceData = { brands: Array<{id:string;name:string;slug:string}>; taxCategories: Array<{id:string;code:string;label:string;hsnSac?:string|null;gstRate?:string|null}>; departments: Array<{id:string;code:string;name:string}> };
-type Attribute = { id: string; code: string; label: string; dataType: string; appliesTo: string; required: boolean; filterable: boolean; variantDefining: boolean };
+type Attribute = { id: string; code: string; label: string; dataType: string; appliesTo: string; required: boolean; filterable: boolean; variantDefining: boolean; values?: Array<{ id: string; code: string; label: string }> };
 type ImportPreview = { jobId: string; status: string; totalProducts: number; validProducts: number; invalidProducts: number; products: Array<{ productCode: string; firstCsvRow: number; errors: string[] }> };
 type Media = { id: string; altText: string; contentType: string; byteSize: number; uploadStatus: string; sortOrder: number; focalPoint?: { x?: number; y?: number } | null };
 type ImportJob = { id: string; fileName: string; status: string; totalProducts: number; validProducts: number; invalidProducts: number; createdAt: string };
@@ -146,6 +146,26 @@ export function CatalogueToolsClient() {
     finally { setBusy(false); }
   }
 
+  function renderAttributeControl(attribute: Attribute, currentValue: string | number | boolean | undefined) {
+    const name = `attribute:${attribute.id}`;
+    const value = currentValue === undefined || currentValue === null ? '' : String(currentValue);
+    if (attribute.dataType === 'BOOLEAN') return <label key={attribute.id}>{attribute.label}<select name={name} defaultValue={value} required={attribute.required}><option value="">Not set</option><option value="true">Yes</option><option value="false">No</option></select></label>;
+    if (attribute.dataType === 'ENUM') return <label key={attribute.id}>{attribute.label}<select name={name} defaultValue={value} required={attribute.required}><option value="">Not set</option>{(attribute.values ?? []).map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}</select></label>;
+    return <label key={attribute.id}>{attribute.label}<input name={name} type={attribute.dataType === 'NUMBER' ? 'number' : attribute.dataType === 'DATE' ? 'date' : 'text'} step={attribute.dataType === 'NUMBER' ? 'any' : undefined} defaultValue={value} required={attribute.required} maxLength={attribute.dataType === 'TEXT' ? 2000 : undefined} /></label>;
+  }
+
+  function assignmentsFromForm(form: HTMLFormElement, appliesTo: 'PRODUCT' | 'VARIANT') {
+    const data = new FormData(form);
+    return attributes.filter((attribute) => attribute.appliesTo === appliesTo).flatMap((attribute) => {
+      const raw = data.get(`attribute:${attribute.id}`);
+      if (raw === null || raw === '') return [];
+      let value: string | number | boolean = String(raw);
+      if (attribute.dataType === 'NUMBER') value = Number(raw);
+      if (attribute.dataType === 'BOOLEAN') value = String(raw) === 'true';
+      return [{ attributeId: attribute.id, value }];
+    });
+  }
+
   async function createAttribute(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true); setError(''); setNotice('');
@@ -240,10 +260,10 @@ export function CatalogueToolsClient() {
         <button className="admin-primary-button" disabled={busy}>Save product metadata</button>
       </form>
       <h3>Product attribute assignments</h3>
-      <label>Assignments JSON · example: {'[{\"attributeId\":\"UUID\",\"value\":\"value\"}]'}
-        <textarea rows={3} value={productAttributesJson} onChange={(event) => setProductAttributesJson(event.target.value)} />
-      </label>
-      <button className="admin-secondary-button" type="button" disabled={busy} onClick={() => void saveAttributeAssignments(`products/${selected.id}/attributes`, productAttributesJson)}>Save product attributes</button>
+      <form className="admin-product-form" onSubmit={(event) => { event.preventDefault(); void saveAttributeAssignments(`products/${selected.id}/attributes`, JSON.stringify(assignmentsFromForm(event.currentTarget, 'PRODUCT'))); }}>
+        <div className="admin-form-row">{attributes.filter((attribute) => attribute.appliesTo === 'PRODUCT').map((attribute) => renderAttributeControl(attribute, selected.attributes?.find((item) => item.attributeId === attribute.id)?.value))}</div>
+        <button className="admin-secondary-button" disabled={busy}>Save product attributes</button>
+      </form>
       <h3>Variants & pricing</h3>
       {variants.length === 0 ? <p>No variants found for this product.</p> : variants.map((variant) => <form className="admin-product-form" key={variant.id} onSubmit={(event) => { event.preventDefault(); void saveVariant(variant, event.currentTarget); }}>
         <strong>{variant.sku} <small>SKU is immutable</small></strong>
@@ -256,10 +276,8 @@ export function CatalogueToolsClient() {
           <label>New price (paise)<input name="priceMinor" type="number" min="1" step="1" defaultValue={variant.currentPrice?.priceMinor ?? ''} required /></label>
           <label>Compare-at (paise)<input name="compareAtMinor" type="number" min="1" step="1" defaultValue={variant.currentPrice?.compareAtMinor ?? ''} /></label>
         </div>
-        <label>Variant attribute assignments JSON · example: {'[{\"attributeId\":\"UUID\",\"value\":\"value\"}]'}
-          <textarea name="variantAttributes" rows={2} defaultValue={JSON.stringify(variant.attributes ?? [], null, 2)} />
-        </label>
-        <button className="admin-secondary-button" type="button" disabled={busy} onClick={(event) => { const form = event.currentTarget.form; const value = form ? String(new FormData(form).get("variantAttributes") ?? "[]") : "[]"; void saveAttributeAssignments(`products/${selectedId}/variants/${variant.id}/attributes`, value); }}>Save variant attributes</button>
+        <fieldset className="admin-form-row"><legend>Variant attributes</legend>{attributes.filter((attribute) => attribute.appliesTo === 'VARIANT').map((attribute) => renderAttributeControl(attribute, variant.attributes?.find((item) => item.attributeId === attribute.id)?.value))}</fieldset>
+        <button className="admin-secondary-button" type="button" disabled={busy} onClick={(event) => { const form = event.currentTarget.form; if (form) void saveAttributeAssignments(`products/${selectedId}/variants/${variant.id}/attributes`, JSON.stringify(assignmentsFromForm(form, 'VARIANT'))); }}>Save variant attributes</button>
         <button className="admin-secondary-button" disabled={busy}>Save variant & submit price for approval</button>
       </form>)}
       <h3>Product media</h3>
