@@ -182,7 +182,7 @@ The package has passed the latest application CI and container build workflows, 
 
 ## CRM customer 360 workspace (feature branch)
 
-The staff CRM workspace is available at `/admin/crm` on `feat/admin-home-dashboard`. It provides a permission-gated customer reference directory and a customer 360 view containing order history, support-ticket history, active tags and latest purpose/channel consent decisions. Staff-only notes are written transactionally and audited. The CRM view intentionally omits direct contact details and full address lines. The new `0035_crm_customer_permissions.sql` migration adds separate read and note permissions; the API also requires staff identity, MFA and an active role grant. This branch still requires fresh CI/container validation and a merge/rebase against current `main` before the feature can be considered integrated.
+The staff CRM workspace is available at `/admin/crm` on `feat/admin-home-dashboard`. It provides a permission-gated customer reference directory and a customer 360 view containing order history, support-ticket history, active tags and latest purpose/channel consent decisions. Staff-only notes are written transactionally and audited. The CRM view intentionally omits direct contact details and full address lines. The new `0035_crm_customer_permissions.sql` migration adds separate read and note permissions; the API also requires staff identity, MFA and an active role grant. The branch has been reconciled with current `main`; final CI, container, migration and seed validation must pass on the latest head before merge.
 
 
 ## Additional staff workspaces (feature branch)
@@ -193,8 +193,11 @@ The current implementation branch also includes:
 - `/admin/content`: versioned homepage content editor for announcement strip, hero copy and internal calls to action. Draft creation and publication are separated by permissions; the author cannot publish their own draft. The public homepage reads only the published revision and falls back to built-in content if the CMS is unavailable.
 - `/admin/reports`: aggregated sales, inventory and customer reports. Sales default to a 30-day window and subtract successful refunds from net captured order value. Inventory low-stock rows currently use a visible five-unit threshold; inventory valuation and audited profit reporting are not included.
 
-New database migrations `0036_staff_administration_permissions.sql`, `0037_storefront_content_cms.sql` and `0038_reporting_permissions.sql` introduce restricted permissions and versioned content tables. These changes are committed to `feat/admin-home-dashboard`; run the full CI, container build and migration/seed verification against the latest branch head before merging.
+New database migrations `0036_staff_administration_permissions.sql`, `0037_storefront_content_cms.sql` and `0038_reporting_permissions.sql` introduce restricted permissions and versioned content tables. These changes are committed to `feat/admin-home-dashboard`. Seed `0023_admin_workspace_permissions.sql` applies the new role grants after all system roles are created; migrations run before seeds, so these grants must remain in the seed sequence.
 
 
 - `/admin/suppliers`: supplier directory with supplier creation, legal/contact/GSTIN updates, active/inactive/on-hold status, purchase-order history counts and audited changes. Supplier records are retained; deletion is intentionally not exposed.
 - Migration `0039_supplier_management_permissions.sql` grants supplier master management to platform administrators and procurement managers.
+
+
+The WhatsApp bridge uses the selected `rmyndharis/OpenWA` session API (not the legacy Easy API). See [notification bridge setup](apps/notifications/README.md) for API key bootstrap, session pairing and operational caveats.
