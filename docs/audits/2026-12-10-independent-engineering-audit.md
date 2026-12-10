@@ -29,13 +29,13 @@ CI uses PostgreSQL 17 service, frozen pnpm lockfile, migrations and seeds before
 
 ## Findings
 
-### AUD-01 — Content Security Policy is explicitly disabled
-- Severity: Medium (defence-in-depth)
-- File: apps/api/src/app.ts
-- Evidence: Helmet is registered with contentSecurityPolicy: false.
-- Impact: API responses do not receive a CSP from Helmet. CSP is primarily a browser document control, so this is not proof of an exploitable XSS path; the storefront document response headers must be reviewed separately.
-- Recommended fix: Define a deliberate CSP for the storefront in the Next.js response/header layer. Keep API security headers appropriate to API response types. Test Next.js scripts, image hosts and media requirements before enforcement.
-- Verification: Inspect deployed response headers and run browser CSP report-only tests before enforcement.
+### AUD-01 — API Helmet CSP is disabled; storefront CSP is configured
+- Severity: Low (defence-in-depth; no exploit demonstrated)
+- Files: apps/api/src/app.ts, apps/storefront/next.config.ts
+- Evidence: API Helmet is registered with contentSecurityPolicy: false. However, the storefront Next.js config already emits a CSP including default-src, object-src, frame-ancestors, script-src and connect-src directives, plus HSTS in production.
+- Impact: API responses do not receive a CSP from Helmet. This is not a storefront CSP omission and is not proof of an exploitable XSS path.
+- Recommended fix: Keep the API/browser-document distinction explicit. Verify the configured storefront CSP against deployed scripts, image/media hosts and actual response headers; consider nonce-based script policy as a separate hardening task if compatible with the rendering architecture.
+- Verification: Browser-test production-like responses and check CSP violations; do not blindly add a second conflicting CSP.
 
 ### AUD-02 — No application-level request throttling is visible in the API foundation
 - Severity: Medium (abuse/availability risk)
@@ -48,10 +48,10 @@ CI uses PostgreSQL 17 service, frozen pnpm lockfile, migrations and seeds before
 ### AUD-03 — Dependency vulnerability scanning is absent from the checked-in CI workflow
 - Severity: Medium (supply-chain visibility)
 - Files: .github/workflows/ci.yml, package.json, pnpm-lock.yaml
-- Evidence: CI installs with frozen lockfile, then migrates, lints, typechecks, tests and builds. No pnpm audit, OSV scan, Dependabot configuration or equivalent dependency scan appears in the workflow/repository paths reviewed.
+- Evidence: CI installs with frozen lockfile, then migrates, lints, typechecks, tests and builds. At the original audit baseline, no pnpm audit, OSV scan, Dependabot configuration or equivalent dependency scan appeared in the workflow/repository paths reviewed.
 - Impact: A green CI run does not establish that the dependency graph has no known vulnerabilities.
-- Recommended fix: Add scheduled and PR-triggered lockfile scanning (OSV or pnpm audit) with documented severity policy; enable Dependabot/Renovate updates and review transitive dependencies.
-- Verification: Run the scan against the current lockfile and triage actual advisories before changing versions.
+- Remediation added on this audit branch: a dedicated CI job runs pnpm audit --audit-level high on pull requests and pushes; .github/dependabot.yml enables weekly npm-ecosystem dependency update PRs.
+- Verification: The new workflow must complete on this branch before the scan result can be called verified. Review actual advisories and exceptions before merging.
 
 ### AUD-04 — Authentication integration tests do not exercise a complete signed-token lifecycle
 - Severity: Medium (coverage gap)
@@ -62,10 +62,10 @@ CI uses PostgreSQL 17 service, frozen pnpm lockfile, migrations and seeds before
 - Verification: Run without external identity-provider credentials and include negative cases for every protected route family.
 
 ### AUD-05 — Storefront security headers and accessibility need deployment-level verification
-- Severity: Low/Medium (unverified hardening/UX risk)
-- Files: apps/storefront/src/app/layout.tsx, storefront app routes and global styles
-- Evidence: Root layout defines metadata and language but does not itself configure response security headers. Static source review cannot establish final headers added by hosting, nor keyboard/screen-reader behavior in a real browser.
-- Recommended fix: Verify CSP, HSTS, Referrer-Policy, Permissions-Policy, frame protection and cache behavior on deployed storefront and API origins. Run axe-core/WCAG checks plus keyboard-only and screen-reader smoke tests on home, collection, product, cart, checkout and admin flows.
+- Severity: Low/Medium (deployment verification gap)
+- Files: apps/storefront/next.config.ts, apps/storefront/src/app/layout.tsx, storefront routes and global styles
+- Evidence: Next config already sets CSP, HSTS in production, Referrer-Policy, Permissions-Policy, X-Frame-Options, nosniff and other hardening headers. Source inspection cannot establish what a deployed CDN/host actually serves, nor keyboard/screen-reader behavior in a real browser.
+- Recommended fix: Verify deployed response headers and run axe-core/WCAG checks plus keyboard-only and screen-reader smoke tests on home, collection, product, cart, checkout and admin flows.
 - Verification: Test production-like preview URLs at desktop and mobile breakpoints; capture actionable violations with selectors and screenshots.
 
 ## Positive controls observed
@@ -81,16 +81,16 @@ CI uses PostgreSQL 17 service, frozen pnpm lockfile, migrations and seeds before
 
 ## Not verified / blockers
 
-1. No local execution environment was available through the repository connector, so I did not independently rerun pnpm commands. CI results above are GitHub-hosted run evidence.
+1. No local execution environment was available through the repository connector, so I did not independently rerun pnpm commands. CI results cited are GitHub-hosted run evidence. The newly added dependency-audit job remains pending its first workflow execution.
 2. No live Neon production branch, deployment environment variables, OIDC tenant, S3 bucket, Redis service or production domain was inspected.
 3. No authenticated browser session or production-like UI was available for end-to-end, accessibility, performance or penetration testing.
-4. No dependency advisory result was retrieved; dependency risk remains unassessed, not clean.
+4. Dependency advisory status remains unassessed until the new CI audit job completes; no clean bill of health is claimed.
 5. No production load test, backup/restore test, disaster-recovery test or live migration rollback test was performed.
-6. No architecture changes or application-code fixes were made in this audit branch; this branch contains only this audit report to avoid overlapping the lead and specialist workstreams.
+6. No application architecture changes were made. This branch now contains the audit report, dependency-audit CI job and Dependabot configuration; rate limiting, expanded OIDC lifecycle tests and runtime/browser checks remain deferred to coordinated implementation or deployment verification.
 
 ## Recommended priority
 
-1. Add dependency scanning and triage the current lockfile.
+1. Allow the new dependency scan to run and triage any high/critical advisories.
 2. Add shared request throttling with special handling for payment webhooks.
 3. Add OIDC/session integration tests with generated keys and replay/refresh cases.
 4. Verify storefront security headers and run automated/manual accessibility checks against a preview deployment.
