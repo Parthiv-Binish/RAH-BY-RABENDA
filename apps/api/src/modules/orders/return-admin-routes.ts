@@ -41,6 +41,32 @@ export const returnAdminRoutes: FastifyPluginAsync<Options> = async (app, { data
     return reply.send({ data: result.rows });
   });
 
+  app.get<{ Params: { returnRequestId: string } }>('/:returnRequestId',
+    { preHandler: requirePermission(database, 'orders.return.read', globalScope) },
+    async (request, reply) => {
+      if (!database) return reply.code(503).send({ error: { code: 'DATABASE_NOT_CONFIGURED', message: 'Return detail is unavailable' } });
+      const id = z.string().uuid().safeParse(request.params.returnRequestId);
+      if (!id.success) return reply.code(400).send({ error: { code: 'VALIDATION_ERROR', message: 'Invalid return request id' } });
+      const header = await database.query(
+        `SELECT rr.id AS "returnRequestId", rr.return_number AS "returnNumber", rr.order_id AS "orderId",
+          o.order_number AS "orderNumber", rr.customer_id AS "customerId", rr.reason_code AS reason,
+          rr.customer_note AS "customerNote", rr.status, rr.requested_at AS "requestedAt",
+          rr.resolved_at AS "resolvedAt"
+         FROM public.return_requests rr JOIN public.orders o ON o.id = rr.order_id WHERE rr.id = $1`,
+        [id.data],
+      );
+      if (!header.rows[0]) return reply.code(404).send({ error: { code: 'RETURN_NOT_FOUND', message: 'Return request not found' } });
+      const items = await database.query(
+        `SELECT ri.id AS "returnItemId", ri.order_item_id AS "orderItemId", ri.quantity,
+          ri.disposition, oi.sku_snapshot AS sku, oi.product_name_snapshot AS "productName",
+          oi.variant_snapshot AS "variantSnapshot"
+         FROM public.return_items ri JOIN public.order_items oi ON oi.id = ri.order_item_id
+         WHERE ri.return_request_id = $1 ORDER BY ri.id`,
+        [id.data],
+      );
+      return reply.send({ data: { ...header.rows[0], items: items.rows } });
+    });
+
   app.post<{ Params: { returnRequestId: string } }>('/:returnRequestId/decision',
     { preHandler: requirePermission(database, 'orders.return.manage', globalScope) },
     async (request, reply) => {
