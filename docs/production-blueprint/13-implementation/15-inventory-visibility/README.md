@@ -1,28 +1,28 @@
-# Phase 65 — inventory visibility
+# Inventory visibility and control
 
-**Status:** Read-only inventory API and staff dashboard panel implemented; warehouse-scoped role UAT remains open.
+**Status:** Read-only visibility plus controlled inventory mutation workflows are implemented across the inventory and operations modules. Production warehouse-role UAT remains open.
 
 ## Delivered
 
-- Security correction: staff permission guards now invoke OIDC bearer-token verification before evaluating MFA, active staff status and RBAC grants. Added regression tests proving missing bearer tokens are rejected and an unconfigured OIDC provider fails closed.
+- Staff API routes under `/api/v1/admin/inventory`.
+- `GET /balances` returns SKU/warehouse on-hand, reserved, blocked and available quantities, version, last update and low-stock indicator.
+- `GET /ledger` returns append-only movement history with movement type, deltas, reference, reason, unit cost and timestamp.
+- Both read endpoints require `inventory.read`; warehouse-scoped queries verify the exact warehouse grant, and unfiltered queries require a global grant.
+- Staff permission guards verify OIDC bearer tokens, MFA context, active staff status and database-backed scoped permissions.
+- Operations APIs support reason-coded idempotent adjustments, inter-warehouse transfer dispatch/receipt, cycle counts and separate variance approval.
+- Procurement, purchase-order approval, partial goods receipt and QC handoff are connected to stock ledger updates; rejected quantities do not become sellable.
+- Staff workspace exposes stock balances and the corresponding controlled operations queues/forms.
 
-- Added staff API routes under `/api/v1/admin/inventory`.
-- `GET /balances` returns product/SKU and warehouse stock balances, including on-hand, reserved, blocked, available, version, last update and a low-stock indicator (available quantity at or below five).
-- `GET /ledger` returns append-only stock movement history with movement type, deltas, reference, reason, unit cost and timestamp.
-- Both endpoints require the existing `inventory.read` permission. Requests with a warehouse ID are checked against that exact warehouse scope; unfiltered requests require a global grant.
-- Registered the inventory routes in the API.
-- Added stock balances to the read-only operations workspace. The API remains authoritative; the UI does not mutate stock.
+## Invariants
 
-## Remaining inventory workflows
+- Available quantity is derived from on-hand minus reserved minus blocked.
+- Inventory changes use transactional ledger movements and balance projections; do not edit balance projections directly.
+- Dispatch, receipt, cycle-count approval and goods-receipt inspection enforce role separation and snapshot/state checks.
+- Idempotency and audit events protect retryable mutations.
 
-- Warehouse selector backed by the staff member's active scoped grants.
-- Stock receipt, controlled adjustment, block/unblock and write-off workflows with reason codes, idempotency keys, dual control where required, and append-only ledger entries.
-- Inter-warehouse transfer creation, approval, dispatch and receipt with quantity reconciliation.
-- Cycle-count creation, count capture, variance review and separate approval.
-- Low-stock thresholds by SKU/warehouse and replenishment alerts.
-- Inventory reconciliation reports and finance/COGS integration.
-- Concurrency, retry, idempotency and negative-availability tests.
+## Remaining verification
 
-## Safety
-
-No stock mutation endpoint is exposed by this phase. Do not edit `stock_balances` directly; all future inventory changes must append a ledger movement and update the balance projection transactionally. No real warehouse operations or physical stock values should be assumed populated.
+- Warehouse selector and role-scoped UX refinements.
+- Database-backed concurrency tests for last-unit adjustments, transfer receipt and stale cycle-count approval.
+- Provisioned warehouse-role UAT, physical count reconciliation and operational runbook.
+- Replenishment thresholds/alerts and finance/COGS reconciliation reporting remain separate enhancements.
