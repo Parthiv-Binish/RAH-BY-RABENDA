@@ -141,7 +141,7 @@ The API readiness endpoint remains HTTP 503 until PostgreSQL and Redis/queue che
 
 ## CI status
 
-The current VPS-readiness branch (`build/vps-deployment-readiness`) passed GitHub Actions CI run [48537929649](https://github.com/Parthiv-Binish/RAH-BY-RABENDA/actions/runs/48537929649): PostgreSQL migrations/seeds and idempotency/concurrency checks, lint, typecheck, tests, production dependency audit and application build. Container workflow [48537929605](https://github.com/Parthiv-Binish/RAH-BY-RABENDA/actions/runs/48537929605) also passed both API/storefront image builds and Compose configuration validation. The canonical `pnpm-lock.yaml` is committed and frozen installs are enforced. These checks validate build artifacts, not a live VPS, production OIDC, live Neon restore, or customer UAT.
+The current VPS-readiness branch (`build/vps-deployment-readiness`) passed GitHub Actions CI run [48540265861](https://github.com/Parthiv-Binish/RAH-BY-RABENDA/actions/runs/48540265861): PostgreSQL migrations/seeds and idempotency/concurrency checks, lint, typecheck, tests, production dependency audit and application build. Container workflow [48540266004](https://github.com/Parthiv-Binish/RAH-BY-RABENDA/actions/runs/48540266004) also passed production-only image builds, compiled migration/seed execution against disposable PostgreSQL, API and storefront runtime smoke tests, and Compose configuration validation. The canonical `pnpm-lock.yaml` is committed and frozen installs are enforced. These checks validate build artifacts, not a live VPS, production OIDC, live Neon restore, or customer UAT.
 
 
 ## VPS deployment preparation
