@@ -36,13 +36,14 @@ CREATE TABLE IF NOT EXISTS public.credit_note_drafts (
   rejected_by uuid REFERENCES public.app_users(id) ON DELETE RESTRICT,
   rejected_at timestamptz,
   rejection_reason text,
-  issued_credit_note_id uuid REFERENCES public.credit_notes(id) ON DELETE RESTRICT,
+  issued_credit_note_id uuid UNIQUE REFERENCES public.credit_notes(id) ON DELETE RESTRICT,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
   CHECK (tax_minor = cgst_minor + sgst_minor + igst_minor + cess_minor),
   CHECK (total_minor = taxable_value_minor + tax_minor),
   CHECK ((status = 'ISSUED') = (issued_credit_note_id IS NOT NULL)),
-  CHECK ((status = 'ISSUED') = (approved_by IS NOT NULL AND approved_at IS NOT NULL))
+  CHECK ((status = 'ISSUED') = (approved_by IS NOT NULL AND approved_at IS NOT NULL)),
+  CHECK ((status = 'REJECTED') = (rejected_by IS NOT NULL AND rejected_at IS NOT NULL AND rejection_reason IS NOT NULL))
 );
 
 CREATE INDEX IF NOT EXISTS credit_note_drafts_status_created_idx
