@@ -176,8 +176,8 @@ export const financeAdminRoutes: FastifyPluginAsync<Options> = async (app, { dat
       await client.query('BEGIN');
       const actorId = await financeStaffActor(client, request.identity);
       if (!actorId) { await client.query('ROLLBACK'); return reply.code(403).send({ error: { code: 'STAFF_NOT_PROVISIONED', message: 'Staff account is not provisioned' } }); }
-      const source = await client.query<{ refund_amount: string; order_id: string; invoice_date: string; invoice_status: string }>(
-        \`SELECT rr.amount_minor::text AS refund_amount,rr.order_id,ti.invoice_date::text,ti.status AS invoice_status
+      const source = await client.query<{ refund_amount: string; order_id: string; return_request_id: string | null; invoice_date: string; invoice_status: string }>(
+        \`SELECT rr.amount_minor::text AS refund_amount,rr.order_id,rr.return_request_id,ti.invoice_date::text,ti.status AS invoice_status
          FROM public.refund_requests rr JOIN public.tax_invoices ti ON ti.order_id=rr.order_id
          WHERE rr.id=$1 AND ti.id=$2 AND rr.status='SUCCEEDED' AND rr.approved_by IS NOT NULL
          FOR SHARE OF rr,ti\`,
@@ -185,6 +185,7 @@ export const financeAdminRoutes: FastifyPluginAsync<Options> = async (app, { dat
       );
       const item = source.rows[0];
       if (!item || item.invoice_status !== 'ISSUED') { await client.query('ROLLBACK'); return reply.code(422).send({ error: { code: 'SETTLED_REFUND_AND_ISSUED_INVOICE_REQUIRED', message: 'A succeeded, approved refund and issued invoice are required' } }); }
+      if ((input.returnRequestId ?? null) !== item.return_request_id) { await client.query('ROLLBACK'); return reply.code(422).send({ error: { code: 'RETURN_REFUND_LINK_MISMATCH', message: 'The selected return request must match the refund request link' } }); }
       if (BigInt(item.refund_amount) !== BigInt(totalMinor)) { await client.query('ROLLBACK'); return reply.code(422).send({ error: { code: 'CREDIT_NOTE_AMOUNT_MISMATCH', message: 'Credit note total must equal the succeeded refund amount' } }); }
       if (input.issueDate < item.invoice_date || input.issueDate > new Date().toISOString().slice(0,10)) { await client.query('ROLLBACK'); return reply.code(422).send({ error: { code: 'INVALID_CREDIT_NOTE_DATE', message: 'Credit note date must be on or after the invoice date and not in the future' } }); }
       if (input.returnRequestId) {
