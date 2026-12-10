@@ -36,6 +36,25 @@ export const marketingAdminRoutes: FastifyPluginAsync<Options> = async (app, { d
     return reply.send({ data: result.rows });
   });
 
+  app.get('/segments', { preHandler: requirePermission(database, 'marketing.campaign.manage', globalScope) }, async (request, reply) => {
+    if (!database) return reply.code(503).send({ error: { code: 'MARKETING_UNAVAILABLE', message: 'Customer segments are unavailable' } });
+    try {
+      const result = await database.query(
+        `SELECT s.id, s.code, s.name, s.description, s.version,
+          count(m.customer_id)::int AS "memberCount"
+         FROM public.customer_segments s
+         LEFT JOIN public.customer_segment_members m ON m.segment_id=s.id
+         WHERE s.status='ACTIVE'
+         GROUP BY s.id
+         ORDER BY s.name LIMIT 200`,
+      );
+      return reply.send({ data: result.rows });
+    } catch (error) {
+      request.log.error({ err: error }, 'Active customer segment query failed');
+      return reply.code(503).send({ error: { code: 'MARKETING_UNAVAILABLE', message: 'Customer segments are unavailable' } });
+    }
+  });
+
   app.get('/campaigns', { preHandler: requirePermission(database, 'marketing.campaign.manage', globalScope) }, async (_request, reply) => {
     if (!database) return reply.code(503).send({ error: { code: 'MARKETING_UNAVAILABLE', message: 'Campaigns are unavailable' } });
     const result = await database.query(
