@@ -153,7 +153,6 @@ export const checkoutRoutes: FastifyPluginAsync<Options> = async (app, { databas
         taxCalculationComplete = false;
         blockers.push({ code: 'TAX_TREATMENT_NOT_CONFIGURED', message: 'Finance must activate an effective checkout tax policy before checkout can be priced' });
       }
-      blockers.push({ code: 'SHIPPING_RATE_UNAVAILABLE', message: 'A live courier serviceability and shipping-rate quote is required before checkout' });
       let amountBeforeShippingMinor: number | null = null;
       if (taxCalculationComplete) {
         const calculatedAmount = taxPolicy?.price_tax_mode === 'INCLUSIVE' ? subtotalMinor : subtotalMinor + taxMinor;
