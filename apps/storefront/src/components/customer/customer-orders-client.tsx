@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import './customer.css';
 
 type Order = { id: string; orderNumber: string; orderStatus: string; paymentStatus: string; grandTotalMinor: string; currency: string; createdAt: string; shipmentStatus?: string | null; trackingNumber?: string | null };
-type Detail = Order & { subtotalMinor: string; taxMinor: string; shippingMinor: string; shippingTaxMinor: string; items: Array<{ id: string; sku: string; productName: string; quantity: number; unitPriceMinor: string; lineTotalMinor: string; variantSnapshot: Record<string, unknown> }>; cancellation?: { status: string; reasonCode: string } | null; timeline: Array<{ type: string; fromStatus: string | null; toStatus: string | null; createdAt: string }>; addresses: Array<{ kind: string; address: Record<string, unknown> }>; returns: Array<{ returnNumber: string; status: string; reasonCode: string }> };
+type Detail = Order & { subtotalMinor: string; taxMinor: string; shippingMinor: string; shippingTaxMinor: string; items: Array<{ id: string; sku: string; productName: string; quantity: number; unitPriceMinor: string; lineTotalMinor: string; variantSnapshot: Record<string, unknown> }>; cancellation?: { status: string; reasonCode: string } | null; timeline: Array<{ type: string; fromStatus: string | null; toStatus: string | null; createdAt: string }>; addresses: Array<{ kind: string; address: Record<string, unknown> }>; returns: Array<{ returnNumber: string; status: string; reasonCode: string; items: Array<{ orderItemId: string; quantity: number }> }> };
 type Invoice = { invoiceNumber: string; invoiceDate: string; issuedAt: string; seller: Record<string, unknown>; buyer: Record<string, unknown>; placeOfSupply: string | null; currency: string; taxableValueMinor: string; cgstMinor: string; sgstMinor: string; igstMinor: string; cessMinor: string; discountMinor: string; shippingMinor: string; totalMinor: string; items: Array<{ description: string; hsnSac: string | null; quantity: number; unitPriceMinor: string; taxableValueMinor: string; gstRate: string; cgstMinor: string; sgstMinor: string; igstMinor: string; cessMinor: string; lineTotalMinor: string }> };
 type Envelope<T> = { data?: T; nextCursor?: string | null; error?: { message?: string } };
 const money = (minor: string, currency = 'INR') => new Intl.NumberFormat('en-IN', { style: 'currency', currency }).format(Number(minor) / 100);
@@ -28,6 +28,7 @@ export function CustomerOrdersClient() {
   const [busy, setBusy] = useState(false);
   const [cancelReason, setCancelReason] = useState('CHANGE_OF_MIND');
   const [returnReason, setReturnReason] = useState('OTHER');
+  const [returnQuantities, setReturnQuantities] = useState<Record<string, number>>({});
   const [notice, setNotice] = useState('');
   const [invoice, setInvoice] = useState<Invoice | null>(null);
   const [invoiceLoading, setInvoiceLoading] = useState(false);
@@ -42,7 +43,15 @@ export function CustomerOrdersClient() {
 
   async function open(id: string) {
     setError(''); setInvoice(null);
-    try { setSelected(await api<Detail>(`orders/${id}`)); }
+    try {
+      const detail = await api<Detail>(`orders/${id}`);
+      setSelected(detail);
+      const returned = new Map<string, number>();
+      for (const request of detail.returns.filter(item => !['REJECTED', 'CANCELLED'].includes(item.status))) {
+        for (const item of request.items ?? []) returned.set(item.orderItemId, (returned.get(item.orderItemId) ?? 0) + item.quantity);
+      }
+      setReturnQuantities(Object.fromEntries(detail.items.map(item => [item.id, Math.max(0, item.quantity - (returned.get(item.id) ?? 0)) > 0 ? 1 : 0])));
+    }
     catch (cause) { setError((cause as Error).message); }
   }
 
@@ -68,7 +77,9 @@ export function CustomerOrdersClient() {
     if (!selected || !selected.items.length) return;
     setBusy(true); setError(''); setNotice('');
     try {
-      const result = await api<{ returnNumber: string }>(`orders/${selected.id}/returns`, { method: 'POST', headers: { 'Idempotency-Key': `return-${crypto.randomUUID()}` }, body: JSON.stringify({ reason: returnReason, items: selected.items.map((item) => ({ orderItemId: item.id, quantity: 1 })) }) });
+      const items = selected.items.map(item => ({ orderItemId: item.id, quantity: returnQuantities[item.id] ?? 0 })).filter(item => item.quantity > 0);
+      if (!items.length) { setError('Choose at least one item quantity to return.'); setBusy(false); return; }
+      const result = await api<{ returnNumber: string }>(`orders/${selected.id}/returns`, { method: 'POST', headers: { 'Idempotency-Key': `return-${crypto.randomUUID()}` }, body: JSON.stringify({ reason: returnReason, items }) });
       setNotice(`Return request received: ${result.returnNumber}`); await open(selected.id);
     } catch (cause) { setError((cause as Error).message); }
     finally { setBusy(false); }
@@ -87,7 +98,22 @@ export function CustomerOrdersClient() {
       <h3>Order timeline</h3><ol>{selected.timeline.map((event, index) => <li key={index}>{event.type} · {new Date(event.createdAt).toLocaleString('en-IN')}</li>)}</ol>
       {selected.trackingNumber && <p>Tracking reference: {selected.trackingNumber}</p>}
       {selected.orderStatus !== 'CANCELLED' && selected.orderStatus !== 'CANCEL_REQUESTED' && !['DELIVERED','RETURNED'].includes(selected.orderStatus) && <div><label>Cancellation reason<select value={cancelReason} onChange={(e) => setCancelReason(e.target.value)}><option value="CHANGE_OF_MIND">Changed my mind</option><option value="WRONG_ITEM">Wrong item</option><option value="DUPLICATE_ORDER">Duplicate order</option><option value="DELIVERY_TIMELINE">Delivery timeline</option><option value="OTHER">Other</option></select></label><button type="button" className="admin-secondary-button" onClick={() => void submitCancellation()} disabled={busy}>Request cancellation</button></div>}
-      {selected.orderStatus === 'DELIVERED' && ['CAPTURED','PARTIALLY_REFUNDED'].includes(selected.paymentStatus) && <div><label>Return reason<select value={returnReason} onChange={(e) => setReturnReason(e.target.value)}><option value="DAMAGED">Damaged</option><option value="DEFECTIVE">Defective</option><option value="WRONG_ITEM">Wrong item</option><option value="NOT_AS_DESCRIBED">Not as described</option><option value="SIZE_OR_FIT">Size or fit</option><option value="OTHER">Other</option></select></label><button type="button" className="admin-secondary-button" onClick={() => void submitReturn()} disabled={busy}>Request return (one of each item)</button></div>}
+      {selected.orderStatus === 'DELIVERED' && ['CAPTURED','PARTIALLY_REFUNDED'].includes(selected.paymentStatus) && <div>
+        <h3>Request a return</h3>
+        {selected.items.map(item => {
+          const returned = selected.returns.filter(request => !['REJECTED', 'CANCELLED'].includes(request.status))
+            .flatMap(request => request.items ?? []).filter(returnItem => returnItem.orderItemId === item.id)
+            .reduce((sum, returnItem) => sum + returnItem.quantity, 0);
+          const remaining = Math.max(0, item.quantity - returned);
+          return <label key={item.id}>{item.productName} · {item.sku} — {remaining} remaining
+            <input type="number" min={0} max={remaining} step={1} value={returnQuantities[item.id] ?? 0}
+              onChange={event => setReturnQuantities(state => ({ ...state, [item.id]: Math.min(remaining, Math.max(0, Number(event.target.value) || 0)) }))} disabled={remaining === 0} />
+          </label>;
+        })}
+        <label>Return reason<select value={returnReason} onChange={(e) => setReturnReason(e.target.value)}><option value="DAMAGED">Damaged</option><option value="DEFECTIVE">Defective</option><option value="WRONG_ITEM">Wrong item</option><option value="NOT_AS_DESCRIBED">Not as described</option><option value="SIZE_OR_FIT">Size or fit</option><option value="OTHER">Other</option></select></label>
+        <button type="button" className="admin-secondary-button" onClick={() => void submitReturn()} disabled={busy || !selected.items.some(item => (returnQuantities[item.id] ?? 0) > 0)}>Submit selected return quantities</button>
+        <p className="admin-hint">Available quantities exclude items in active return requests. Return approval remains subject to staff review and the published returns policy.</p>
+      </div>}
       {invoice && <section className="customer-invoice" aria-label="Tax invoice"><div className="admin-title-row"><div><p className="eyebrow">TAX INVOICE</p><h3>{invoice.invoiceNumber}</h3><p>{invoice.invoiceDate} · Issued {new Date(invoice.issuedAt).toLocaleString('en-IN')}</p></div><button type="button" className="admin-secondary-button" onClick={() => window.print()}>Print invoice</button></div>
         <div className="admin-grid"><div><h4>Seller</h4>{Object.entries(invoice.seller).map(([key, value]) => <p key={key}><strong>{key}:</strong> {String(value ?? '—')}</p>)}</div><div><h4>Buyer</h4>{Object.entries(invoice.buyer).map(([key, value]) => <p key={key}><strong>{key}:</strong> {String(value ?? '—')}</p>)}</div></div>
         {invoice.placeOfSupply && <p>Place of supply: {invoice.placeOfSupply}</p>}
