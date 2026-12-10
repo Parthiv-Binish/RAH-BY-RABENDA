@@ -17,7 +17,7 @@ Do not substitute non-commercial community datasets in this commercial store. Th
 Set these environment variables in a trusted operator environment (never commit the key):
 
 - `DATAGOVINDIA_API_KEY`: API key issued by data.gov.in.
-- `OGD_PINCODE_RESOURCE_ID`: optional resource UUID; defaults to the published resource UUID `5c2f62fe-5afa-4119-a499-fec9d604d5bd`.
+- `OGD_PINCODE_RESOURCE_ID`: current resource UUID shown by the official OGD resource page. The importer deliberately requires this value rather than assuming an older cached resource identifier is still active.
 - `DATABASE_URL_UNPOOLED`: direct Neon connection string for the intended import branch; alternatively use `DATABASE_URL` if it is a direct connection.
 - `DATABASE_SSL=true` when connecting to Neon.
 
