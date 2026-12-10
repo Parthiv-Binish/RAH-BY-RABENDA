@@ -12,13 +12,13 @@ RUN pnpm install --frozen-lockfile
 COPY . .
 
 FROM workspace AS api
-RUN pnpm --filter @rah/api build
+RUN pnpm --filter @rah/contracts build && pnpm --filter @rah/api build
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=4000
 EXPOSE 4000
 CMD ["pnpm", "--filter", "@rah/api", "start"]
 
 FROM workspace AS storefront
-RUN pnpm --filter @rah/storefront build
+RUN pnpm --filter @rah/contracts build && pnpm --filter @rah/storefront build
 ENV NODE_ENV=production HOSTNAME=0.0.0.0 PORT=3000
 EXPOSE 3000
 CMD ["pnpm", "--filter", "@rah/storefront", "start"]
