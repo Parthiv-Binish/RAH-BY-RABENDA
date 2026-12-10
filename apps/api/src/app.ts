@@ -31,6 +31,7 @@ import { adminOrderRoutes } from './modules/orders/admin-routes.js';
 import { customerSupportRoutes } from './modules/support/customer-routes.js';
 import { supportAdminRoutes } from './modules/support/admin-routes.js';
 import { inventoryAdminRoutes } from './modules/inventory/admin-routes.js';
+import { operationsAdminRoutes } from './modules/inventory/operations-routes.js';
 
 export async function buildApp(): Promise<FastifyInstance> {
   const app = Fastify({
@@ -78,6 +79,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(returnAdminRoutes, { prefix: '/api/v1/admin/returns', database });
   await app.register(shipmentAdminRoutes, { prefix: '/api/v1/admin/shipments', database });
   await app.register(inventoryAdminRoutes, { prefix: '/api/v1/admin/inventory', database });
+  await app.register(operationsAdminRoutes, { prefix: '/api/v1/admin/operations', database });
   await app.register(adminOrderRoutes, { prefix: '/api/v1/admin/orders', database });
   await app.register(checkoutPricingPolicyRoutes, { prefix: '/api/v1/admin/checkout-pricing', database });
   await app.register(warehouseShippingProfileRoutes, { prefix: '/api/v1/admin/warehouses', database });
