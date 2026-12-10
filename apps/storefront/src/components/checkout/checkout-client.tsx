@@ -182,7 +182,7 @@ export function CheckoutClient() {
         {quote && <p>Shipping quote received <strong>{money(Number((quote as { totalShippingDueMinor?: number }).totalShippingDueMinor ?? 0))}</strong></p>}
         {preflight && <div className="checkout-blockers"><h3>Checkout validation</h3>{blockers.length ? <ul>{blockers.map((item, index) => <li key={item.code ?? index}>{item.message}</li>)}</ul> : <p>All preflight checks passed.</p>}</div>}
         <button className="primary-link" type="button" onClick={placeOrder} disabled={busy || !canPlaceOrder || !quote}>{busy ? 'PROCESSING…' : 'PLACE ORDER'}</button>
-        <p className="product-note">Online payment is not enabled. No payment will be collected on this page.</p>
+        <p className="product-note">Order placement is disabled until a payment provider is configured. No payment will be collected on this page.</p>
       </aside>
     </div> : <div className="empty-state"><h2>Your bag is empty.</h2><p>Explore the collection before checking out.</p><Link className="primary-link" href="/collections/men">CONTINUE SHOPPING ↗</Link></div>}
   </section>;
