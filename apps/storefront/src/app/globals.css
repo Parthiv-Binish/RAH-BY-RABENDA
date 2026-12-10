@@ -154,3 +154,10 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{ou
 .loading-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;padding:0 5vw 80px}.loading-card{display:grid;gap:12px}.loading-card div{height:320px;background:linear-gradient(100deg,#e8e4dc 20%,#f0ede7 40%,#e8e4dc 60%);background-size:200% 100%;animation:rah-shimmer 1.4s ease-in-out infinite}.loading-card span{height:10px;width:65%;background:#e8e4dc}.loading-card span:last-child{width:38%}
 @keyframes rah-shimmer{to{background-position:-200% 0}}
 @media(max-width:600px){.loading-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.loading-card div{height:230px}.loading-card:last-child{display:none}}
+
+
+.admin-media-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 1rem; margin-top: 1rem; }
+.admin-media-grid > article { min-width: 0; }
+.admin-media-grid .admin-form-row { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.75rem; }
+.admin-media-grid .admin-form-row button { flex: 1 1 auto; }
+@media (max-width: 640px) { .admin-media-grid { grid-template-columns: 1fr; } }
