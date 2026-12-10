@@ -85,6 +85,25 @@ export const privacyAdminRoutes: FastifyPluginAsync<Options> = async (app, { dat
     }
   });
 
+  app.get('/staff', {
+    preHandler: requirePermission(database, 'privacy.request.manage', globalScope),
+  }, async (_request, reply) => {
+    if (!database) return reply.code(503).send({ error: { code: 'PRIVACY_UNAVAILABLE', message: 'Staff directory is unavailable' } });
+    try {
+      const result = await database.query(
+        `SELECT u.id, sp.employee_code AS "employeeCode", sp.department, sp.job_title AS "jobTitle"
+         FROM public.app_users u
+         JOIN public.staff_profiles sp ON sp.user_id = u.id AND sp.status = 'ACTIVE'
+         WHERE u.user_type = 'STAFF' AND u.status = 'ACTIVE'
+         ORDER BY sp.employee_code LIMIT 200`,
+      );
+      return reply.send({ data: result.rows });
+    } catch (error) {
+      reply.log.error({ err: error }, 'Privacy case assignee directory query failed');
+      return reply.code(503).send({ error: { code: 'PRIVACY_UNAVAILABLE', message: 'Staff directory is unavailable' } });
+    }
+  });
+
   async function getStaffActor(client: PoolClient, issuer: string, subject: string): Promise<string> {
     const actor = await client.query<{ id: string }>(
       "SELECT id FROM public.app_users WHERE auth_issuer = $1 AND auth_subject = $2 AND user_type = 'STAFF' AND status = 'ACTIVE' LIMIT 1",
