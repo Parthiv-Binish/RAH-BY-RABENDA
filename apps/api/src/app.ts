@@ -32,6 +32,7 @@ import { customerSupportRoutes } from './modules/support/customer-routes.js';
 import { supportAdminRoutes } from './modules/support/admin-routes.js';
 import { inventoryAdminRoutes } from './modules/inventory/admin-routes.js';
 import { operationsAdminRoutes } from './modules/inventory/operations-routes.js';
+import { auditAdminRoutes } from './modules/audit/admin-routes.js';
 
 export async function buildApp(): Promise<FastifyInstance> {
   const app = Fastify({
@@ -89,6 +90,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(customerConsentRoutes, { prefix: '/api/v1/customer/consent', database });
   await app.register(privacyRequestRoutes, { prefix: '/api/v1/privacy/requests', database });
   await app.register(privacyAdminRoutes, { prefix: '/api/v1/admin/privacy', database });
+  await app.register(auditAdminRoutes, { prefix: '/api/v1/admin/audit', database });
 
   app.get('/health/live', async () => ({ status: 'ok', service: 'rah-api', timestamp: new Date().toISOString() }));
   app.get('/health/ready', async (_request, reply) => {
