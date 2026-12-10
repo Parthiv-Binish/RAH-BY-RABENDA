@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 
 type PrivacyRequest = { requestNumber: string; requestType: string; status: string; verificationStatus: string; receivedAt: string; resolvedAt: string | null };
@@ -15,7 +15,7 @@ export function PrivacyPreferencesClient() {
   const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState('');
 
-  async function load() {
+  const load = useCallback(async () => {
     setLoading(true);
     try {
       const session = await fetch('/api/auth/session', { cache: 'no-store' });
@@ -28,11 +28,11 @@ export function PrivacyPreferencesClient() {
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Could not load privacy requests.');
     } finally { setLoading(false); }
-  }
+  }, [router]);
 
-  useEffect(() => { void load(); }, []);
+  useEffect(() => { void load(); }, [load]);
 
-  async function submit(event: React.FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSubmitting(true);
     setMessage('');
