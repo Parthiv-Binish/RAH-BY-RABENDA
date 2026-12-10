@@ -8,8 +8,9 @@ type Options = { database: Pool | null };
 const globalScope = () => ({ type: 'GLOBAL' as const });
 const warehouseScope = (request: { body?: unknown; params?: unknown }) => {
   const body = request.body as { warehouseId?: string; sourceWarehouseId?: string; destinationWarehouseId?: string } | undefined;
+  const query = request.query as { warehouseId?: string } | undefined;
   const params = request.params as { warehouseId?: string } | undefined;
-  const id = body?.warehouseId ?? body?.sourceWarehouseId ?? body?.destinationWarehouseId ?? params?.warehouseId;
+  const id = body?.warehouseId ?? body?.sourceWarehouseId ?? body?.destinationWarehouseId ?? query?.warehouseId ?? params?.warehouseId;
   return id ? { type: 'WAREHOUSE' as const, id } : globalScope();
 
 };
@@ -326,6 +327,56 @@ export const operationsAdminRoutes: FastifyPluginAsync<Options> = async (app, { 
       }catch(error){await client.query('ROLLBACK').catch(()=>undefined);request.log.error({err:error},'Cycle count approval failed');return reply.code(500).send({error:{code:'CYCLE_COUNT_APPROVE_FAILED',message:'Could not approve cycle count'}});}
       finally{client.release();}
     });
+
+  app.get('/transfers', {preHandler:requirePermission(database,'inventory.transfer',warehouseScope)}, async(request,reply)=>{
+    if(!database)return reply.code(503).send({error:{code:'INVENTORY_UNAVAILABLE',message:'Transfers are unavailable'}});
+    const query=z.strictObject({warehouseId:uuid}).safeParse(request.query);
+    if(!query.success)return reply.code(400).send({error:{code:'VALIDATION_ERROR',message:'A warehouse scope is required'}});
+    const result=await database.query(
+      `SELECT st.id,st.transfer_number AS "transferNumber",st.status,st.created_at AS "createdAt",
+        sw.code AS "sourceWarehouseCode",sw.name AS "sourceWarehouseName",
+        dw.code AS "destinationWarehouseCode",dw.name AS "destinationWarehouseName",
+        st.requested_by AS "requestedBy",st.approved_by AS "dispatchedBy",
+        COALESCE(json_agg(json_build_object('variantId',sti.variant_id,'quantity',sti.quantity,'receivedQuantity',sti.received_quantity)) FILTER (WHERE sti.id IS NOT NULL),'[]'::json) AS items
+       FROM public.stock_transfers st JOIN public.warehouses sw ON sw.id=st.source_warehouse_id
+       JOIN public.warehouses dw ON dw.id=st.destination_warehouse_id
+       LEFT JOIN public.stock_transfer_items sti ON sti.transfer_id=st.id
+       WHERE st.source_warehouse_id=$1 OR st.destination_warehouse_id=$1
+       GROUP BY st.id,sw.code,sw.name,dw.code,dw.name ORDER BY st.created_at DESC LIMIT 100`,
+      [query.data.warehouseId]);
+    return reply.send({data:result.rows});
+  });
+
+  app.get('/cycle-counts', {preHandler:requirePermission(database,'inventory.read',warehouseScope)}, async(request,reply)=>{
+    if(!database)return reply.code(503).send({error:{code:'INVENTORY_UNAVAILABLE',message:'Cycle counts are unavailable'}});
+    const query=z.strictObject({warehouseId:uuid}).safeParse(request.query);
+    if(!query.success)return reply.code(400).send({error:{code:'VALIDATION_ERROR',message:'A warehouse scope is required'}});
+    const result=await database.query(
+      `SELECT sc.id,sc.count_number AS "countNumber",sc.status,sc.created_at AS "createdAt",
+        sc.submitted_by AS "submittedBy",sc.approved_by AS "approvedBy",w.code AS "warehouseCode",w.name AS "warehouseName",
+        COUNT(sci.id)::int AS "itemCount",
+        COALESCE(json_agg(json_build_object('variantId',sci.variant_id,'systemQuantity',sci.system_qty,'countedQuantity',sci.counted_qty,'reasonCode',sci.reason_code)) FILTER (WHERE sci.id IS NOT NULL),'[]'::json) AS items
+       FROM public.stock_counts sc JOIN public.warehouses w ON w.id=sc.warehouse_id
+       LEFT JOIN public.stock_count_items sci ON sci.stock_count_id=sc.id
+       WHERE sc.warehouse_id=$1 GROUP BY sc.id,w.code,w.name ORDER BY sc.created_at DESC LIMIT 100`,
+      [query.data.warehouseId]);
+    return reply.send({data:result.rows});
+  });
+
+  app.get('/goods-receipts', {preHandler:requirePermission(database,'production.order.manage',globalScope)}, async(request,reply)=>{
+    if(!database)return reply.code(503).send({error:{code:'PROCUREMENT_UNAVAILABLE',message:'Goods receipts are unavailable'}});
+    const result=await database.query(
+      `SELECT gr.id,gr.receipt_number AS "receiptNumber",gr.status,gr.received_at AS "receivedAt",
+        po.po_number AS "purchaseOrderNumber",w.code AS "warehouseCode",w.name AS "warehouseName",
+        COALESCE(json_agg(json_build_object('variantId',poi.variant_id,'receivedQuantity',gri.received_qty,'acceptedQuantity',gri.accepted_qty,'rejectedQuantity',gri.rejected_qty)) FILTER (WHERE gri.id IS NOT NULL),'[]'::json) AS items
+       FROM public.goods_receipts gr JOIN public.purchase_orders po ON po.id=gr.purchase_order_id
+       JOIN public.warehouses w ON w.id=gr.warehouse_id
+       LEFT JOIN public.goods_receipt_items gri ON gri.goods_receipt_id=gr.id
+       LEFT JOIN public.purchase_order_items poi ON poi.id=gri.purchase_order_item_id
+       GROUP BY gr.id,po.po_number,w.code,w.name ORDER BY gr.received_at DESC LIMIT 100`);
+    return reply.send({data:result.rows});
+  });
+
   app.get('/purchase-orders', {preHandler:requirePermission(database,'procurement.purchase_order.read',globalScope)}, async(request,reply)=>{
     if(!database)return reply.code(503).send({error:{code:'PROCUREMENT_UNAVAILABLE',message:'Purchase orders are unavailable'}});
     const result=await database.query(
