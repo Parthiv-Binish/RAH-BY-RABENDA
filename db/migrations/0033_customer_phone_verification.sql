@@ -6,7 +6,7 @@ CREATE TABLE IF NOT EXISTS public.customer_phone_verification_challenges (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   customer_id uuid NOT NULL REFERENCES public.app_users(id) ON DELETE RESTRICT,
   address_id uuid NOT NULL REFERENCES public.customer_addresses(id) ON DELETE RESTRICT,
-  phone_e164 text NOT NULL CHECK (phone_e164 ~ '^\\+[1-9][0-9]{7,14}$'),
+  phone_e164 text NOT NULL CHECK (phone_e164 ~ '^[+][1-9][0-9]{7,14}$'),
   code_hmac text NOT NULL CHECK (code_hmac ~ '^[0-9a-f]{64}$'),
   attempts smallint NOT NULL DEFAULT 0 CHECK (attempts BETWEEN 0 AND 5),
   expires_at timestamptz NOT NULL,
@@ -15,14 +15,14 @@ CREATE TABLE IF NOT EXISTS public.customer_phone_verification_challenges (
   CHECK (expires_at > created_at)
 );
 CREATE OR REPLACE FUNCTION app_private.reset_customer_phone_verification()
-RETURNS trigger LANGUAGE plpgsql AS $
+RETURNS trigger LANGUAGE plpgsql AS $function$
 BEGIN
   IF NEW.phone IS DISTINCT FROM OLD.phone THEN
     NEW.phone_verified_at := NULL;
   END IF;
   RETURN NEW;
 END;
-$;
+$function$;
 DROP TRIGGER IF EXISTS customer_phone_verification_reset ON public.customer_addresses;
 CREATE TRIGGER customer_phone_verification_reset
   BEFORE UPDATE OF phone ON public.customer_addresses
