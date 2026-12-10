@@ -47,7 +47,7 @@ export const staffAdminRoutes:FastifyPluginAsync<Options>=async(app,{database})=
       return reply.code(500).send({error:{code:'STAFF_PROVISION_FAILED',message:'Could not provision staff identity'}});
     }finally{client.release();}
   });
-  app.get('/staff',{preHandler:guard},async(request,reply)=>{
+  app.get('/staff',{preHandler:guard},async(_request,reply)=>{
     if(!database)return reply.code(503).send({error:{code:'STAFF_ADMIN_UNAVAILABLE',message:'Staff directory is unavailable'}});
     const result=await database.query(
       `SELECT u.id,u.status AS "accountStatus",sp.employee_code AS "employeeCode",sp.department,sp.job_title AS "jobTitle",sp.status AS "staffStatus",u.created_at AS "createdAt",
