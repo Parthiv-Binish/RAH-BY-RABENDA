@@ -34,7 +34,7 @@ export const reportingRoutes:FastifyPluginAsync<Options>=async(app,{database})=>
    return reply.send({data:{range:parsed.data,summary:summary.rows[0],daily:daily.rows,channels:channels.rows,topProducts:topProducts.rows,statuses:statuses.rows}});
   }catch(error){request.log.error({err:error},'Sales report query failed');return reply.code(503).send({error:{code:'REPORTS_UNAVAILABLE',message:'Sales reports are unavailable'}});}
  });
- app.get('/inventory',{preHandler:guard},async(request,reply)=>{
+ app.get('/inventory',{preHandler:guard},async(_request,reply)=>{
   if(!database)return reply.code(503).send({error:{code:'REPORTS_UNAVAILABLE',message:'Inventory reports are unavailable'}});
   try{
    const [summary,warehouses,lowStock,movements]=await Promise.all([
