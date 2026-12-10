@@ -7,6 +7,7 @@ export const dynamic = 'force-dynamic';
 type RouteContext = { params: Promise<{ path: string[] }> };
 const apiPrefixes: Record<string, string> = {
   cart: '/api/v1/cart',
+  locations: '/api/v1/master/postal-codes',
   addresses: '/api/v1/customer/addresses',
   checkout: '/api/v1/checkout',
   orders: '/api/v1/orders',
@@ -76,4 +77,5 @@ async function proxy(request: NextRequest, context: RouteContext, method: string
 export const GET = (request: NextRequest, context: RouteContext) => proxy(request, context, 'GET');
 export const POST = (request: NextRequest, context: RouteContext) => proxy(request, context, 'POST');
 export const PATCH = (request: NextRequest, context: RouteContext) => proxy(request, context, 'PATCH');
+export const PUT = (request: NextRequest, context: RouteContext) => proxy(request, context, 'PUT');
 export const DELETE = (request: NextRequest, context: RouteContext) => proxy(request, context, 'DELETE');
