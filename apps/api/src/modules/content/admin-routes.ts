@@ -13,7 +13,7 @@ const homepageSchema=z.strictObject({
  primaryCtaLabel:z.string().trim().min(2).max(40),
  primaryCtaHref:z.string().trim().regex(/^\/(?!\/)[a-zA-Z0-9/_?=&#%-]*$/).max(240),
  secondaryCtaLabel:z.string().trim().max(40),
- secondaryCtaHref:z.string().trim().regex(/^\/(?!\/)[a-zA-Z0-9/_?=&%-]*$/).max(240),
+ secondaryCtaHref:z.string().trim().regex(/^\/(?!\/)[a-zA-Z0-9/_?=&#%-]*$/).max(240),
  storyTitle:z.string().trim().min(3).max(120),
  storyDescription:z.string().trim().min(10).max(500),
 });
@@ -41,7 +41,6 @@ export const contentAdminRoutes:FastifyPluginAsync<Options>=async(app,{database}
   if(!database||!request.identity)return reply.code(503).send({error:{code:'CONTENT_UNAVAILABLE',message:'Content authoring is unavailable'}});
   const parsed=homepageSchema.safeParse(request.body);
   if(!parsed.success)return reply.code(400).send({error:{code:'VALIDATION_ERROR',message:'Homepage content is invalid'}});
-  if(!parsed.data.announcementEnabled&&parsed.data.announcementText.trim()) { /* retained text is allowed for later reactivation */ }
   const client=await database.connect();
   try{
    await client.query('BEGIN');
