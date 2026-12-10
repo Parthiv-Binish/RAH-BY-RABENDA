@@ -4,7 +4,8 @@ import { createClient } from 'redis';
 type LimitResult = { allowed: true } | { allowed: false; available: true; retryAfterSeconds: number } | { allowed: false; available: false };
 type Counter = { count: number; resetAt: number };
 const memory = new Map<string, Counter>();
-type StorefrontRedisClient = ReturnType<typeof createClient<{}, {}, {}, 3, {}>>;
+type EmptyRedisExtensions = Record<string, never>;
+type StorefrontRedisClient = ReturnType<typeof createClient<EmptyRedisExtensions, EmptyRedisExtensions, EmptyRedisExtensions, 3, EmptyRedisExtensions>>;
 let redisClient: StorefrontRedisClient | undefined;
 let redisConnectPromise: Promise<void> | undefined;
 
@@ -28,7 +29,7 @@ async function getRedisClient(): Promise<StorefrontRedisClient> {
   const url = process.env.REDIS_URL;
   if (!url) throw new Error('REDIS_URL is required for production storefront authentication limits');
   if (!redisClient) {
-    const client = createClient<{}, {}, {}, 3, {}>({ url, socket: { connectTimeout: 2_000 }, disableOfflineQueue: true });
+    const client = createClient<EmptyRedisExtensions, EmptyRedisExtensions, EmptyRedisExtensions, 3, EmptyRedisExtensions>({ url, socket: { connectTimeout: 2_000 }, disableOfflineQueue: true });
     client.on('error', () => undefined);
     redisClient = client;
     redisConnectPromise = client.connect().then(() => undefined).catch((error: unknown) => {
