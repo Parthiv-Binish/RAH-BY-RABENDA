@@ -19,6 +19,9 @@ export const environmentSchema = z.object({
   DATABASE_URL_UNPOOLED: z.preprocess((value) => value === '' ? undefined : value, z.string().min(1).optional()),
   DATABASE_SSL: z.enum(['true','false']).default('false').transform((value) => value === 'true'),
   REDIS_URL: optionalEnvUrl,
+  NOTIFICATION_SERVICE_URL: optionalEnvUrl,
+  NOTIFICATION_SERVICE_TOKEN: optionalEnvString,
+  CUSTOMER_OTP_HMAC_SECRET: optionalEnvString,
   PAYMENTS_ENABLED: z.enum(['true','false']).default('false').transform((value) => value === 'true'),
   MANUAL_SHIPPING_FEE_MINOR: z.preprocess((value) => value === '' ? undefined : value, z.coerce.number().int().min(0).max(100_000_000).optional()),
   MANUAL_SHIPPING_SERVICE_CODE: z.string().min(1).max(40).default('MANUAL_STANDARD'),
@@ -40,6 +43,15 @@ export const environmentSchema = z.object({
   const oidcValues = [value.OIDC_ISSUER_URL, value.OIDC_JWKS_URL, value.OIDC_AUDIENCE];
   if (oidcValues.some(Boolean) && !oidcValues.every(Boolean)) {
     context.addIssue({ code: 'custom', path: ['OIDC_ISSUER_URL'], message: 'Issuer, JWKS URL and audience must be configured together' });
+  }
+  if (Boolean(value.NOTIFICATION_SERVICE_URL) !== Boolean(value.NOTIFICATION_SERVICE_TOKEN)) {
+    context.addIssue({ code: 'custom', path: ['NOTIFICATION_SERVICE_URL'], message: 'Notification service URL and token must be configured together' });
+  }
+  if (value.NOTIFICATION_SERVICE_URL && (value.NOTIFICATION_SERVICE_TOKEN?.length ?? 0) < 32) {
+    context.addIssue({ code: 'custom', path: ['NOTIFICATION_SERVICE_TOKEN'], message: 'Notification service token must contain at least 32 characters' });
+  }
+  if (value.NODE_ENV === 'production' && (!value.CUSTOMER_OTP_HMAC_SECRET || value.CUSTOMER_OTP_HMAC_SECRET.length < 32)) {
+    context.addIssue({ code: 'custom', path: ['CUSTOMER_OTP_HMAC_SECRET'], message: 'A 32-character OTP HMAC secret is required in production' });
   }
   if (value.PAYMENTS_ENABLED && (!value.RAZORPAY_KEY_ID || !value.RAZORPAY_KEY_SECRET || !value.RAZORPAY_WEBHOOK_SECRET)) {
     context.addIssue({ code: 'custom', path: ['PAYMENTS_ENABLED'], message: 'Payment activation requires Razorpay key ID, key secret and webhook secret' });

@@ -8,6 +8,7 @@ describe('customer API path allowlist', () => {
     expect(resolveCustomerApiPath(['payments', 'razorpay', 'orders', '00000000-0000-4000-8000-000000000000'])).toBe('/api/v1/payments/razorpay/orders/00000000-0000-4000-8000-000000000000');
     expect(resolveCustomerApiPath(['payments', 'razorpay', 'verify'])).toBe('/api/v1/payments/razorpay/verify');
     expect(resolveCustomerApiPath(['locations'])).toBe('/api/v1/master/postal-codes');
+    expect(resolveCustomerApiPath(['verification', 'phone', 'request'])).toBe('/api/v1/customer/verification/phone/request');
   });
 
   it('rejects unsupported namespaces and path traversal segments', () => {

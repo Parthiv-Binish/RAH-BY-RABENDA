@@ -2,7 +2,7 @@ import { createRemoteJWKSet, jwtVerify } from 'jose';
 import type { preHandlerAsyncHookHandler } from 'fastify';
 import { config } from '../../config.js';
 
-export type VerifiedIdentity = { subject: string; issuer: string; amr: string[]; acr: string | null };
+export type VerifiedIdentity = { subject: string; issuer: string; amr: string[]; acr: string | null; email?: string; emailVerified?: boolean };
 let remoteJwks: ReturnType<typeof createRemoteJWKSet> | undefined;
 
 export const requireIdentity: preHandlerAsyncHookHandler = async (request, reply) => {
@@ -23,7 +23,9 @@ export const requireIdentity: preHandlerAsyncHookHandler = async (request, reply
     if (!payload.sub) throw new Error('Token subject missing');
     const amr = Array.isArray(payload.amr) ? payload.amr.filter((value): value is string => typeof value === 'string') : [];
     const acr = typeof payload.acr === 'string' ? payload.acr : null;
-    request.identity = { subject: payload.sub, issuer: config.OIDC_ISSUER_URL, amr, acr };
+    const email = typeof payload.email === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(payload.email) ? payload.email : undefined;
+    const emailVerified = payload.email_verified === true;
+    request.identity = { subject: payload.sub, issuer: config.OIDC_ISSUER_URL, amr, acr, ...(email ? { email } : {}), emailVerified };
   } catch {
     return reply.code(401).send({ error: { code: 'INVALID_TOKEN', message: 'Authentication token is invalid or expired' } });
   }

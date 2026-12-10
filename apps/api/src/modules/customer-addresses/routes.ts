@@ -38,7 +38,7 @@ export const customerAddressRoutes: FastifyPluginAsync<Options> = async (app, { 
       `SELECT id, address_type AS "addressType", recipient_name AS "recipientName", phone,
         line1, line2, landmark, pc.code AS "postalCode", po.name AS "postOffice",
         c.name AS country, s.name AS state, d.name AS district, ci.name AS city,
-        is_default_shipping AS "isDefaultShipping", is_default_billing AS "isDefaultBilling"
+        is_default_shipping AS "isDefaultShipping", is_default_billing AS "isDefaultBilling", phone_verified_at AS "phoneVerifiedAt"
        FROM public.customer_addresses a
        JOIN public.postal_codes pc ON pc.id = a.postal_code_id
        JOIN public.post_offices po ON po.id = a.post_office_id
@@ -95,7 +95,7 @@ export const customerAddressRoutes: FastifyPluginAsync<Options> = async (app, { 
          RETURNING id, address_type AS "addressType", recipient_name AS "recipientName", phone,
            line1, line2, landmark, locality_snapshot AS locality, city_snapshot AS city,
            district_snapshot AS district, state_snapshot AS state,
-           is_default_shipping AS "isDefaultShipping", is_default_billing AS "isDefaultBilling"`,
+           is_default_shipping AS "isDefaultShipping", is_default_billing AS "isDefaultBilling", phone_verified_at AS "phoneVerifiedAt"`,
         [customerId, parsed.data.addressType, parsed.data.recipientName, parsed.data.phone, parsed.data.line1,
           parsed.data.line2 ?? null, parsed.data.landmark ?? null, place.postal_code_id, place.post_office_id,
           place.locality, place.city, place.district, place.state, place.country_id,

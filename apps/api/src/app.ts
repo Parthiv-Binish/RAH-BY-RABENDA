@@ -37,6 +37,7 @@ import { auditAdminRoutes } from './modules/audit/admin-routes.js';
 import { marketingAdminRoutes } from './modules/marketing/admin-routes.js';
 import { posAdminRoutes } from './modules/pos/admin-routes.js';
 import { financeAdminRoutes } from './modules/finance/admin-routes.js';
+import { customerPhoneVerificationRoutes } from './modules/identity/phone-verification-routes.js';
 
 export async function buildApp(): Promise<FastifyInstance> {
   const app = Fastify({
@@ -69,6 +70,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(productMediaAdminRoutes, { prefix: '/api/v1/admin/catalogue', database });
   await app.register(cartRoutes, { prefix: '/api/v1/cart', database });
   await app.register(customerAddressRoutes, { prefix: '/api/v1/customer/addresses', database });
+  await app.register(customerPhoneVerificationRoutes, { prefix: '/api/v1/customer/verification', database });
   await app.register(checkoutRoutes, { prefix: '/api/v1/checkout', database, paymentsEnabled: config.PAYMENTS_ENABLED });
   // Payment endpoints are not mounted until the business deliberately enables and configures a provider.
   if (config.PAYMENTS_ENABLED) {

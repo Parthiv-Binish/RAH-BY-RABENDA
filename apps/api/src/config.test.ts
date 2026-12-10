@@ -10,6 +10,7 @@ const validProductionEnvironment = {
   OIDC_ISSUER_URL: 'https://identity.example.test',
   OIDC_JWKS_URL: 'https://identity.example.test/.well-known/jwks.json',
   OIDC_AUDIENCE: 'rah-api',
+  CUSTOMER_OTP_HMAC_SECRET: 'a'.repeat(64),
 };
 
 describe('production environment requirements', () => {
@@ -37,6 +38,15 @@ describe('production environment requirements', () => {
     expect(result.success).toBe(false);
     if (!result.success) {
       expect(result.error.issues.some((issue) => issue.path[0] === 'OIDC_ISSUER_URL')).toBe(true);
+    }
+  });
+
+  it('rejects a missing production OTP HMAC secret', () => {
+    const { CUSTOMER_OTP_HMAC_SECRET: _secret, ...environment } = validProductionEnvironment;
+    const result = environmentSchema.safeParse(environment);
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error.issues.some((issue) => issue.path[0] === 'CUSTOMER_OTP_HMAC_SECRET')).toBe(true);
     }
   });
 

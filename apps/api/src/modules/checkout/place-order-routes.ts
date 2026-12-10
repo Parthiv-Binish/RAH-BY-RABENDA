@@ -67,9 +67,9 @@ export const placeOrderRoutes: FastifyPluginAsync<Options> = async (app, { datab
 
       const addressIds = [...new Set([parsed.data.shippingAddressId, parsed.data.billingAddressId ?? parsed.data.shippingAddressId])];
       const addresses = await client.query<{
-        id: string; stateId: string; postalCode: string; snapshot: Record<string, unknown>;
+        id: string; stateId: string; postalCode: string; phoneVerifiedAt: Date | null; snapshot: Record<string, unknown>;
       }>(
-        `SELECT a.id, s.id AS "stateId", pc.code AS "postalCode",
+        `SELECT a.id, s.id AS "stateId", pc.code AS "postalCode", a.phone_verified_at AS "phoneVerifiedAt",
           jsonb_build_object(
             'recipientName', a.recipient_name, 'phone', a.phone,
             'line1', a.line1, 'line2', a.line2, 'landmark', a.landmark,
@@ -239,6 +239,20 @@ export const placeOrderRoutes: FastifyPluginAsync<Options> = async (app, { datab
       );
       if (!usedQuote.rows[0]) throw new PlaceOrderError(409, 'SHIPPING_QUOTE_ALREADY_USED', 'Shipping quote was already used');
       const responseBody = { data: { id: created.id, orderNumber: created.orderNumber, totals, paymentStatus: 'PENDING', orderStatus: 'PLACED' } };
+      if (request.identity.emailVerified && request.identity.email) {
+        await client.query(
+          "INSERT INTO public.notification_outbox (channel, recipient, template_code, payload, idempotency_key) VALUES ('EMAIL',$1,'ORDER_PLACED',$2::jsonb,$3)",
+          [request.identity.email, JSON.stringify({ orderNumber: created.orderNumber, amountMinor: totals.grandTotalMinor }), 'order-email-' + created.orderNumber],
+        );
+      }
+      const savedPhone = typeof shippingAddress.snapshot.phone === 'string' ? shippingAddress.snapshot.phone.trim() : '';
+      const recipientPhone = savedPhone.startsWith('+') ? savedPhone : /^[6-9][0-9]{9}$/.test(savedPhone) ? '+91' + savedPhone : '';
+      if (shippingAddress.phoneVerifiedAt && /^\+[1-9][0-9]{7,14}$/.test(recipientPhone)) {
+        await client.query(
+          "INSERT INTO public.notification_outbox (channel, recipient, template_code, payload, idempotency_key) VALUES ('WHATSAPP',$1,'ORDER_PLACED',$2::jsonb,$3)",
+          [recipientPhone, JSON.stringify({ orderNumber: created.orderNumber, amountMinor: totals.grandTotalMinor }), 'order-placed-' + created.orderNumber],
+        );
+      }
       await completeIdempotency(client, idempotency.recordId, 201, responseBody);
       await client.query('COMMIT');
       return reply.code(201).send(responseBody);

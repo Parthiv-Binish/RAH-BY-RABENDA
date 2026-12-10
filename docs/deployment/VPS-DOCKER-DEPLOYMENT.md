@@ -45,7 +45,7 @@ docker compose --env-file .env.production ps
 docker compose --env-file .env.production logs --tail=200 migrate api storefront caddy
 ```
 
-The migration service applies checksum-verified migrations and idempotent reference seeds before the API starts. A failed migration keeps the API from starting. Do not bypass this dependency or run migrations concurrently by hand.
+The migration service applies checksum-verified migrations and idempotent reference seeds before the API starts. A failed migration keeps the API from starting. Do not bypass this dependency or run migrations concurrently by hand. Compose also starts a private notification bridge and an OpenWA Easy API session; neither is exposed publicly through Caddy. The OpenWA port is bound to VPS loopback only for local administration.
 
 Check `https://YOUR_DOMAIN/`. The API health endpoints are intentionally not public because the API is private. Check API readiness from inside the API container:
 
@@ -53,11 +53,15 @@ Check `https://YOUR_DOMAIN/`. The API health endpoints are intentionally not pub
 docker compose --env-file .env.production exec -T api node -e "fetch('http://127.0.0.1:4000/health/ready').then(async r=>{console.log(r.status,await r.text());process.exit(r.ok?0:1)}).catch(e=>{console.error(e);process.exit(1)})"
 ```
 
-The API readiness endpoint requires both PostgreSQL and Redis. The storefront's account and staff flows additionally require a correctly configured OIDC provider. Verify customer and staff sign-in separately; the staff identity must have explicitly provisioned roles and permissions.
+The API readiness endpoint requires both PostgreSQL and Redis. The storefront's account and staff flows additionally require a correctly configured OIDC provider. Verify customer and staff sign-in separately; the staff identity must have explicitly provisioned roles and permissions. For transactional order email, configure the API access token to include a valid `email` claim and boolean `email_verified: true`; the API deliberately skips email delivery when the provider does not assert verified email.
+
+For Gmail SMTP, enable Google 2-Step Verification and create an App Password for a dedicated mailbox. Set `SMTP_USER`, `SMTP_PASSWORD` and `MAIL_FROM` in `.env.production`; do not use the normal Gmail password. This bridge handles storefront transactional mail (including order confirmations); configure the same Gmail SMTP credentials separately in the identity provider's own mail settings if its hosted signup, email verification or recovery pages send email. For OpenWA, run `docker compose --env-file .env.production logs -f openwa` over SSH on first start and scan the QR code from WhatsApp > Linked devices. Keep the `openwa_sessions` volume: it contains sensitive linked-device credentials. Back up both `openwa_sessions` and `notification_data` with encryption and restricted access; never include them in public artifacts or ordinary application logs. Verify `/health` from the VPS loopback and wait for `connected: true` and `session.ready: true` before testing sends. The bridge's `/health/live` is only a process check, not proof the WhatsApp account is linked.
+
+Customer phone verification is an authenticated saved-address flow, not a replacement for OIDC login MFA: request a code through `POST /api/customer/verification/phone/request` with an `addressId`, then verify through `POST /api/customer/verification/phone/verify` with the same `addressId` and six-digit code. The saved address phone must be E.164 (`+` and country code). Codes expire after five minutes, are single-use, are HMAC-protected at rest, and are limited to one request per minute and five per address per day. OpenWA may require a license to initiate a first-time chat with a recipient who has never messaged the linked account; test this before relying on first-contact OTP delivery.
 
 ## Scheduled workers
 
-Install the sample schedule in `deploy/cron/rah-by-rabenda` after changing its working directory to the actual checkout path. It runs the compiled reservation-expiry worker every five minutes, product-media cleanup hourly, and idempotency retention daily. Runtime images contain production dependencies only; maintenance scripts run from the compiled API output, not the TypeScript development runner. Monitor each log and alert on non-zero exits. Do not run multiple copies of the same worker schedule without confirming its locking/idempotency behavior.
+Install the sample schedule in `deploy/cron/rah-by-rabenda` after changing its working directory to the actual checkout path. It runs the transactional notification outbox worker every minute, reservation expiry every five minutes, product-media cleanup hourly, and idempotency retention daily. The outbox retries provider failures with backoff and uses stable idempotency keys so a worker restart does not blindly resend an already accepted message. Runtime images contain production dependencies only; maintenance scripts run from the compiled API output, not the TypeScript development runner. Monitor each log and alert on non-zero exits. Do not run multiple copies of the same worker schedule without confirming its locking/idempotency behavior.
 
 ## Updating a release
 
