@@ -82,6 +82,8 @@ jobs:
         run: pnpm typecheck
       - name: Tests
         run: pnpm test
+      - name: Audit production dependencies
+        run: pnpm audit --audit-level=high
       - name: Build
         run: pnpm build
 
