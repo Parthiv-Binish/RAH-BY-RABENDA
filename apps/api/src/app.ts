@@ -39,6 +39,7 @@ import { posAdminRoutes } from './modules/pos/admin-routes.js';
 import { financeAdminRoutes } from './modules/finance/admin-routes.js';
 import { crmAdminRoutes } from './modules/crm/admin-routes.js';
 import { staffAdminRoutes } from './modules/staff/admin-routes.js';
+import { contentAdminRoutes, publicContentRoutes } from './modules/content/admin-routes.js';
 
 export async function buildApp(): Promise<FastifyInstance> {
   const app = Fastify({
@@ -102,6 +103,8 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(marketingAdminRoutes, { prefix: '/api/v1/admin/marketing', database });
   await app.register(crmAdminRoutes, { prefix: '/api/v1/admin/crm', database });
   await app.register(staffAdminRoutes, { prefix: '/api/v1/admin/staff', database });
+  await app.register(contentAdminRoutes, { prefix: '/api/v1/admin/content', database });
+  await app.register(publicContentRoutes, { prefix: '/api/v1/content', database });
   await app.register(posAdminRoutes, { prefix: '/api/v1/admin/pos', database });
   await app.register(financeAdminRoutes, { prefix: '/api/v1/admin/finance', database });
 
