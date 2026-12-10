@@ -1,5 +1,5 @@
 name: Resolve security dependency lockfile
-# Temporary read-only artifact workflow; remove after lockfile is committed.
+# Temporary lockfile resolution workflow; it writes only the generated lockfile to this PR branch.
 
 on:
   pull_request:
