@@ -8,8 +8,9 @@ import { claimIdempotency, completeIdempotency, IdempotencyConflictError } from 
 import { calculateOrderTotals, createOrderFromValidatedCheckout, type OrderLineInput } from '../orders/create-order.js';
 import { InsufficientStockError } from '../inventory/reservations.js';
 import { requireIdentity } from '../identity/oidc.js';
+import { paymentProviderBlocker } from './payment-gate.js';
 
-type Options = { database: Pool | null };
+type Options = { database: Pool | null; paymentsEnabled: boolean };
 const placeOrderSchema = z.strictObject({
   shippingAddressId: z.string().uuid(),
   billingAddressId: z.string().uuid().optional(),
@@ -31,10 +32,12 @@ async function resolveCustomer(database: Pool, issuer: string, subject: string):
   return result.rows[0]?.id ?? null;
 }
 
-export const placeOrderRoutes: FastifyPluginAsync<Options> = async (app, { database }) => {
+export const placeOrderRoutes: FastifyPluginAsync<Options> = async (app, { database, paymentsEnabled }) => {
   app.addHook('preHandler', requireIdentity);
 
   app.post('/place-order', async (request, reply) => {
+    const paymentBlocker = paymentProviderBlocker(paymentsEnabled);
+    if (paymentBlocker) return reply.code(paymentBlocker.status).send({ error: { code: paymentBlocker.code, message: paymentBlocker.message } });
     if (!database || !request.identity) return reply.code(503).send({ error: { code: 'CHECKOUT_UNAVAILABLE', message: 'Checkout is temporarily unavailable' } });
     const parsed = placeOrderSchema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: { code: 'VALIDATION_ERROR', message: 'Invalid order request' } });
