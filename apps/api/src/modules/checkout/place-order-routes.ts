@@ -9,7 +9,7 @@ import { calculateOrderTotals, createOrderFromValidatedCheckout, type OrderLineI
 import { InsufficientStockError } from '../inventory/reservations.js';
 import { requireIdentity } from '../identity/oidc.js';
 import { paymentProviderBlocker } from './payment-gate.js';
-import { sendOrderEmail, sendOrderWhatsApp } from '../../infrastructure/notifications/client.js';
+
 
 type Options = { database: Pool | null; paymentsEnabled: boolean };
 const placeOrderSchema = z.strictObject({
@@ -240,18 +240,22 @@ export const placeOrderRoutes: FastifyPluginAsync<Options> = async (app, { datab
       );
       if (!usedQuote.rows[0]) throw new PlaceOrderError(409, 'SHIPPING_QUOTE_ALREADY_USED', 'Shipping quote was already used');
       const responseBody = { data: { id: created.id, orderNumber: created.orderNumber, totals, paymentStatus: 'PENDING', orderStatus: 'PLACED' } };
-      await completeIdempotency(client, idempotency.recordId, 201, responseBody);
-      await client.query('COMMIT');
       if (request.identity.emailVerified && request.identity.email) {
-        void sendOrderEmail(request.identity.email, created.orderNumber, totals.grandTotalMinor)
-          .catch((error: unknown) => request.log.warn({ err: error, orderNumber: created.orderNumber }, 'Order email notification was not accepted'));
+        await client.query(
+          "INSERT INTO public.notification_outbox (channel, recipient, template_code, payload, idempotency_key) VALUES ('EMAIL',$1,'ORDER_PLACED',$2::jsonb,$3)",
+          [request.identity.email, JSON.stringify({ orderNumber: created.orderNumber, amountMinor: totals.grandTotalMinor }), 'order-email-' + created.orderNumber],
+        );
       }
       const savedPhone = typeof shippingAddress.snapshot.phone === 'string' ? shippingAddress.snapshot.phone.trim() : '';
       const recipientPhone = savedPhone.startsWith('+') ? savedPhone : /^[6-9][0-9]{9}$/.test(savedPhone) ? '+91' + savedPhone : '';
       if (/^\+[1-9][0-9]{7,14}$/.test(recipientPhone)) {
-        void sendOrderWhatsApp(recipientPhone, created.orderNumber, totals.grandTotalMinor)
-          .catch((error: unknown) => request.log.warn({ err: error, orderNumber: created.orderNumber }, 'Order WhatsApp notification was not accepted'));
+        await client.query(
+          "INSERT INTO public.notification_outbox (channel, recipient, template_code, payload, idempotency_key) VALUES ('WHATSAPP',$1,'ORDER_PLACED',$2::jsonb,$3)",
+          [recipientPhone, JSON.stringify({ orderNumber: created.orderNumber, amountMinor: totals.grandTotalMinor }), 'order-placed-' + created.orderNumber],
+        );
       }
+      await completeIdempotency(client, idempotency.recordId, 201, responseBody);
+      await client.query('COMMIT');
       return reply.code(201).send(responseBody);
     } catch (error) {
       await client.query('ROLLBACK').catch(() => undefined);
