@@ -92,6 +92,7 @@ export const refundAdminRoutes: FastifyPluginAsync<Options> = async (app, { data
     { preHandler: requirePermission(database, 'orders.refund.approve', globalScope) },
     async (request, reply) => {
       if (!database || !request.identity) return reply.code(503).send({ error: { code: 'DATABASE_NOT_CONFIGURED', message: 'Refund processing is unavailable' } });
+      if (!config.PAYMENTS_ENABLED) return reply.code(503).send({ error: { code: 'PAYMENT_PROVIDER_DISABLED', message: 'Refund processing is disabled until a payment provider is deliberately enabled' } });
       if (!config.RAZORPAY_KEY_ID || !config.RAZORPAY_KEY_SECRET) return reply.code(503).send({ error: { code: 'PAYMENT_PROVIDER_NOT_CONFIGURED', message: 'Razorpay credentials are not configured' } });
       const refundId = z.string().uuid().safeParse(request.params.refundRequestId);
       if (!refundId.success) return reply.code(400).send({ error: { code: 'VALIDATION_ERROR', message: 'Invalid refund request id' } });
