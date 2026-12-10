@@ -3,7 +3,7 @@ import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
 import { requirePermission } from '../access/guards.js';
 import { validateCatalogCsv } from './import-validation.js';
-import { createProductSchema, productListQuerySchema, updateProductSchema, updatePriceSchema, attributeDefinitionSchema, attributeListQuerySchema, attributeAssignmentsSchema, updateVariantSchema, catalogueImportPreviewSchema } from './schemas.js';
+import { createProductSchema, productListQuerySchema, updateProductSchema, updatePriceSchema, attributeDefinitionSchema, attributeListQuerySchema, attributeAssignmentsSchema, updateVariantSchema, catalogueImportPreviewSchema, categoryCreateSchema, categoryUpdateSchema } from './schemas.js';
 
 type Options = { database: Pool | null };
 const globalScope = () => ({ type: 'GLOBAL' as const });
@@ -538,6 +538,137 @@ export const adminCatalogueRoutes: FastifyPluginAsync<Options> = async (app, { d
         return reply.code(500).send({ error: { code: 'VARIANT_ATTRIBUTES_FAILED', message: 'Could not update variant attributes' } });
       } finally { client.release(); }
     });
+
+  app.get('/categories', { preHandler: requirePermission(database, 'catalogue.product.read', globalScope) }, async (_request, reply) => {
+    if (!database) return reply.code(503).send({ error: { code: 'DATABASE_NOT_CONFIGURED', message: 'Category master data is unavailable' } });
+    const result = await database.query(
+      `SELECT c.id, c.code, c.name, c.slug, c.parent_id AS "parentId", p.name AS "parentName",
+        c.department_id AS "departmentId", d.name AS "departmentName", c.description,
+        c.sort_order AS "sortOrder", c.active, c.updated_at AS "updatedAt"
+       FROM public.categories c
+       LEFT JOIN public.categories p ON p.id = c.parent_id
+       LEFT JOIN public.departments d ON d.id = c.department_id
+       WHERE c.active = true ORDER BY c.sort_order, c.name`,
+    );
+    return reply.send({ data: result.rows });
+  });
+
+  app.get('/reference-data', { preHandler: requirePermission(database, 'catalogue.product.read', globalScope) }, async (_request, reply) => {
+    if (!database) return reply.code(503).send({ error: { code: 'DATABASE_NOT_CONFIGURED', message: 'Catalogue reference data is unavailable' } });
+    const [brands, taxCategories, departments] = await Promise.all([
+      database.query('SELECT id, name, slug FROM public.brands WHERE active = true ORDER BY name'),
+      database.query('SELECT id, code, label, hsn_sac AS "hsnSac", gst_rate AS "gstRate" FROM public.tax_categories WHERE active = true ORDER BY code'),
+      database.query('SELECT id, code, name FROM public.departments WHERE active = true ORDER BY sort_order, name'),
+    ]);
+    return reply.send({ data: { brands: brands.rows, taxCategories: taxCategories.rows, departments: departments.rows } });
+  });
+
+  app.post('/categories', { preHandler: requirePermission(database, 'master_data.category.write', globalScope) }, async (request, reply) => {
+    if (!database || !request.identity) return reply.code(503).send({ error: { code: 'DATABASE_NOT_CONFIGURED', message: 'Category authoring is unavailable' } });
+    const parsed = categoryCreateSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: { code: 'VALIDATION_ERROR', message: 'Invalid category data', fields: parsed.error.flatten().fieldErrors } });
+    const client = await database.connect();
+    try {
+      await client.query('BEGIN');
+      const actorId = await findStaffActor(client, request.identity);
+      if (!actorId) { await client.query('ROLLBACK'); return reply.code(403).send({ error: { code: 'ACTOR_NOT_PROVISIONED', message: 'Staff account is not provisioned' } }); }
+      if (parsed.data.parentId) {
+        const parent = await client.query('SELECT id FROM public.categories WHERE id = $1 AND active = true FOR SHARE', [parsed.data.parentId]);
+        if (!parent.rows[0]) { await client.query('ROLLBACK'); return reply.code(422).send({ error: { code: 'CATEGORY_PARENT_UNAVAILABLE', message: 'Parent category is not active' } }); }
+      }
+      if (parsed.data.departmentId) {
+        const department = await client.query('SELECT id FROM public.departments WHERE id = $1 AND active = true FOR SHARE', [parsed.data.departmentId]);
+        if (!department.rows[0]) { await client.query('ROLLBACK'); return reply.code(422).send({ error: { code: 'DEPARTMENT_UNAVAILABLE', message: 'Department is not active' } }); }
+      }
+      const created = await client.query(
+        `INSERT INTO public.categories (code, name, slug, parent_id, department_id, description, sort_order)
+         VALUES ($1,$2,$3,$4,$5,$6,$7)
+         RETURNING id, code, name, slug, parent_id AS "parentId", department_id AS "departmentId",
+           description, sort_order AS "sortOrder", active`,
+        [parsed.data.code, parsed.data.name, parsed.data.slug, parsed.data.parentId ?? null,
+          parsed.data.departmentId ?? null, parsed.data.description ?? null, parsed.data.sortOrder],
+      );
+      const category = created.rows[0];
+      await client.query(
+        `INSERT INTO public.audit_logs (actor_id, action, entity_type, entity_id, after_json, reason, correlation_id)
+         VALUES ($1,'CATEGORY_CREATED','CATEGORY',$2,$3::jsonb,'Catalogue category created',$4)`,
+        [actorId, category.id, JSON.stringify(category), request.id],
+      );
+      await client.query('COMMIT');
+      return reply.code(201).send({ data: category });
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      if ((error as { code?: string }).code === '23505') return reply.code(409).send({ error: { code: 'CATEGORY_CONFLICT', message: 'Category code or slug already exists' } });
+      request.log.error({ err: error }, 'Category creation failed');
+      return reply.code(500).send({ error: { code: 'CATEGORY_CREATE_FAILED', message: 'Could not create category' } });
+    } finally { client.release(); }
+  });
+
+  app.patch<{ Params: { categoryId: string } }>('/categories/:categoryId', { preHandler: requirePermission(database, 'master_data.category.write', globalScope) }, async (request, reply) => {
+    if (!database || !request.identity) return reply.code(503).send({ error: { code: 'DATABASE_NOT_CONFIGURED', message: 'Category authoring is unavailable' } });
+    const categoryId = z.string().uuid().safeParse(request.params.categoryId);
+    const parsed = categoryUpdateSchema.safeParse(request.body);
+    if (!categoryId.success || !parsed.success) return reply.code(400).send({ error: { code: 'VALIDATION_ERROR', message: 'Invalid category update' } });
+    const client = await database.connect();
+    try {
+      await client.query('BEGIN');
+      const actorId = await findStaffActor(client, request.identity);
+      if (!actorId) { await client.query('ROLLBACK'); return reply.code(403).send({ error: { code: 'ACTOR_NOT_PROVISIONED', message: 'Staff account is not provisioned' } }); }
+      const existing = await client.query('SELECT id, parent_id AS "parentId", active FROM public.categories WHERE id = $1 FOR UPDATE', [categoryId.data]);
+      if (!existing.rows[0]) { await client.query('ROLLBACK'); return reply.code(404).send({ error: { code: 'CATEGORY_NOT_FOUND', message: 'Category not found' } }); }
+      if (parsed.data.parentId === categoryId.data) { await client.query('ROLLBACK'); return reply.code(422).send({ error: { code: 'CATEGORY_CYCLE', message: 'A category cannot be its own parent' } }); }
+      if (parsed.data.parentId) {
+        const parent = await client.query(
+          `WITH RECURSIVE descendants AS (
+             SELECT id FROM public.categories WHERE id = $1
+             UNION ALL SELECT c.id FROM public.categories c JOIN descendants d ON c.parent_id = d.id
+           ) SELECT 1 FROM public.categories p WHERE p.id = $2 AND p.active = true
+             AND NOT EXISTS (SELECT 1 FROM descendants WHERE id = p.id)`,
+          [categoryId.data, parsed.data.parentId],
+        );
+        if (!parent.rows[0]) { await client.query('ROLLBACK'); return reply.code(422).send({ error: { code: 'CATEGORY_PARENT_INVALID', message: 'Parent must be active and cannot be a descendant' } }); }
+      }
+      if (parsed.data.departmentId) {
+        const department = await client.query('SELECT id FROM public.departments WHERE id = $1 AND active = true', [parsed.data.departmentId]);
+        if (!department.rows[0]) { await client.query('ROLLBACK'); return reply.code(422).send({ error: { code: 'DEPARTMENT_UNAVAILABLE', message: 'Department is not active' } }); }
+      }
+      if (parsed.data.active === false) {
+        const [children, products] = await Promise.all([
+          client.query('SELECT 1 FROM public.categories WHERE parent_id = $1 AND active = true LIMIT 1', [categoryId.data]),
+          client.query('SELECT 1 FROM public.product_category_map WHERE category_id = $1 LIMIT 1', [categoryId.data]),
+        ]);
+        if (children.rows[0] || products.rows[0]) { await client.query('ROLLBACK'); return reply.code(409).send({ error: { code: 'CATEGORY_IN_USE', message: 'Reassign child categories and products before archiving this category' } }); }
+      }
+      const updated = await client.query(
+        `UPDATE public.categories SET
+          code = COALESCE($2,code), name = COALESCE($3,name), slug = COALESCE($4,slug),
+          parent_id = CASE WHEN $5 THEN $6::uuid ELSE parent_id END,
+          department_id = CASE WHEN $7 THEN $8::uuid ELSE department_id END,
+          description = CASE WHEN $9 THEN $10 ELSE description END,
+          sort_order = COALESCE($11,sort_order), active = COALESCE($12,active), updated_at = now()
+         WHERE id = $1
+         RETURNING id, code, name, slug, parent_id AS "parentId", department_id AS "departmentId",
+           description, sort_order AS "sortOrder", active`,
+        [categoryId.data, parsed.data.code ?? null, parsed.data.name ?? null, parsed.data.slug ?? null,
+          Object.hasOwn(parsed.data,'parentId'), parsed.data.parentId ?? null,
+          Object.hasOwn(parsed.data,'departmentId'), parsed.data.departmentId ?? null,
+          Object.hasOwn(parsed.data,'description'), parsed.data.description ?? null,
+          parsed.data.sortOrder ?? null, parsed.data.active ?? null],
+      );
+      await client.query(
+        `INSERT INTO public.audit_logs (actor_id, action, entity_type, entity_id, before_json, after_json, reason, correlation_id)
+         VALUES ($1,'CATEGORY_UPDATED','CATEGORY',$2,$3::jsonb,$4::jsonb,'Catalogue category updated',$5)`,
+        [actorId, categoryId.data, JSON.stringify(existing.rows[0]), JSON.stringify(updated.rows[0]), request.id],
+      );
+      await client.query('COMMIT');
+      return reply.send({ data: updated.rows[0] });
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      if ((error as { code?: string }).code === '23505') return reply.code(409).send({ error: { code: 'CATEGORY_CONFLICT', message: 'Category code or slug already exists' } });
+      request.log.error({ err: error }, 'Category update failed');
+      return reply.code(500).send({ error: { code: 'CATEGORY_UPDATE_FAILED', message: 'Could not update category' } });
+    } finally { client.release(); }
+  });
 
   app.get('/products', { preHandler: requirePermission(database, 'catalogue.product.read', globalScope) }, async (request, reply) => {
     if (!database) return reply.code(503).send({ error: { code: 'DATABASE_NOT_CONFIGURED', message: 'Catalogue admin is unavailable' } });
