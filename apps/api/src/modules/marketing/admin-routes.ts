@@ -5,7 +5,7 @@ import { requirePermission } from '../access/guards.js';
 
 type Options = { database: Pool | null };
 const globalScope = () => ({ type: 'GLOBAL' as const });
-const campaignSchema = z.strictObject({
+export const campaignSchema = z.strictObject({
   code: z.string().trim().toUpperCase().regex(/^[A-Z0-9][A-Z0-9_-]{1,39}$/),
   name: z.string().trim().min(2).max(160),
   channel: z.enum(['EMAIL','SMS','WHATSAPP','PUSH']),
@@ -14,7 +14,7 @@ const campaignSchema = z.strictObject({
   timezone: z.string().trim().min(1).max(80).default('Asia/Kolkata'),
   scheduledAt: z.string().datetime({ offset: true }),
 });
-const noteSchema = z.strictObject({ note: z.string().trim().min(10).max(500) });
+export const campaignNoteSchema = z.strictObject({ note: z.string().trim().min(10).max(500) });
 const campaignIdSchema = z.string().uuid();
 
 async function staffActor(client: PoolClient, identity: { issuer: string; subject: string }): Promise<string | null> {
@@ -99,7 +99,7 @@ export const marketingAdminRoutes: FastifyPluginAsync<Options> = async (app, { d
   }, async (request, reply) => {
     if (!database || !request.identity) return reply.code(503).send({ error: { code: 'MARKETING_UNAVAILABLE', message: 'Campaign workflow is unavailable' } });
     const id = campaignIdSchema.safeParse(request.params.campaignId);
-    const parsed = noteSchema.safeParse(request.body);
+    const parsed = campaignNoteSchema.safeParse(request.body);
     if (!id.success || !parsed.success) return reply.code(400).send({ error: { code: 'VALIDATION_ERROR', message: 'Invalid campaign submission' } });
     const client = await database.connect();
     try {
