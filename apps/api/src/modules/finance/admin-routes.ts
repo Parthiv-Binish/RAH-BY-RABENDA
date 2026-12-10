@@ -21,6 +21,7 @@ export const financeAdminRoutes: FastifyPluginAsync<Options> = async (app, { dat
           (SELECT COALESCE(sum(total_minor),0)::text FROM public.credit_notes) AS "creditNoteTotalMinor",
           (SELECT count(*)::int FROM public.finance_journals WHERE status='DRAFT') AS "draftJournalCount",
           (SELECT count(*)::int FROM public.finance_journals WHERE status='POSTED') AS "postedJournalCount",
+          (SELECT count(*)::int FROM (SELECT j.id FROM public.finance_journals j JOIN public.finance_journal_lines l ON l.journal_id=j.id WHERE j.status='POSTED' GROUP BY j.id HAVING sum(l.debit_minor) <> sum(l.credit_minor)) unbalanced) AS "unbalancedPostedJournalCount",
           (SELECT count(*)::int FROM public.reconciliation_runs WHERE status IN ('COMPLETED_WITH_VARIANCE','FAILED')) AS "reconciliationAttentionCount",
           (SELECT count(*)::int FROM public.reconciliation_items WHERE status IN ('UNMATCHED','VARIANCE')) AS "unresolvedReconciliationItemCount"`,
       );
