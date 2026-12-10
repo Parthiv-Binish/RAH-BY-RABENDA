@@ -14,6 +14,20 @@ CREATE TABLE IF NOT EXISTS public.customer_phone_verification_challenges (
   created_at timestamptz NOT NULL DEFAULT now(),
   CHECK (expires_at > created_at)
 );
+CREATE OR REPLACE FUNCTION app_private.reset_customer_phone_verification()
+RETURNS trigger LANGUAGE plpgsql AS $
+BEGIN
+  IF NEW.phone IS DISTINCT FROM OLD.phone THEN
+    NEW.phone_verified_at := NULL;
+  END IF;
+  RETURN NEW;
+END;
+$;
+DROP TRIGGER IF EXISTS customer_phone_verification_reset ON public.customer_addresses;
+CREATE TRIGGER customer_phone_verification_reset
+  BEFORE UPDATE OF phone ON public.customer_addresses
+  FOR EACH ROW EXECUTE FUNCTION app_private.reset_customer_phone_verification();
+
 CREATE INDEX IF NOT EXISTS customer_phone_verification_rate_idx
   ON public.customer_phone_verification_challenges(customer_id, address_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS customer_phone_verification_active_idx
