@@ -1,4 +1,5 @@
 name: Resolve security dependency lockfile
+# Temporary read-only artifact workflow; remove after lockfile is committed.
 
 on:
   pull_request:
