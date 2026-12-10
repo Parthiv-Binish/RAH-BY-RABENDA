@@ -137,8 +137,15 @@ The API readiness endpoint remains HTTP 503 until PostgreSQL and Redis/queue che
 - Vercel storefront configuration is in `apps/storefront/vercel.json`; set project Root Directory to `apps/storefront`.
 - Configure `DATABASE_URL` (pooled) and `DATABASE_URL_UNPOOLED` (direct) from the same Neon production branch in the API secret manager. Set `DATABASE_SSL=true`.
 - Configure production OIDC, Redis/queue and provider secrets through protected environment settings, never Git.
-- No production resources or custom domains have been provisioned.
+- A Vercel production project/deployment exists, but no VPS has been provisioned and no VPS domain/DNS has been configured.
 
 ## CI status
 
-The consolidated platform foundation was merged after a successful GitHub Actions run: PostgreSQL migrations, reference seeds, lint, TypeScript typecheck, tests and production builds all passed. CI currently generates a pnpm lockfile artifact but the lockfile still needs to be committed before production release.
+The current VPS-readiness branch (`build/vps-deployment-readiness`) passed GitHub Actions CI run [48537929649](https://github.com/Parthiv-Binish/RAH-BY-RABENDA/actions/runs/48537929649): PostgreSQL migrations/seeds and idempotency/concurrency checks, lint, typecheck, tests, production dependency audit and application build. Container workflow [48537929605](https://github.com/Parthiv-Binish/RAH-BY-RABENDA/actions/runs/48537929605) also passed both API/storefront image builds and Compose configuration validation. The canonical `pnpm-lock.yaml` is committed and frozen installs are enforced. These checks validate build artifacts, not a live VPS, production OIDC, live Neon restore, or customer UAT.
+
+
+## VPS deployment preparation
+
+A Docker-based VPS deployment package is available in [PR #138](https://github.com/Parthiv-Binish/RAH-BY-RABENDA/pull/138): multi-target API/storefront images, private Compose networking, persistent Redis, one-shot Neon migration/seed job, Caddy HTTPS ingress, scheduled worker examples, and a secret-free environment template. See [VPS Docker deployment runbook](docs/deployment/VPS-DOCKER-DEPLOYMENT.md).
+
+The package has passed CI image builds and Compose validation. It has **not** been deployed to a real VPS. Hosting remains blocked on a business-selected VPS, DNS/domain, production Neon credentials and restore rehearsal, identity-provider tenant/client and staff/customer role provisioning, approved shipping/GST policy, product catalogue/stock/media, and operational/legal/UAT sign-off. Keep `PAYMENTS_ENABLED=false`; Razorpay activation is a separate later workstream.
