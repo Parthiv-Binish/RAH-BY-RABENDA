@@ -1,5 +1,6 @@
 'use client';
 
+import Image from 'next/image';
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { formatMoney } from '@/lib/format-money';
@@ -97,7 +98,7 @@ export function ProductListing({
       : <>
         <p className="result-count">{shown.length} {shown.length === 1 ? 'piece' : 'pieces'} in {title}</p>
         <section className="product-grid" aria-label={`${title} products`}>{shown.map((product) => <article className="product-card" key={product.id}>
-          <div className="product-card-visual"><Link href={`/products/${product.slug}`} className="product-placeholder" aria-label={`View ${product.name}`}><span>RAH</span></Link><WishlistButton productId={product.id}/></div>
+          <div className="product-card-visual"><Link href={`/products/${product.slug}`} className="product-placeholder" aria-label={`View ${product.name}`}>{product.media?.find((item) => item.url) ? <Image src={product.media.find((item) => item.url)!.url!} alt={product.media.find((item) => item.url)!.altText || product.name} width={800} height={1000} unoptimized/> : <span>RAH</span>}</Link><WishlistButton productId={product.id}/></div>
           <div className="product-card-meta"><div><p>{product.brand ?? 'RAH BY RABENDA'}</p><h2><Link href={`/products/${product.slug}`}>{product.name}</Link></h2></div><div className="product-card-price"><strong>{product.priceMinor == null ? 'Coming soon' : formatMoney(Number(product.priceMinor))}</strong>{product.priceMinor != null && product.lowestPrior30DaysMinor != null && Number(product.priceMinor) < Number(product.lowestPrior30DaysMinor) && <small>30-day prior price {formatMoney(Number(product.lowestPrior30DaysMinor))}</small>}</div></div>
         </article>)}</section>
       </>}
