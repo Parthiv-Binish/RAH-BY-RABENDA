@@ -18,7 +18,7 @@ export const environmentSchema = z.object({
   // Direct/unpooled endpoint is reserved for schema migrations and maintenance.
   DATABASE_URL_UNPOOLED: z.preprocess((value) => value === '' ? undefined : value, z.string().min(1).optional()),
   DATABASE_SSL: z.enum(['true','false']).default('false').transform((value) => value === 'true'),
-  REDIS_URL: optionalEnvUrl,
+  REDIS_URL: optionalEnvUrl,\n  NOTIFICATION_SERVICE_URL: optionalEnvUrl,\n  NOTIFICATION_SERVICE_TOKEN: optionalEnvString,
   PAYMENTS_ENABLED: z.enum(['true','false']).default('false').transform((value) => value === 'true'),
   MANUAL_SHIPPING_FEE_MINOR: z.preprocess((value) => value === '' ? undefined : value, z.coerce.number().int().min(0).max(100_000_000).optional()),
   MANUAL_SHIPPING_SERVICE_CODE: z.string().min(1).max(40).default('MANUAL_STANDARD'),
@@ -41,7 +41,7 @@ export const environmentSchema = z.object({
   if (oidcValues.some(Boolean) && !oidcValues.every(Boolean)) {
     context.addIssue({ code: 'custom', path: ['OIDC_ISSUER_URL'], message: 'Issuer, JWKS URL and audience must be configured together' });
   }
-  if (value.PAYMENTS_ENABLED && (!value.RAZORPAY_KEY_ID || !value.RAZORPAY_KEY_SECRET || !value.RAZORPAY_WEBHOOK_SECRET)) {
+  if (Boolean(value.NOTIFICATION_SERVICE_URL) !== Boolean(value.NOTIFICATION_SERVICE_TOKEN)) {\n    context.addIssue({ code: 'custom', path: ['NOTIFICATION_SERVICE_URL'], message: 'Notification service URL and token must be configured together' });\n  }\n  if (value.PAYMENTS_ENABLED && (!value.RAZORPAY_KEY_ID || !value.RAZORPAY_KEY_SECRET || !value.RAZORPAY_WEBHOOK_SECRET)) {
     context.addIssue({ code: 'custom', path: ['PAYMENTS_ENABLED'], message: 'Payment activation requires Razorpay key ID, key secret and webhook secret' });
   }
   if (!value.PAYMENTS_ENABLED && (value.RAZORPAY_KEY_ID || value.RAZORPAY_KEY_SECRET || value.RAZORPAY_WEBHOOK_SECRET)) {
