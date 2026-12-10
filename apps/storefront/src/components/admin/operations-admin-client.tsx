@@ -131,7 +131,7 @@ export function OperationsAdminClient() {
   return <div className="admin-content">
     <div className="admin-title-row">
       <div><p className="eyebrow">FULFILMENT & CUSTOMER CARE</p><h1>Operations workspace</h1><p>Read-only queues for orders, support, shipments, returns and cancellations. All data is permission-checked by the API.</p></div>
-      <button className="admin-secondary-button" type="button" onClick={() => void load()} disabled={loading}>Refresh</button>
+      <div className="admin-form-row"><Link className="admin-secondary-button" href="/admin/pos">POS sessions</Link><button className="admin-secondary-button" type="button" onClick={() => void load()} disabled={loading}>Refresh</button></div>
     </div>
     {error && <p className="admin-error" role="alert">{error}</p>}
     {unavailable.length > 0 && <p className="admin-hint">Some queues are unavailable to this account or the service is not configured: {unavailable.join(', ')}. Access is not inferred from this screen.</p>}
