@@ -4,7 +4,7 @@
 Prepare a repeatable self-hosted deployment without provisioning a server, purchasing hosting, changing production DNS, or enabling payment processing.
 
 ## Delivered
-- Root multi-target Dockerfile for the Fastify API and Next.js storefront.
+- Root multi-target Dockerfile for the Fastify API and Next.js storefront; runtime stages install production dependencies only and run as the unprivileged Node user.
 - Compose topology with private API/storefront/Redis network, persistent Redis volume, one-shot checksum-verified Neon migration and seed job, health-gated startup, and Caddy HTTPS ingress.
 - Least-privilege environment mapping: only the migration job receives the direct Neon URL; the API receives only the pooled runtime URL; the storefront receives only OIDC client/session secrets; Caddy receives only the domain.
 - API port is not published on the host; Caddy exposes only TCP 80/443 and optional UDP 443.
