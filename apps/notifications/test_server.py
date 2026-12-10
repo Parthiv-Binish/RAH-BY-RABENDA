@@ -1,5 +1,7 @@
 import json
 import unittest
+from io import BytesIO
+from urllib.error import HTTPError
 from unittest.mock import MagicMock, patch
 
 import server
@@ -29,7 +31,8 @@ class NotificationProviderTests(unittest.TestCase):
         urlopen.return_value = response
 
         result = server.send_whatsapp(
-            {"to": "+919876543210", "text": "Order placed"}
+            {"to": "+919876543210", "text": "Order placed"},
+            idempotency_key="wa-test-1234",
         )
 
         self.assertTrue(result["accepted"])
@@ -42,6 +45,7 @@ class NotificationProviderTests(unittest.TestCase):
             )
         )
         self.assertEqual(request.get_header("X-api-key"), "test-openwa-key")
+        self.assertEqual(request.get_header("Idempotency-key"), "wa-test-1234")
         self.assertEqual(
             json.loads(request.data),
             {"chatId": "919876543210@c.us", "text": "Order placed"},
@@ -68,6 +72,32 @@ class NotificationProviderTests(unittest.TestCase):
         self.assertTrue(urlopen.call_args_list[1].args[0].full_url.endswith("/api/sessions"))
         self.assertTrue(urlopen.call_args_list[2].args[0].full_url.endswith("/api/sessions/session-uuid/start"))
         self.assertEqual(json.loads(urlopen.call_args_list[1].args[0].data), {"name": "rah-by-rabenda"})
+
+    @patch("server.ensure_openwa_session", return_value="session-uuid")
+    @patch("server.urlopen")
+    def test_openwa_session_not_ready_conflict_is_retryable(self, urlopen, ensure_session):
+        urlopen.side_effect = HTTPError(
+            "https://openwa.invalid/send", 409, "Conflict", {},
+            BytesIO(json.dumps({"message": "Session not ready"}).encode()),
+        )
+        with self.assertRaises(server.RetryableDeliveryError):
+            server.send_whatsapp(
+                {"to": "+919876543210", "text": "Order placed"},
+                idempotency_key="wa-test-1234",
+            )
+
+    @patch("server.ensure_openwa_session", return_value="session-uuid")
+    @patch("server.urlopen")
+    def test_openwa_unknown_conflict_is_not_retried(self, urlopen, ensure_session):
+        urlopen.side_effect = HTTPError(
+            "https://openwa.invalid/send", 409, "Conflict", {},
+            BytesIO(json.dumps({"message": "Idempotent send outcome unknown"}).encode()),
+        )
+        with self.assertRaises(RuntimeError):
+            server.send_whatsapp(
+                {"to": "+919876543210", "text": "Order placed"},
+                idempotency_key="wa-test-1234",
+            )
 
     def test_openwa_rejects_local_or_malformed_numbers(self):
         with self.assertRaises(ValueError):
