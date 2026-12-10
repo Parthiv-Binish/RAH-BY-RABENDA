@@ -66,9 +66,12 @@ export const operationsAdminRoutes: FastifyPluginAsync<Options> = async (app, { 
     try {
       await client.query('BEGIN');
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [input.idempotencyKey]);
-      const duplicate = await client.query<{ id: string }>('SELECT id FROM public.stock_ledger WHERE idempotency_key=$1 FOR UPDATE', [input.idempotencyKey]);
+      const duplicate = await client.query<{ id: string; variant_id: string; warehouse_id: string; quantity_delta: number; reason_code: string | null }>(
+        'SELECT id,variant_id,warehouse_id,quantity_delta,reason_code FROM public.stock_ledger WHERE idempotency_key=$1 FOR UPDATE', [input.idempotencyKey]);
       if (duplicate.rows[0]) {
+        const sameRequest = duplicate.rows[0].variant_id === input.variantId && duplicate.rows[0].warehouse_id === input.warehouseId && Number(duplicate.rows[0].quantity_delta) === input.quantityDelta && duplicate.rows[0].reason_code === input.reasonCode;
         await client.query('COMMIT');
+        if (!sameRequest) return reply.code(409).send({ error: { code: 'IDEMPOTENCY_CONFLICT', message: 'Idempotency key was already used for a different adjustment' } });
         return reply.send({ data: { ledgerId: duplicate.rows[0].id, replayed: true } });
       }
       const balance = await client.query<{ on_hand_qty: number; reserved_qty: number; blocked_qty: number }>(
@@ -153,11 +156,12 @@ export const operationsAdminRoutes: FastifyPluginAsync<Options> = async (app, { 
       const client=await database.connect();
       try{
         await client.query('BEGIN');
-        const result=await client.query<{id:string;status:string;source_warehouse_id:string;destination_warehouse_id:string;transfer_number:string}>(
-          'SELECT id,status,source_warehouse_id,destination_warehouse_id,transfer_number FROM public.stock_transfers WHERE id=$1 FOR UPDATE',[id.data]);
+        const result=await client.query<{id:string;status:string;source_warehouse_id:string;destination_warehouse_id:string;transfer_number:string;requested_by:string|null}>(
+          'SELECT id,status,source_warehouse_id,destination_warehouse_id,transfer_number,requested_by FROM public.stock_transfers WHERE id=$1 FOR UPDATE',[id.data]);
         const transfer=result.rows[0];
         if(!transfer){await client.query('ROLLBACK');return reply.code(404).send({error:{code:'TRANSFER_NOT_FOUND',message:'Transfer not found'}});}
         if(transfer.status!=='DRAFT'){await client.query('ROLLBACK');return reply.code(409).send({error:{code:'INVALID_TRANSFER_STATE',message:'Only draft transfers can be dispatched'}});}
+        if(transfer.requested_by===actorId){await client.query('ROLLBACK');return reply.code(403).send({error:{code:'MAKER_CHECKER_REQUIRED',message:'A different warehouse operator must dispatch this transfer'}});}
         const items=await client.query<{variant_id:string;quantity:number}>('SELECT variant_id,quantity FROM public.stock_transfer_items WHERE transfer_id=$1 ORDER BY variant_id',[id.data]);
         for(const item of items.rows){
           const stock=await client.query(
@@ -251,7 +255,7 @@ export const operationsAdminRoutes: FastifyPluginAsync<Options> = async (app, { 
         const supplied=new Map(parsed.data.items.map(x=>[x.variantId,x]));
         if(items.rows.length!==supplied.size||items.rows.some(x=>!supplied.has(x.variant_id))){await client.query('ROLLBACK');return reply.code(400).send({error:{code:'COUNT_ITEMS_MISMATCH',message:'Submit a count for every item exactly once'}});}
         for(const item of parsed.data.items)await client.query('UPDATE public.stock_count_items SET counted_qty=$1,reason_code=$2 WHERE stock_count_id=$3 AND variant_id=$4',[item.countedQuantity,item.reasonCode??null,id.data,item.variantId]);
-        await client.query("UPDATE public.stock_counts SET status='SUBMITTED',counted_at=now(),updated_at=now() WHERE id=$1",[id.data]);
+        await client.query("UPDATE public.stock_counts SET status='SUBMITTED',submitted_by=$2,counted_at=now(),updated_at=now() WHERE id=$1",[id.data,actorId]);
         await audit(client,actorId,'CYCLE_COUNT_SUBMITTED','STOCK_COUNT',id.data,{status:'IN_PROGRESS'},{status:'SUBMITTED',items:parsed.data.items},'Physical count submitted',request.id);
         await client.query('COMMIT');return reply.send({data:{countId:id.data,status:'SUBMITTED'}});
       }catch(error){await client.query('ROLLBACK').catch(()=>undefined);request.log.error({err:error},'Cycle count submission failed');return reply.code(500).send({error:{code:'CYCLE_COUNT_SUBMIT_FAILED',message:'Could not submit cycle count'}});}
@@ -266,9 +270,10 @@ export const operationsAdminRoutes: FastifyPluginAsync<Options> = async (app, { 
       const client=await database.connect();
       try{
         await client.query('BEGIN');
-        const count=await client.query<{id:string;status:string;warehouse_id:string}>('SELECT id,status,warehouse_id FROM public.stock_counts WHERE id=$1 FOR UPDATE',[id.data]);
+        const count=await client.query<{id:string;status:string;warehouse_id:string;submitted_by:string|null}>('SELECT id,status,warehouse_id,submitted_by FROM public.stock_counts WHERE id=$1 FOR UPDATE',[id.data]);
         if(!count.rows[0]){await client.query('ROLLBACK');return reply.code(404).send({error:{code:'COUNT_NOT_FOUND',message:'Cycle count not found'}});}
         if(count.rows[0].status!=='SUBMITTED'){await client.query('ROLLBACK');return reply.code(409).send({error:{code:'INVALID_COUNT_STATE',message:'Only submitted counts can be approved'}});}
+        if(count.rows[0].submitted_by===actorId){await client.query('ROLLBACK');return reply.code(403).send({error:{code:'MAKER_CHECKER_REQUIRED',message:'A different staff member must approve the cycle count'}});}
         const items=await client.query<{variant_id:string;system_qty:number;counted_qty:number;reason_code:string|null;snapshot_version:number}>('SELECT variant_id,system_qty,counted_qty,reason_code,snapshot_version FROM public.stock_count_items WHERE stock_count_id=$1 ORDER BY variant_id',[id.data]);
         if(items.rows.some(x=>x.counted_qty===null)){await client.query('ROLLBACK');return reply.code(409).send({error:{code:'COUNT_INCOMPLETE',message:'All count lines must have a physical quantity'}});}
         for(const item of items.rows){
