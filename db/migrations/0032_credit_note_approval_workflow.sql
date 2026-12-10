@@ -55,14 +55,14 @@ CREATE UNIQUE INDEX IF NOT EXISTS credit_note_drafts_active_refund_unique_idx
 
 ALTER TABLE public.credit_note_drafts ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.credit_note_drafts FROM PUBLIC;
-DO $ BEGIN
+DO $body$ BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
     REVOKE ALL ON public.credit_note_drafts FROM anon;
   END IF;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
     REVOKE ALL ON public.credit_note_drafts FROM authenticated;
   END IF;
-END $;
+END $body$;
 
 COMMENT ON TABLE public.credit_note_drafts IS 'Maker-checker credit note drafts; tax values are supplied by finance and issuance is immutable.';
 
