@@ -246,8 +246,9 @@ export const placeOrderRoutes: FastifyPluginAsync<Options> = async (app, { datab
         void sendOrderEmail(request.identity.email, created.orderNumber, totals.grandTotalMinor)
           .catch((error: unknown) => request.log.warn({ err: error, orderNumber: created.orderNumber }, 'Order email notification was not accepted'));
       }
-      const recipientPhone = shippingAddress.snapshot.phone;
-      if (typeof recipientPhone === 'string' && /^\+[1-9][0-9]{7,14}$/.test(recipientPhone)) {
+      const savedPhone = typeof shippingAddress.snapshot.phone === 'string' ? shippingAddress.snapshot.phone.trim() : '';
+      const recipientPhone = savedPhone.startsWith('+') ? savedPhone : /^[6-9][0-9]{9}$/.test(savedPhone) ? '+91' + savedPhone : '';
+      if (/^\+[1-9][0-9]{7,14}$/.test(recipientPhone)) {
         void sendOrderWhatsApp(recipientPhone, created.orderNumber, totals.grandTotalMinor)
           .catch((error: unknown) => request.log.warn({ err: error, orderNumber: created.orderNumber }, 'Order WhatsApp notification was not accepted'));
       }
