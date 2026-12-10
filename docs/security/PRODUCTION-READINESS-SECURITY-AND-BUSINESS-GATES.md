@@ -80,11 +80,11 @@ This document is the release contract for the production-readiness workstream. A
 - Staff and customer login entry pages and generic OIDC Authorization Code + PKCE flow exist.
 - API validates OIDC access-token issuer, audience, signature and expiry; staff routes require an MFA claim and RBAC grant.
 - The OIDC implementation is provider-generic. Google sign-in is not considered verified until the Google/OIDC provider configuration and browser UAT are completed.
-- Customer registration is delegated to the identity provider; a complete registration/recovery UX is not yet evidenced.
+- Customer registration and recovery entry pages now exist and delegate to explicitly configured provider-hosted URLs. `AUTH_OIDC_SIGNUP_URL` and `AUTH_OIDC_RECOVERY_URL` are accepted only when HTTPS and on the exact configured `AUTH_OIDC_ISSUER` origin; unset or invalid URLs fail closed. Provider-side signup/recovery configuration and end-to-end browser verification remain required.
 - No OpenWA integration is currently evidenced. Production WhatsApp OTP provider choice and policy approval remain open.
 - The API rate-limit hook is now implemented on this branch. It uses shared Redis counters in production, stricter auth/OTP path policies, returns 429 with Retry-After, and fails closed with 503 if Redis is unavailable. Local/test mode uses a bounded in-memory fallback only.
 - Rate limiting on the Next.js storefront/auth endpoints, destination/account-based quotas, bot controls and provider-specific OTP protections remain open.
-- No external provider or production credential is configured by this code change.
+- Google login remains an upstream identity-provider configuration: enable Google on the selected OIDC provider, use production-owned OAuth credentials, and verify the resulting issuer/audience/claims in browser UAT.\n- The storefront now exposes `/register` and `/forgot-password` provider-hosted lifecycle entry points; `/login` links to both. Customer callback failure routing covers exact `/account`, `/checkout`, `/orders` and `/support` destinations.\n- No external provider or production credential is configured by this code change.
 
 ## Verification evidence required
 
