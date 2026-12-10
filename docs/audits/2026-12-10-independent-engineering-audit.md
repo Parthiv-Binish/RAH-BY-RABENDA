@@ -45,13 +45,13 @@ CI uses PostgreSQL 17 service, frozen pnpm lockfile, migrations and seeds before
 - Recommended fix: Coordinate a shared, Redis-backed rate-limit policy with the lead. Apply stricter limits to login/session-adjacent flows, privacy request creation and checkout; do not drop verified provider retries.
 - Verification: Load-test limits across multiple API instances and verify 429 responses and Retry-After.
 
-### AUD-03 — Dependency vulnerability scanning is absent from the checked-in CI workflow
-- Severity: Medium (supply-chain visibility)
-- Files: .github/workflows/ci.yml, package.json, pnpm-lock.yaml
-- Evidence: CI installs with frozen lockfile, then migrates, lints, typechecks, tests and builds. At the original audit baseline, no pnpm audit, OSV scan, Dependabot configuration or equivalent dependency scan appeared in the workflow/repository paths reviewed.
-- Impact: A green CI run does not establish that the dependency graph has no known vulnerabilities.
-- Remediation added on this audit branch: a dedicated CI job runs pnpm audit --audit-level high on pull requests and pushes; .github/dependabot.yml enables weekly npm-ecosystem dependency update PRs.
-- Verification: The new workflow must complete on this branch before the scan result can be called verified. Review actual advisories and exceptions before merging.
+### AUD-03 — High-severity dependency advisories are present in the locked dependency graph
+- Severity: High (known vulnerable API dependencies)
+- Files: apps/api/package.json, pnpm-lock.yaml, .github/workflows/ci.yml
+- Evidence: The new dependency-audit job ran in GitHub Actions run 48493269448. Install succeeded; `pnpm audit --audit-level high` failed and reported 11 advisories: 7 high, 3 moderate and 1 low. The high findings include Fastify `5.4.0` with advisories requiring patched versions at or above `5.7.2`, `5.8.5` and `5.12.2`, plus Zod `4.0.5` with a memory-exhaustion advisory patched at `4.6.6`. Fastify advisories include content-type/header validation bypasses, request-body replacement during async validation and malformed-URL not-found handler authentication bypass. See GHSA-jx2c-rxcm-jvmq, GHSA-247c-9743-5963, GHSA-667r-xxjv-c9mm, GHSA-p68q-wchp-6fh7, GHSA-hwr6-493r-vm6h, GHSA-9q9j-q6p8-xq58 and GHSA-mrhx-c7xc-m3w5.
+- Impact: API request parsing/validation and routing behavior may be exposed to known security defects. Do not release the current locked API dependency versions until the advisories are resolved and regression-tested.
+- Remediation added on this audit branch: a dedicated CI job runs `pnpm audit --audit-level high` on pull requests and pushes; `.github/dependabot.yml` enables weekly npm-ecosystem dependency update PRs. This adds detection, not remediation.
+- Verification: Main validation job passed in run 48493269448, but dependency-audit failed as expected. Run details: https://github.com/Parthiv-Binish/RAH-BY-RABENDA/actions/runs/48493269448. Update Fastify and Zod to patched compatible versions, regenerate `pnpm-lock.yaml`, then rerun the full CI and audit. Do not suppress these findings with an allowlist.
 
 ### AUD-04 — Authentication integration tests do not exercise a complete signed-token lifecycle
 - Severity: Medium (coverage gap)
@@ -81,16 +81,16 @@ CI uses PostgreSQL 17 service, frozen pnpm lockfile, migrations and seeds before
 
 ## Not verified / blockers
 
-1. No local execution environment was available through the repository connector, so I did not independently rerun pnpm commands. CI results cited are GitHub-hosted run evidence. The newly added dependency-audit job remains pending its first workflow execution.
+1. The dependency-audit job has now executed and failed (run 48493269448). Its logs identify 11 advisories (7 high, 3 moderate, 1 low), including vulnerable Fastify 5.4.0 and Zod 4.0.5. The main validation job in the same run passed. The dependencies and lockfile have not yet been remediated.
 2. No live Neon production branch, deployment environment variables, OIDC tenant, S3 bucket, Redis service or production domain was inspected.
 3. No authenticated browser session or production-like UI was available for end-to-end, accessibility, performance or penetration testing.
 4. Dependency advisory status remains unassessed until the new CI audit job completes; no clean bill of health is claimed.
 5. No production load test, backup/restore test, disaster-recovery test or live migration rollback test was performed.
-6. No application architecture changes were made. This branch now contains the audit report, dependency-audit CI job and Dependabot configuration; rate limiting, expanded OIDC lifecycle tests and runtime/browser checks remain deferred to coordinated implementation or deployment verification.
+6. No application architecture changes were made. This branch now contains the audit report, dependency-audit CI job and Dependabot configuration. Dependency remediation is still open; rate limiting, expanded OIDC lifecycle tests and runtime/browser checks also remain deferred to coordinated implementation or deployment verification.
 
 ## Recommended priority
 
-1. Allow the new dependency scan to run and triage any high/critical advisories.
+1. Upgrade Fastify and Zod to patched compatible versions, regenerate the pnpm lockfile, and rerun audit and full CI.
 2. Add shared request throttling with special handling for payment webhooks.
 3. Add OIDC/session integration tests with generated keys and replay/refresh cases.
 4. Verify storefront security headers and run automated/manual accessibility checks against a preview deployment.
