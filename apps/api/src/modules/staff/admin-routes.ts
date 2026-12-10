@@ -101,6 +101,11 @@ export const staffAdminRoutes:FastifyPluginAsync<Options>=async(app,{database})=
       const role=await client.query<{id:string;scope_type:string}>("SELECT id,scope_type FROM public.roles WHERE id=$1 FOR SHARE",[body.data.roleId]);
       if(!role.rows[0]){await client.query('ROLLBACK');return reply.code(404).send({error:{code:'ROLE_NOT_FOUND',message:'Role not found'}});}
       if(role.rows[0].scope_type!==body.data.scopeType){await client.query('ROLLBACK');return reply.code(422).send({error:{code:'ROLE_SCOPE_MISMATCH',message:'Assignment scope must match the role scope'}});}
+      if(body.data.scopeType==='STORE'||body.data.scopeType==='WAREHOUSE'){
+        const table=body.data.scopeType==='STORE'?'public.stores':'public.warehouses';
+        const scope=await client.query('SELECT id FROM '+table+' WHERE id=$1 AND active=true FOR SHARE',[body.data.scopeId]);
+        if(!scope.rows[0]){await client.query('ROLLBACK');return reply.code(422).send({error:{code:'INVALID_ROLE_SCOPE',message:'The selected active store or warehouse does not exist'}});}
+      }
       const inserted=await client.query<{id:string}>(
         `INSERT INTO public.user_roles(user_id,role_id,scope_type,scope_id,granted_by,expires_at)
          VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING RETURNING id`,
