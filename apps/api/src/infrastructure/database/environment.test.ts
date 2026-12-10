@@ -14,11 +14,13 @@ describe('database maintenance environment', () => {
     });
   });
 
-  it('requires pooled and direct URLs plus verified TLS in production', () => {
+  it('requires a pooled URL and verified TLS in production without requiring migration credentials', () => {
     expect(() => parseDatabaseEnvironment({ NODE_ENV: 'production' })).toThrow('DATABASE_URL');
-    expect(() => parseDatabaseEnvironment({
-      NODE_ENV: 'production', DATABASE_URL: 'postgresql://app:secret@host/app',
-    })).toThrow('DATABASE_URL_UNPOOLED');
+    expect(parseDatabaseEnvironment({
+      NODE_ENV: 'production',
+      DATABASE_URL: 'postgresql://app:secret@host/app',
+      DATABASE_SSL: 'true',
+    })).toMatchObject({ NODE_ENV: 'production', DATABASE_SSL: true, DATABASE_URL_UNPOOLED: undefined });
     expect(() => parseDatabaseEnvironment({
       NODE_ENV: 'production',
       DATABASE_URL: 'postgresql://app:secret@host/app',
