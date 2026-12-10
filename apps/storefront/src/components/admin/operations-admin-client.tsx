@@ -16,7 +16,7 @@ type Shipment = { id: string; shipmentNumber: string; orderNumber: string; couri
 type ReturnRequest = { returnRequestId: string; returnNumber: string; orderNumber: string; reason: string; status: string; requestedAt: string; itemCount: number };
 type Cancellation = { requestId: string; orderNumber: string; orderStatus: string; paymentStatus: string; grandTotalMinor: string; reason: string; status: string; requestedAt: string };
 type Warehouse = { id: string; code: string; name: string };
-type StockBalance = { id: string; variantId: string; productCode: string; productName: string; sku: string; warehouseCode: string; warehouseName: string; onHandQty: number; reservedQty: number; blockedQty: number; availableQty: number; reorderPointQty: number | null; reorderQuantity: number | null; lowStock: boolean; updatedAt: string };
+type StockBalance = { id: string; variantId: string; productCode: string; productName: string; sku: string; warehouseId: string; warehouseCode: string; warehouseName: string; onHandQty: number; reservedQty: number; blockedQty: number; availableQty: number; reorderPointQty: number | null; reorderQuantity: number | null; lowStock: boolean; updatedAt: string };
 
 function date(value: string) {
   const parsed = new Date(value);
