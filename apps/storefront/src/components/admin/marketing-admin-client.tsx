@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react
 import { useRouter } from 'next/navigation';
 
 type Template = { id: string; code: string; channel: 'EMAIL' | 'SMS' | 'WHATSAPP' | 'PUSH'; locale: string; version: number; subject: string | null };
+type Segment = { id: string; code: string; name: string; description: string | null; version: number; memberCount: number };
 type Campaign = { id: string; code: string; name: string; channel: string; status: string; timezone: string; scheduledAt: string; segmentName: string | null; templateCode: string; createdBy: string; approvedBy: string | null };
 type Envelope<T> = { data?: T; error?: { code?: string; message?: string } };
 
@@ -16,6 +17,7 @@ export function MarketingAdminClient() {
   const router = useRouter();
   const [templates, setTemplates] = useState<Template[]>([]);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
+  const [segments, setSegments] = useState<Segment[]>([]);
   const [channel, setChannel] = useState<Template['channel']>('EMAIL');
   const [templateId, setTemplateId] = useState('');
   const [code, setCode] = useState('');
@@ -36,16 +38,19 @@ export function MarketingAdminClient() {
       const session = await fetch('/api/auth/session', { cache: 'no-store' });
       const auth = await session.json() as { authenticated?: boolean };
       if (!auth.authenticated) { router.replace('/admin/login'); return; }
-      const [templateResponse, campaignResponse] = await Promise.all([
+      const [templateResponse, campaignResponse, segmentResponse] = await Promise.all([
         fetch('/api/admin/marketing/templates', { cache: 'no-store' }),
         fetch('/api/admin/marketing/campaigns', { cache: 'no-store' }),
+        fetch('/api/admin/marketing/segments', { cache: 'no-store' }),
       ]);
       const t = await templateResponse.json() as Envelope<Template[]>;
       const c = await campaignResponse.json() as Envelope<Campaign[]>;
+      const s = await segmentResponse.json() as Envelope<Segment[]>;
       if (templateResponse.status === 401 || campaignResponse.status === 401) { router.replace('/admin/login'); return; }
       if (!templateResponse.ok) throw new Error(t.error?.message ?? 'Approved templates are unavailable.');
       if (!campaignResponse.ok) throw new Error(c.error?.message ?? 'Campaign workspace is unavailable.');
-      setTemplates(t.data ?? []); setCampaigns(c.data ?? []);
+      if (!segmentResponse.ok) throw new Error(s.error?.message ?? 'Customer segment directory is unavailable.');
+      setTemplates(t.data ?? []); setCampaigns(c.data ?? []); setSegments(s.data ?? []);
       const firstTemplate = (t.data ?? []).find((item) => item.channel === channel);
       if (firstTemplate && !templateId) setTemplateId(firstTemplate.id);
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not load campaign workspace.'); }
@@ -102,7 +107,7 @@ export function MarketingAdminClient() {
         <label>Campaign name<input required minLength={2} maxLength={160} value={name} onChange={(event) => setName(event.target.value)} /></label>
         <label>Channel<select value={channel} onChange={(event) => { setChannel(event.target.value as Template['channel']); setTemplateId(''); }}><option value="EMAIL">Email</option><option value="SMS">SMS</option><option value="WHATSAPP">WhatsApp</option><option value="PUSH">Push</option></select></label>
         <label>Approved template<select required value={templateId} onChange={(event) => setTemplateId(event.target.value)}><option value="">Choose an approved template</option>{channelTemplates.map((item) => <option key={item.id} value={item.id}>{item.code} · {item.locale} · v{item.version}</option>)}</select></label>
-        <label>Segment ID (optional)<input value={segmentId} onChange={(event) => setSegmentId(event.target.value)} placeholder="Active segment UUID" /></label>
+        <label>Customer segment (optional)<select value={segmentId} onChange={(event) => setSegmentId(event.target.value)}><option value="">All eligible customers</option>{segments.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.memberCount} customers · v{item.version}</option>)}</select></label>
         <label>Schedule date and time<input required type="datetime-local" value={scheduledAt} onChange={(event) => setScheduledAt(event.target.value)} /></label>
         <label>Timezone<input required value={timezone} onChange={(event) => setTimezone(event.target.value)} maxLength={80} /></label>
         <button className="admin-primary-button" type="submit" disabled={busy !== '' || !templateId || channelTemplates.length === 0}>{busy === 'create' ? 'Creating…' : 'Create campaign draft'}</button>
