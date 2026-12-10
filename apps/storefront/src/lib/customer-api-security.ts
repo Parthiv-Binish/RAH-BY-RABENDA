@@ -2,6 +2,7 @@ const apiPrefixes: Record<string, string> = {
   cart: '/api/v1/cart',
   locations: '/api/v1/master/postal-codes',
   addresses: '/api/v1/customer/addresses',
+  verification: '/api/v1/customer/verification',
   checkout: '/api/v1/checkout',
   payments: '/api/v1/payments',
   orders: '/api/v1/orders',

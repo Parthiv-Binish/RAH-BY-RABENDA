@@ -12,10 +12,11 @@ This section supersedes older status notes further below where they conflict. It
 | Storefront auth protection | Shared Redis-backed IP limits cover staff/customer OIDC login initiation and OIDC callback. Registration and recovery pages delegate only to explicitly configured HTTPS identity-provider URLs on the OIDC issuer origin. Customer callback failure routing is covered by tests. | Provider-side signup/recovery setup and browser UAT, Google upstream provider setup, per-account/destination quotas, CAPTCHA escalation and alerting remain open. |
 | India postal master | Department of Posts OGD importer is merged and CI-validated. It is paginated and idempotently upserts districts, PIN codes and post offices. | No dataset was imported: a protected `DATAGOVINDIA_API_KEY` and the current official `OGD_PINCODE_RESOURCE_ID` are required. Review staging import results before production use. |
 | VPS packaging | Multi-stage API/storefront images, private Compose networking, Redis persistence, Caddy HTTPS and deployment runbook are merged. | No VPS was provisioned or contacted. DNS, firewall, SSH, production secrets, restore rehearsal and deployment remain external operations. |
+| Notifications | Gmail SMTP bridge and isolated OpenWA Easy API service are merged. Order email requires a verified OIDC email claim; WhatsApp order updates require a verified saved-address phone. Customer phone OTP, HMAC-at-rest, resend/attempt limits, transactional outbox and retry worker are implemented. | Add Gmail App Password, configure the identity provider's SMTP separately, pair the OpenWA session, pin the OpenWA image, test first-contact licensing and complete browser/UAT. OpenWA is unofficial and carries account restriction risk. |
 | Razorpay | Checkout initiation and signed callback integration are in code. | `PAYMENTS_ENABLED=false`; run provider test-mode, webhook, refund and reconciliation tests before any activation. |
-| CI | Main commit `167f659ad0de2aedfd961868385f58452a535711` passed the integrated main CI in [run 48584461854](https://github.com/Parthiv-Binish/RAH-BY-RABENDA/actions/runs/48584461854). PR #144 validation passed lint, typecheck, tests, dependency audit and app build; the matching container build and smoke checks passed on its preceding code revision. | Post-merge main CI for the latest commit is running; browser/UAT and production-environment tests remain open. |
+| CI | PR #146 passed migrations/seeds, idempotency/concurrency, Python notification tests, lint, typecheck, API tests, dependency audit and app build. The matching container workflow built API, storefront and notification images, smoke-tested the notification bridge and validated Compose. | Post-merge main CI is running; browser/UAT and real SMTP/OpenWA provider tests remain open. |
 | Vercel | Existing storefront deployment remains available. | Latest redesign deployment was rate-limited by the Vercel deployment quota; merged main code has not been proven live on the public deployment. |
-| Production readiness | <strong>NO-GO</strong> | Production OIDC/MFA, OTP delivery provider, tax/shipping approvals, catalogue/stock data, monitoring, backup/restore, browser accessibility/security/load testing and legal/finance sign-off remain open. |
+| Production readiness | <strong>NO-GO</strong> | Production OIDC/MFA, OpenWA session pairing and first-contact license validation, tax/shipping approvals, catalogue/stock data, monitoring, backup/restore, browser accessibility/security/load testing and legal/finance sign-off remain open. |
 
 ### Verified integration commits
 
@@ -25,6 +26,7 @@ This section supersedes older status notes further below where they conflict. It
 - PR [#141](https://github.com/Parthiv-Binish/RAH-BY-RABENDA/pull/141): storefront OIDC rate limits — merged; validation and container build passed before merge.
 - PR [#143](https://github.com/Parthiv-Binish/RAH-BY-RABENDA/pull/143): latest green CI readiness snapshot — merged.
 - PR [#144](https://github.com/Parthiv-Binish/RAH-BY-RABENDA/pull/144): customer registration/recovery entry points and callback routing fix — merged.
+- PR [#146](https://github.com/Parthiv-Binish/RAH-BY-RABENDA/pull/146): Gmail SMTP, OpenWA, customer phone verification OTP, transactional outbox and VPS setup — merged.
 
 The implementation roadmap now records phases 0–35 (36 phases). Eleven phase milestones are explicitly CI-validated: 12, 13, 18–23, 28, 34 and 35. This phase count is not a percentage of total engineering effort.
 
@@ -178,10 +180,9 @@ A Docker-based VPS deployment package is proposed for `main` in [PR #138](https:
 
 The package has passed the latest application CI and container build workflows, including image builds, compiled migration/seed smoke tests, API/storefront runtime smoke tests, and Compose validation. It has **not** been deployed to a real VPS. The code package is deployable once environment-specific prerequisites are configured. Actual hosting remains blocked on a business-selected VPS, DNS/domain, production Neon credentials and restore rehearsal, identity-provider tenant/client and staff/customer role provisioning, approved shipping/GST policy, product catalogue/stock/media, and operational/legal/UAT sign-off. Keep `PAYMENTS_ENABLED=false`; Razorpay activation is a separate later workstream.
 
-
 ## CRM customer 360 workspace (feature branch)
 
-The staff CRM workspace is available at `/admin/crm` on `feat/admin-home-dashboard`. It provides a permission-gated customer reference directory and a customer 360 view containing order history, support-ticket history, active tags and latest purpose/channel consent decisions. Staff-only notes are written transactionally and audited. The CRM view intentionally omits direct contact details and full address lines. The new `0033_crm_customer_permissions.sql` migration adds separate read and note permissions; the API also requires staff identity, MFA and an active role grant. This branch still requires fresh CI/container validation and a merge/rebase against current `main` before the feature can be considered integrated.
+The staff CRM workspace is available at `/admin/crm` on `feat/admin-home-dashboard`. It provides a permission-gated customer reference directory and a customer 360 view containing order history, support-ticket history, active tags and latest purpose/channel consent decisions. Staff-only notes are written transactionally and audited. The CRM view intentionally omits direct contact details and full address lines. The new `0035_crm_customer_permissions.sql` migration adds separate read and note permissions; the API also requires staff identity, MFA and an active role grant. This branch still requires fresh CI/container validation and a merge/rebase against current `main` before the feature can be considered integrated.
 
 
 ## Additional staff workspaces (feature branch)
@@ -192,8 +193,8 @@ The current implementation branch also includes:
 - `/admin/content`: versioned homepage content editor for announcement strip, hero copy and internal calls to action. Draft creation and publication are separated by permissions; the author cannot publish their own draft. The public homepage reads only the published revision and falls back to built-in content if the CMS is unavailable.
 - `/admin/reports`: aggregated sales, inventory and customer reports. Sales default to a 30-day window and subtract successful refunds from net captured order value. Inventory low-stock rows currently use a visible five-unit threshold; inventory valuation and audited profit reporting are not included.
 
-New database migrations `0034_staff_administration_permissions.sql`, `0035_storefront_content_cms.sql` and `0036_reporting_permissions.sql` introduce restricted permissions and versioned content tables. These changes are committed to `feat/admin-home-dashboard`; run the full CI, container build and migration/seed verification against the latest branch head before merging.
+New database migrations `0036_staff_administration_permissions.sql`, `0037_storefront_content_cms.sql` and `0038_reporting_permissions.sql` introduce restricted permissions and versioned content tables. These changes are committed to `feat/admin-home-dashboard`; run the full CI, container build and migration/seed verification against the latest branch head before merging.
 
 
 - `/admin/suppliers`: supplier directory with supplier creation, legal/contact/GSTIN updates, active/inactive/on-hold status, purchase-order history counts and audited changes. Supplier records are retained; deletion is intentionally not exposed.
-- Migration `0037_supplier_management_permissions.sql` grants supplier master management to platform administrators and procurement managers.
+- Migration `0039_supplier_management_permissions.sql` grants supplier master management to platform administrators and procurement managers.

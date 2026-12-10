@@ -15,7 +15,8 @@
     "worker:expire-reservations": "tsx src/workers/expire-reservations.ts",
     "worker:cleanup-product-media": "tsx src/workers/cleanup-product-media.ts",
     "worker:cleanup-idempotency-records": "tsx src/workers/cleanup-idempotency-records.ts",
-    "db:import-india-postal-master": "tsx src/infrastructure/database/import-india-postal-master.ts"
+    "db:import-india-postal-master": "tsx src/infrastructure/database/import-india-postal-master.ts",
+    "worker:deliver-notification-outbox": "tsx src/workers/deliver-notification-outbox.ts"
   },
   "dependencies": {
     "@fastify/cors": "11.4.3",
