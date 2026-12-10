@@ -258,9 +258,9 @@ export function CatalogueToolsClient() {
           <label>Compare-at (paise)<input name="compareAtMinor" type="number" min="1" step="1" defaultValue={variant.currentPrice?.compareAtMinor ?? ''} /></label>
         </div>
         <label>Variant attribute assignments JSON · example: {'[{\"attributeId\":\"UUID\",\"value\":\"value\"}]'}
-          <textarea rows={2} defaultValue={JSON.stringify(variant.attributes ?? [], null, 2)} onChange={(event) => setVariantAttributesJson(event.target.value)} />
+          <textarea name="variantAttributes" rows={2} defaultValue={JSON.stringify(variant.attributes ?? [], null, 2)} />
         </label>
-        <button className="admin-secondary-button" type="button" disabled={busy} onClick={() => void saveAttributeAssignments(`products/${selectedId}/variants/${variant.id}/attributes`, variantAttributesJson)}>Save variant attributes</button>
+        <button className="admin-secondary-button" type="button" disabled={busy} onClick={(event) => { const form = event.currentTarget.form; const value = form ? String(new FormData(form).get("variantAttributes") ?? "[]") : "[]"; void saveAttributeAssignments(`products/${selectedId}/variants/${variant.id}/attributes`, value); }}>Save variant attributes</button>
         <button className="admin-secondary-button" disabled={busy}>Save variant & submit price for approval</button>
       </form>)}
       <h3>Product media</h3>
