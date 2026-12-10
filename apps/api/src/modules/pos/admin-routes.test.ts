@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { closePosSessionSchema, openPosSessionSchema, reconcilePosVarianceSchema } from './admin-routes.js';
+import { closePosSessionSchema, openPosSessionSchema, posTerminalSchema, reconcilePosVarianceSchema } from './admin-routes.js';
 
 describe('POS cashier session validation', () => {
   it('accepts valid opening float and store/terminal identifiers', () => {
@@ -42,5 +42,23 @@ describe('POS variance review validation', () => {
       storeId: '11111111-1111-4111-8111-111111111111',
       resolutionNote: 'ok',
     }).success).toBe(false);
+  });
+});
+
+describe('POS terminal configuration validation', () => {
+  it('normalizes a terminal code and accepts a store-scoped terminal', () => {
+    const result = posTerminalSchema.safeParse({
+      storeId: '11111111-1111-4111-8111-111111111111',
+      terminalCode: 'front-counter-01',
+      name: 'Front counter',
+    });
+    expect(result.success).toBe(true);
+    if (result.success) expect(result.data.terminalCode).toBe('FRONT-COUNTER-01');
+  });
+
+  it('rejects invalid store IDs and unknown terminal properties', () => {
+    const valid = { storeId: '11111111-1111-4111-8111-111111111111', terminalCode: 'POS_01', name: 'Counter 1' };
+    expect(posTerminalSchema.safeParse({ ...valid, storeId: 'bad' }).success).toBe(false);
+    expect(posTerminalSchema.safeParse({ ...valid, active: true }).success).toBe(false);
   });
 });
