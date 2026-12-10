@@ -2,6 +2,8 @@
 
 Project documentation and implementation for the RAH BY RABENDA digital commerce platform.
 
+> **Current code verification (10 December 2026):** The latest `main` commit `971fda93e216d913cbb0bb0bf437b85589870a38` passed the full CI workflow [48507542950](https://github.com/Parthiv-Binish/RAH-BY-RABENDA/actions/runs/48507542950). The codebase includes the customer storefront, commerce APIs, admin catalogue, inventory/operations, customer care, privacy workflows and invoice viewer. This does **not** certify authenticated browser E2E, live provider integrations or production readiness. For current connected-environment blockers, use the [production-readiness evidence](docs/production-blueprint/13-implementation/12-production-readiness/README.md); it supersedes older infrastructure snapshots below.
+
 ## Project progress dashboard
 
 > **Snapshot date:** 10 December 2026. This dashboard is a manually maintained snapshot of the implementation roadmap, not a live CI integration. Update it whenever a workstream changes status. Percentages below count explicitly completed phase milestones, not lines of code or total effort.
@@ -11,8 +13,8 @@ Project documentation and implementation for the RAH BY RABENDA digital commerce
 | Measure | Current status | Meaning |
 |---|---:|---|
 | Documented implementation phases | 34 / 34 | Phases 0–33 have status notes in the implementation roadmap. |
-| Explicitly completed and CI-validated phase milestones | 9 / 34 (26%) | Phases 12, 13, 18–23 and 28 are described as implemented/verified in the roadmap. This is a phase-count metric, not a claim that 27% of all product work is finished. |
-| Partially implemented / awaiting verification | 25 / 34 | Remaining phases have open implementation, integration, evidence or validation work. |
+| Explicitly completed and CI-validated phase milestones | Not expressed as a percentage | The roadmap phases are not a reliable proxy for total code completion; use the workstream evidence and latest CI run below. |
+| Remaining verification | Tracked by workstream | Authenticated browser E2E, external provider configuration, business data and production evidence remain separate gates. |
 | Production release gates | 0 confirmed closed | The release checklist still records external and operational blockers; no production-readiness claim is made. |
 
 ### Workstream progress
@@ -21,7 +23,7 @@ Project documentation and implementation for the RAH BY RABENDA digital commerce
 |---|---|---|---|
 | Foundation and CI | 🟢 Main CI verified | Main application commit `6a67d0f8c7b86d8a6c62e1e2b79d3b18e3bcefa1` passed frozen install, PostgreSQL migrations/seeds (including idempotent/concurrent reruns), lint, typecheck, tests, production dependency audit and build in [CI run 48500971418](https://github.com/Parthiv-Binish/RAH-BY-RABENDA/actions/runs/48500971418). | Re-run after remaining integrations; add browser E2E, accessibility and deployed-environment verification. |
 | Identity and access | 🟡 In progress | OIDC verifier, scoped authorization, RBAC schema and tests documented. | Configure real production IdP, staff MFA and run live authorization/session tests. |
-| Neon database | 🟢 Production and isolated staging branches provisioned | Neon project `rah-by-rabenda` in AWS Singapore, PostgreSQL 18.7. Production and separate staging branch `br-divine-sea-bi8iuwws` each have the 28-migration/15-seed baseline. Vercel Preview/Development DB variables point to staging; production variables remain on production. `rah_app_runtime` has public-schema DML only, no owner membership and no `app_private` usage. Neon Auth sign-up and localhost access are disabled pending approved OIDC. | Production data is empty for states, districts, postal codes, post offices, catalogue, tax categories and warehouses. Verify API connectivity, backup/PITR, restore drill and connection-pool limits; populate approved reference/business data. |
+| Neon database | 🟡 Schema baseline verified; production controls pending | 28 migrations and 15 seed runs are present in the connected environment. | See the latest [production-readiness evidence](docs/production-blueprint/13-implementation/12-production-readiness/README.md) for current ownership, grants, data and restore blockers. |
 | Catalogue and admin | 🟢 Core and extended authoring merged | Product/variant editor, maker-checker pricing, category create/edit/archive, hierarchy validation, attribute definitions/assignment, CSV preview/import history, signed media upload and audited media metadata operations are merged (PRs #66 and #78). | Add media previews/audit-history UI, configure production object storage/CDN, provision staff roles/MFA and complete catalogue UAT. |
 | Customer storefront | 🟡 Storefront deployed; customer journey code merged | Existing responsive storefront remains deployed at [rah-by-rabenda.vercel.app](https://rah-by-rabenda.vercel.app). PR [#102](https://github.com/Parthiv-Binish/RAH-BY-RABENDA/pull/102) adds customer sign-in entry, server cart sync, Indian address book, checkout, order history, cancellation/return requests and support centre. PR [#105](https://github.com/Parthiv-Binish/RAH-BY-RABENDA/pull/105) adds persisted idempotent order-request recovery after reload. Both PR CI runs [48501777427](https://github.com/Parthiv-Binish/RAH-BY-RABENDA/actions/runs/48501777427) and [48502465691](https://github.com/Parthiv-Binish/RAH-BY-RABENDA/actions/runs/48502465691) passed all checks including build. | Configure customer OIDC and API_BASE_URL, provision customer identities, import approved PIN/post-office data, activate tax policy/manual shipping, populate catalogue and run authenticated browser E2E/UAT. New code is merged but not deployed; Vercel rate limit remains. |
 | Commerce and payments | 🟡 Checkout code merged; payment gate safely blocks live orders | Cart/address/order lifecycle, idempotent cart sync, saved-address management, server shipping quote/preflight, order history, cancellation/return requests, invoice API, support tickets and retry-safe order submission recovery are implemented. PR #110 ensures customer cart prices include only approved price records. PR #107 adds a server-side `PAYMENTS_ENABLED` gate: preflight reports `PAYMENT_PROVIDER_DISABLED` and order creation returns 503 before reservation/order writes while no provider is configured. Razorpay remains disabled and no COD/manual payment is invented. | Deploy/configure API service, customer OIDC and API_BASE_URL; import postal data, provision customers/catalogue stock, activate effective GST policy, approved manual shipping and a payment provider before accepting orders; complete authenticated checkout E2E. |
@@ -34,17 +36,17 @@ Project documentation and implementation for the RAH BY RABENDA digital commerce
 
 Each `█` represents one phase milestone explicitly described as implemented and CI-validated in the roadmap; `░` represents a phase not yet recorded as fully complete.
 
-`Completed: 9 / 34 (26%)`
+`Phase completion percentage: not reported`
 
-`█████████░░░░░░░░░░░░░░░░░░░░░░░░░`
+`Use workstream evidence and CI results; phase counts are not a code-completion metric.`
 
-Completed phase milestones: **12, 13, 18, 19, 20, 21, 22, 23, 28**. See the [phase-by-phase implementation record](docs/production-blueprint/13-implementation/README.md) for the scope and caveats of every phase.
+See the [phase-by-phase implementation record](docs/production-blueprint/13-implementation/README.md) for scope, and the [production-readiness report](docs/production-blueprint/13-implementation/12-production-readiness/README.md) for live blockers.
 
 ### Build and release status
 
 | Gate | Status | Evidence / next action |
 |---|---|---|
-| Main-branch CI baseline | 🟢 Passed on latest verified application commit | [CI run 48500971418](https://github.com/Parthiv-Binish/RAH-BY-RABENDA/actions/runs/48500971418) passed on application commit `6a67d0f8c7b86d8a6c62e1e2b79d3b18e3bcefa1`, including migrations/seeds, idempotency/concurrency, lint, typecheck, tests, production dependency audit and build. | Re-run after further security/admin integrations. |
+| Main-branch CI baseline | 🟢 Passed on latest verified application commit | [CI run 48507542950](https://github.com/Parthiv-Binish/RAH-BY-RABENDA/actions/runs/48507542950) passed on commit `971fda93e216d913cbb0bb0bf437b85589870a38`, including migrations/seeds, idempotency/concurrency, lint, typecheck, tests, production dependency audit and build. | Re-run after further security/admin integrations. |
 | Refund approval workspace | 🟢 Merged and CI-validated | PR #115 (`8dd1ca9e`) adds controlled refund approval and explicit provider processing; backend now rejects processing while `PAYMENTS_ENABLED=false`, and ambiguous provider responses require reconciliation rather than retry. CI [48506909924](https://github.com/Parthiv-Binish/RAH-BY-RABENDA/actions/runs/48506909924) passed migrations/seeds, lint, typecheck, tests, dependency audit and build. | Configure payment provider credentials and enablement only after business approval; no live refunds can be processed while disabled. |
 | Manual shipment desk | 🟢 Merged and CI-validated | PR #114 (`e2f89bea`) adds manual shipment creation for packed/paid orders, controlled status transitions and duplicate-shipment prevention. No courier booking or tracking integration. CI [48506434344](https://github.com/Parthiv-Binish/RAH-BY-RABENDA/actions/runs/48506434344) passed migrations/seeds, lint, typecheck, tests, dependency audit and build. | Complete warehouse evidence and staff UAT before live shipment use. |
 | Customer-care operations | 🟢 Merged and CI-validated | PR #113 (`c7b515f0`) adds staff support-ticket acknowledgement, replies/internal notes/status, return approval/receipt/inspection, cancellation decisions and return item detail. CI [48505661612](https://github.com/Parthiv-Binish/RAH-BY-RABENDA/actions/runs/48505661612) passed migrations/seeds, lint, typecheck, tests, dependency audit and build. | Complete staff-role UAT and payment-provider refund reconciliation before live use. |
@@ -139,4 +141,4 @@ The API readiness endpoint remains HTTP 503 until PostgreSQL and Redis/queue che
 
 ## CI status
 
-The consolidated platform foundation was merged after a successful GitHub Actions run: PostgreSQL migrations, reference seeds, lint, TypeScript typecheck, tests and production builds all passed. CI currently generates a pnpm lockfile artifact but the lockfile still needs to be committed before production release.
+The latest main-branch CI run [48507542950](https://github.com/Parthiv-Binish/RAH-BY-RABENDA/actions/runs/48507542950) completed successfully on `971fda93e216d913cbb0bb0bf437b85589870a38`, including PostgreSQL migrations/seeds, idempotency and concurrency checks, lint, typecheck, tests, production dependency audit and build. Several intermediate runs were cancelled by subsequent pushes; the latest completed run is authoritative.
