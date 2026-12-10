@@ -392,7 +392,7 @@ export const adminCatalogueRoutes: FastifyPluginAsync<Options> = async (app, { d
            ORDER BY pp.effective_from DESC LIMIT 1) AS "currentPrice",
           COALESCE((SELECT jsonb_agg(jsonb_build_object('attributeId', d.id, 'code', d.code, 'label', d.label,
             'value', COALESCE(vav.value_text, vav.value_number::text, vav.value_boolean::text,
-              vav.value_date::text, av.label)) ORDER BY d.sort_order, d.label)
+              vav.value_date::text, av.id::text)) ORDER BY d.sort_order, d.label)
             FROM public.variant_attribute_values vav JOIN public.attribute_definitions d ON d.id = vav.attribute_id
             LEFT JOIN public.attribute_values av ON av.id = vav.attribute_value_id
             WHERE vav.variant_id = pv.id), '[]'::jsonb) AS attributes
