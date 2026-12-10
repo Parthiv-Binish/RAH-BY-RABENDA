@@ -11,7 +11,9 @@ const API_KEY = process.env.DATAGOVINDIA_API_KEY;
 const PAGE_SIZE = 1000;
 const API_BASE = 'https://api.data.gov.in/resource';
 
-if (!RESOURCE_ID) {\n  throw new Error('OGD_PINCODE_RESOURCE_ID is required. Confirm the current resource UUID on the official OGD resource page.');\n}\nif (!API_KEY) {
+if (!RESOURCE_ID) {
+  throw new Error('OGD_PINCODE_RESOURCE_ID is required. Confirm the current resource UUID on the official OGD resource page.');
+}\nif (!API_KEY) {
   throw new Error('DATAGOVINDIA_API_KEY is required. Obtain an API key from data.gov.in; never commit it.');
 }
 
