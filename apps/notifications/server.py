@@ -69,8 +69,7 @@ def send_email(payload):
     text = payload.get("text")
     if not isinstance(recipient, str) or len(recipient) > 254 or not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", recipient):
         raise ValueError("Invalid email recipient")
-    if not isinstance(subject, str) or not subject.strip() or len(subject) > 180 or "\\r" in subject or "\
-" in subject:
+    if not isinstance(subject, str) or not subject.strip() or len(subject) > 180 or chr(13) in subject or chr(10) in subject:
         raise ValueError("Invalid email subject")
     if not isinstance(text, str) or not text.strip() or len(text) > 10000:
         raise ValueError("Invalid email body")
@@ -93,7 +92,7 @@ def send_whatsapp(payload):
         raise RetryableDeliveryError("OpenWA is not configured")
     phone = payload.get("to")
     text = payload.get("text")
-    if not isinstance(phone, str) or not re.fullmatch(r"\+?[1-9][0-9]{7,14}", phone):
+    if not isinstance(phone, str) or not re.fullmatch(r"\+[1-9][0-9]{7,14}", phone):
         raise ValueError("Recipient must be an international phone number")
     if not isinstance(text, str) or not text.strip() or len(text) > 4096:
         raise ValueError("Invalid WhatsApp message")
