@@ -18,16 +18,19 @@ try {
   for (const name of files) {
     const sql = await readFile(resolve(directory, name), 'utf8');
     const digest = checksum(sql);
-    const existing = await database.query<{ checksum: string }>(
-      'SELECT checksum FROM app_private.seed_runs WHERE name = $1', [name],
-    );
-    if (existing.rows[0]) {
-      if (existing.rows[0].checksum !== digest) throw new Error(`Applied seed was modified: ${name}`);
-      continue;
-    }
     const client = await database.connect();
     try {
       await client.query('BEGIN');
+      // Keep concurrent seed runners from executing the same seed simultaneously.
+      await client.query('SELECT pg_advisory_xact_lock(71420831, 2)');
+      const existing = await client.query<{ checksum: string }>(
+        'SELECT checksum FROM app_private.seed_runs WHERE name = $1', [name],
+      );
+      if (existing.rows[0]) {
+        if (existing.rows[0].checksum !== digest) throw new Error(`Applied seed was modified: ${name}`);
+        await client.query('COMMIT');
+        continue;
+      }
       await client.query(sql);
       await client.query('INSERT INTO app_private.seed_runs (name, checksum) VALUES ($1, $2)', [name, digest]);
       await client.query('COMMIT');

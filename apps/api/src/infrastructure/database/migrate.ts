@@ -3,13 +3,12 @@ import { readdir, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { config } from '../../config.js';
 import { Pool } from 'pg';
+import { resolveMigrationConnectionString } from './connection.js';
 
-const migrationUrl = config.DATABASE_URL_UNPOOLED ?? config.DATABASE_URL;
-if (!migrationUrl) throw new Error('DATABASE_URL_UNPOOLED (or DATABASE_URL for local Postgres) is required for migrations');
-const migrationHost = new URL(migrationUrl).hostname;
-if (migrationHost.includes('-pooler')) {
-  throw new Error('Migrations require a direct Neon connection. Set DATABASE_URL_UNPOOLED to the non-pooled endpoint.');
-}
+const migrationUrl = resolveMigrationConnectionString({
+  DATABASE_URL_UNPOOLED: config.DATABASE_URL_UNPOOLED,
+  DATABASE_URL: config.DATABASE_URL,
+});
 const database = new Pool({
   connectionString: migrationUrl,
   max: 1,
@@ -30,16 +29,20 @@ try {
   for (const name of files) {
     const sql = await readFile(resolve(directory, name), 'utf8');
     const digest = checksum(sql);
-    const existing = await database.query<{ checksum: string }>(
-      'SELECT checksum FROM app_private.schema_migrations WHERE name = $1', [name],
-    );
-    if (existing.rows[0]) {
-      if (existing.rows[0].checksum !== digest) throw new Error(`Applied migration was modified: ${name}`);
-      continue;
-    }
     const client = await database.connect();
     try {
       await client.query('BEGIN');
+      // Serialize migration runners across deploys. The lock is transaction-scoped,
+      // so it also works through PgBouncer transaction pooling.
+      await client.query('SELECT pg_advisory_xact_lock(71420831, 1)');
+      const existing = await client.query<{ checksum: string }>(
+        'SELECT checksum FROM app_private.schema_migrations WHERE name = $1', [name],
+      );
+      if (existing.rows[0]) {
+        if (existing.rows[0].checksum !== digest) throw new Error(`Applied migration was modified: ${name}`);
+        await client.query('COMMIT');
+        continue;
+      }
       await client.query(sql);
       await client.query('INSERT INTO app_private.schema_migrations (name, checksum) VALUES ($1, $2)', [name, digest]);
       await client.query('COMMIT');
