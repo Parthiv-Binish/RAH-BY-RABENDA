@@ -19,6 +19,8 @@ RETURNS trigger LANGUAGE plpgsql AS $function$
 BEGIN
   IF NEW.phone IS DISTINCT FROM OLD.phone THEN
     NEW.phone_verified_at := NULL;
+    UPDATE public.customer_phone_verification_challenges SET consumed_at = now()
+      WHERE address_id = OLD.id AND consumed_at IS NULL;
   END IF;
   RETURN NEW;
 END;
