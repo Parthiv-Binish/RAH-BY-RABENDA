@@ -70,6 +70,63 @@ export const marketingAdminRoutes: FastifyPluginAsync<Options> = async (app, { d
     return reply.send({ data: result.rows });
   });
 
+  app.get<{ Params: { campaignId: string } }>('/campaigns/:campaignId/audience-preview', {
+    preHandler: requirePermission(database, 'marketing.campaign.manage', globalScope),
+  }, async (request, reply) => {
+    if (!database) return reply.code(503).send({ error: { code: 'MARKETING_UNAVAILABLE', message: 'Audience preview is unavailable' } });
+    const id = z.string().uuid().safeParse(request.params.campaignId);
+    if (!id.success) return reply.code(400).send({ error: { code: 'VALIDATION_ERROR', message: 'Invalid campaign ID' } });
+    try {
+      const result = await database.query(
+        `WITH campaign AS (
+          SELECT c.id, c.segment_id, c.channel,
+            CASE c.channel
+              WHEN 'EMAIL' THEN 'MARKETING_EMAIL'
+              WHEN 'SMS' THEN 'MARKETING_SMS'
+              WHEN 'WHATSAPP' THEN 'MARKETING_WHATSAPP'
+              ELSE NULL
+            END AS consent_purpose,
+            CASE WHEN c.segment_id IS NULL OR EXISTS (
+              SELECT 1 FROM public.customer_segments s WHERE s.id=c.segment_id AND s.status='ACTIVE'
+            ) THEN true ELSE false END AS segment_active
+          FROM public.marketing_campaigns c WHERE c.id=$1
+        ), candidates AS (
+          SELECT u.id AS customer_id, c.id AS campaign_id, c.channel, c.consent_purpose
+          FROM campaign c
+          JOIN public.app_users u ON u.user_type='CUSTOMER' AND u.status='ACTIVE'
+          WHERE c.segment_active AND (c.segment_id IS NULL OR EXISTS (
+            SELECT 1 FROM public.customer_segment_members m
+            WHERE m.segment_id=c.segment_id AND m.customer_id=u.id
+          ))
+        ), decisions AS (
+          SELECT candidates.customer_id, latest.decision
+          FROM candidates
+          LEFT JOIN LATERAL (
+            SELECT ce.decision
+            FROM public.consent_events ce
+            WHERE ce.user_id=candidates.customer_id
+              AND ce.purpose=candidates.consent_purpose
+              AND ce.channel=candidates.channel
+            ORDER BY ce.created_at DESC, ce.id DESC LIMIT 1
+          ) latest ON true
+        )
+        SELECT c.id AS "campaignId", c.channel, c.consent_purpose AS "consentPurpose",
+          c.segment_active AS "segmentActive",
+          (SELECT count(*)::int FROM candidates) AS "audienceCount",
+          (SELECT count(*)::int FROM decisions WHERE decision='GRANTED') AS "consentedCount",
+          (SELECT count(*)::int FROM decisions WHERE decision IS DISTINCT FROM 'GRANTED') AS "suppressedCount",
+          true AS "previewOnly", false AS "deliveryEnabled"
+        FROM campaign c`,
+        [id.data],
+      );
+      if (!result.rows[0]) return reply.code(404).send({ error: { code: 'CAMPAIGN_NOT_FOUND', message: 'Campaign not found' } });
+      return reply.send({ data: result.rows[0] });
+    } catch (error) {
+      request.log.error({ err: error }, 'Campaign audience preview failed');
+      return reply.code(503).send({ error: { code: 'AUDIENCE_PREVIEW_FAILED', message: 'Could not calculate campaign audience preview' } });
+    }
+  });
+
   app.post('/campaigns', { preHandler: requirePermission(database, 'marketing.campaign.manage', globalScope) }, async (request, reply) => {
     if (!database || !request.identity) return reply.code(503).send({ error: { code: 'MARKETING_UNAVAILABLE', message: 'Campaign authoring is unavailable' } });
     const parsed = campaignSchema.safeParse(request.body);
