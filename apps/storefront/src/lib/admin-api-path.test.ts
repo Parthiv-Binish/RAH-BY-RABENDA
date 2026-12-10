@@ -6,6 +6,12 @@ describe('adminApiPath', () => {
     expect(adminApiPath(['orders'])).toBe('/api/v1/admin/orders');
   });
 
+  it('maps the operations inventory workspace to the dedicated inventory API', () => {
+    expect(adminApiPath(['inventory'])).toBe('/api/v1/admin/inventory');
+    expect(adminApiPath(['inventory', 'balances'])).toBe('/api/v1/admin/inventory/balances');
+    expect(adminApiPath(['inventory', 'replenishment-policy'])).toBe('/api/v1/admin/inventory/replenishment-policy');
+  });
+
   it('maps the operations shipment desk to the dedicated shipment API', () => {
     expect(adminApiPath(['shipments'])).toBe('/api/v1/admin/shipments');
     expect(adminApiPath(['shipments', 'order-id'])).toBe('/api/v1/admin/shipments/order-id');
