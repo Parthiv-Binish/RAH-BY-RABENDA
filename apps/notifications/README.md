@@ -8,7 +8,7 @@ Use a dedicated Gmail mailbox where possible, enable 2-Step Verification, and cr
 
 ## OpenWA
 
-The Compose service uses the documented `openwa/wa-automate` Easy API image. It persists the linked session under `./data/openwa`, requires `OPENWA_API_KEY`, and publishes its port only to loopback on the VPS for QR/session administration. The notification bridge reaches it over the private Compose network.
+The Compose service uses the documented `openwa/wa-automate` Easy API image. `OPENWA_IMAGE` is configurable; after validating the exact release, pin it to an immutable digest for production rather than tracking `latest`. It persists the linked session under `./data/openwa`, requires `OPENWA_API_KEY`, and publishes its port only to loopback on the VPS for QR/session administration. The notification bridge reaches it over the private Compose network.
 
 On first deployment, inspect the OpenWA container logs on the VPS and scan its QR code using WhatsApp > Linked devices. Wait until `/health` reports both `connected: true` and `session.ready: true`. The bridge health endpoint reports configuration only; it does not assert that the WhatsApp session is linked.
 
