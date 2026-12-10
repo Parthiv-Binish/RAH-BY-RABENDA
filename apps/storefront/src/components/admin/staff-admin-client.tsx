@@ -12,6 +12,7 @@ export function StaffAdminClient(){
  const [staff,setStaff]=useState<Staff[]>([]);
  const [roles,setRoles]=useState<Role[]>([]);
  const [selected,setSelected]=useState('');
+ const [authSubject,setAuthSubject]=useState('');const [employeeCode,setEmployeeCode]=useState('');const [department,setDepartment]=useState('');const [jobTitle,setJobTitle]=useState('');
  const [roleId,setRoleId]=useState('');
  const [scopeId,setScopeId]=useState('');
  const [expiresAt,setExpiresAt]=useState('');
@@ -36,6 +37,15 @@ export function StaffAdminClient(){
   finally{setLoading(false);}
  },[router,roleId]);
  useEffect(()=>{void load();},[load]);
+ async function provision(event:FormEvent<HTMLFormElement>){
+  event.preventDefault();setBusy('provision');setError('');setMessage('');
+  try{
+   const res=await fetch('/api/admin/staff/staff',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({authSubject:authSubject.trim(),employeeCode:employeeCode.trim().toUpperCase(),department:department.trim()||null,jobTitle:jobTitle.trim()||null})});
+   const data=await res.json() as Envelope<{employeeCode:string}>;
+   if(!res.ok)throw new Error(data.error?.message??'Staff provisioning failed.');
+   setAuthSubject('');setEmployeeCode('');setDepartment('');setJobTitle('');setMessage('Staff identity '+(data.data?.employeeCode??'')+' provisioned. Assign the least-privilege role next.');await load();
+  }catch(e){setError(e instanceof Error?e.message:'Staff provisioning failed.');}finally{setBusy('');}
+ }
  async function changeStatus(item:Staff){
   const next=item.accountStatus==='ACTIVE'?'SUSPENDED':'ACTIVE';
   if(!window.confirm((next==='SUSPENDED'?'Suspend':'Reactivate')+' '+item.employeeCode+'?'))return;
@@ -74,6 +84,16 @@ export function StaffAdminClient(){
  return <div className="admin-content">
   <div className="admin-title-row"><div><p className="eyebrow">IDENTITY & ACCESS</p><h1>Staff & role administration</h1><p>Manage already-provisioned staff accounts and scoped role grants. New identities must first complete your trusted identity-provider onboarding.</p></div><button className="admin-secondary-button" onClick={()=>void load()} disabled={loading}>Refresh</button></div>
   {error&&<p className="admin-error" role="alert">{error}</p>}{message&&<p className="admin-hint" role="status">{message}</p>}
+  <section className="admin-panel"><p className="eyebrow">STAFF ONBOARDING</p><h2>Provision an existing identity</h2>
+   <form className="admin-product-form" onSubmit={provision}>
+    <label>Identity-provider subject<input value={authSubject} onChange={e=>setAuthSubject(e.target.value)} minLength={2} maxLength={255} required placeholder="Exact subject claim from the configured OIDC provider"/></label>
+    <label>Employee code<input value={employeeCode} onChange={e=>setEmployeeCode(e.target.value.toUpperCase())} minLength={2} maxLength={32} required placeholder="e.g. RAH-OPS-001"/></label>
+    <label>Department<input value={department} onChange={e=>setDepartment(e.target.value)} maxLength={100}/></label>
+    <label>Job title<input value={jobTitle} onChange={e=>setJobTitle(e.target.value)} maxLength={120}/></label>
+    <button className="admin-primary-button" disabled={busy!==''||!authSubject.trim()||!employeeCode.trim()}>{busy==='provision'?'Provisioning…':'Provision staff account'}</button>
+   </form>
+   <p className="admin-hint">Create the person in your trusted OIDC identity provider first, then enter its exact subject claim here. This action never converts an existing customer account into staff. New staff receive no roles until separately assigned.</p>
+  </section>
   <section className="admin-panel"><p className="eyebrow">ROLE CATALOGUE</p><h2>Available roles</h2><div className="admin-table-wrap"><table><thead><tr><th>Role</th><th>Scope</th><th>Permissions</th><th>Type</th></tr></thead><tbody>{roles.map(role=><tr key={role.id}><td><strong>{role.name}</strong><small>{role.code}</small></td><td>{role.scopeType}</td><td>{role.permissionCount}</td><td>{role.isSystem?'System role':'Custom role'}</td></tr>)}</tbody></table></div><p className="admin-hint">This screen assigns existing roles; it does not edit permission definitions or create new staff identities.</p></section>
   <section className="admin-panel"><div className="admin-list-heading"><div><p className="eyebrow">STAFF DIRECTORY</p><h2>Provisioned staff</h2></div><span>{staff.length}</span></div>
    {loading?<p>Loading staff…</p>:staff.length===0?<p>No staff identities have been provisioned.</p>:<div className="admin-table-wrap"><table><thead><tr><th>Employee</th><th>Account</th><th>Roles & scopes</th><th>Actions</th></tr></thead><tbody>{staff.map(item=><tr key={item.id}><td><strong>{item.employeeCode}</strong><small>{item.jobTitle??item.department??'Staff'} · {new Date(item.createdAt).toLocaleDateString('en-IN')}</small></td><td>{item.accountStatus}</td><td>{item.roles.length?item.roles.map(role=><div key={role.assignmentId} className="admin-inline-actions"><span>{role.roleName} · {role.scopeType}{role.scopeId?' · '+role.scopeId:''}</span><button className="admin-text-button" disabled={busy!==''} onClick={()=>void revoke(item,role)}>Revoke</button></div>):'No active roles'}</td><td><button className="admin-secondary-button" disabled={busy!==''} onClick={()=>{setSelected(item.id);setMessage('Role assignment target: '+item.employeeCode);}}>{selected===item.id?'Selected':'Assign role'}</button><button className="admin-secondary-button" disabled={busy!==''} onClick={()=>void changeStatus(item)}>{item.accountStatus==='ACTIVE'?'Suspend':'Reactivate'}</button></td></tr>)}</tbody></table></div>}
