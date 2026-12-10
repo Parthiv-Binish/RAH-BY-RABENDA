@@ -389,6 +389,52 @@ export const operationsAdminRoutes: FastifyPluginAsync<Options> = async (app, { 
     return reply.send({data:result.rows});
   });
 
+
+  app.get('/suppliers', {preHandler:requirePermission(database,'procurement.purchase_order.write',globalScope)}, async(_request,reply)=>{
+    if(!database)return reply.code(503).send({error:{code:'PROCUREMENT_UNAVAILABLE',message:'Supplier directory is unavailable'}});
+    const result=await database.query(
+      "SELECT id, supplier_code AS \"supplierCode\", legal_name AS \"legalName\" FROM public.suppliers WHERE status='ACTIVE' ORDER BY supplier_code LIMIT 200",
+    );
+    return reply.send({data:result.rows});
+  });
+
+  app.get('/purchase-order-variants', {preHandler:requirePermission(database,'procurement.purchase_order.write',globalScope)}, async(_request,reply)=>{
+    if(!database)return reply.code(503).send({error:{code:'PROCUREMENT_UNAVAILABLE',message:'Purchase order catalogue is unavailable'}});
+    const result=await database.query(
+      `SELECT pv.id AS "variantId", pv.sku, pv.variant_name AS "variantName", p.name AS "productName"
+       FROM public.product_variants pv JOIN public.products p ON p.id=pv.product_id
+       WHERE pv.status='ACTIVE' AND p.status='ACTIVE'
+       ORDER BY p.name,pv.sku LIMIT 1000`,
+    );
+    return reply.send({data:result.rows});
+  });
+
+  app.get<{Params:{purchaseOrderId:string}}>('/purchase-orders/:purchaseOrderId', {preHandler:requirePermission(database,'procurement.purchase_order.read',globalScope)}, async(request,reply)=>{
+    if(!database)return reply.code(503).send({error:{code:'PROCUREMENT_UNAVAILABLE',message:'Purchase order detail is unavailable'}});
+    const id=uuid.safeParse(request.params.purchaseOrderId);
+    if(!id.success)return reply.code(400).send({error:{code:'VALIDATION_ERROR',message:'Invalid purchase order id'}});
+    const header=await database.query(
+      `SELECT po.id,po.po_number AS "poNumber",po.status,po.expected_at AS "expectedAt",
+        s.legal_name AS "supplierName",w.name AS "warehouseName"
+       FROM public.purchase_orders po JOIN public.suppliers s ON s.id=po.supplier_id
+       JOIN public.warehouses w ON w.id=po.warehouse_id WHERE po.id=$1`,
+      [id.data],
+    );
+    if(!header.rows[0])return reply.code(404).send({error:{code:'PURCHASE_ORDER_NOT_FOUND',message:'Purchase order not found'}});
+    const items=await database.query(
+      `SELECT poi.variant_id AS "variantId",pv.sku,p.name AS "productName",
+        poi.ordered_qty AS "orderedQuantity",poi.received_qty AS "receivedQuantity",
+        (poi.ordered_qty-poi.received_qty) AS "outstandingQuantity",
+        poi.unit_cost_minor::text AS "unitCostMinor",poi.tax_minor::text AS "taxMinor"
+       FROM public.purchase_order_items poi
+       JOIN public.product_variants pv ON pv.id=poi.variant_id
+       JOIN public.products p ON p.id=pv.product_id
+       WHERE poi.purchase_order_id=$1 ORDER BY pv.sku`,
+      [id.data],
+    );
+    return reply.send({data:{...header.rows[0],items:items.rows}});
+  });
+
   app.post('/purchase-orders', {preHandler:requirePermission(database,'procurement.purchase_order.write',globalScope)}, async(request,reply)=>{
     if(!database||!request.identity)return reply.code(503).send({error:{code:'PROCUREMENT_UNAVAILABLE',message:'Purchase orders are unavailable'}});
     const schema=z.strictObject({
