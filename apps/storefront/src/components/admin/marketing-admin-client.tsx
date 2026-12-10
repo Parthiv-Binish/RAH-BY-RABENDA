@@ -138,7 +138,7 @@ export function MarketingAdminClient() {
           <td><span className="admin-status">{item.status}</span></td>
           <td>
             <button className="admin-secondary-button" type="button" disabled={busy !== ''} onClick={() => void previewAudience(item)}>{busy === 'preview:' + item.id ? 'Previewing…' : 'Preview audience'}</button>
-            {audiencePreviews[item.id] && <small>{audiencePreviews[item.id].audienceCount} in audience · {audiencePreviews[item.id].consentedCount} consented · {audiencePreviews[item.id].suppressedCount} suppressed</small>}
+            {audiencePreviews[item.id] && <small>{audiencePreviews[item.id]?.audienceCount ?? 0} in audience · {audiencePreviews[item.id]?.consentedCount ?? 0} consented · {audiencePreviews[item.id]?.suppressedCount ?? 0} suppressed</small>}
             <div>{item.status === 'DRAFT' ? <button className="admin-secondary-button" type="button" disabled={busy !== ''} onClick={() => void transition(item, 'submit')}>Submit</button> : item.status === 'PENDING_APPROVAL' ? <button className="admin-secondary-button" type="button" disabled={busy !== ''} onClick={() => void transition(item, 'approve')}>Approve</button> : ['SCHEDULED','ACTIVE'].includes(item.status) ? <button className="admin-secondary-button" type="button" disabled={busy !== ''} onClick={() => void transition(item, 'pause')}>Pause</button> : '—'}</div>
           </td>
         </tr>)}
