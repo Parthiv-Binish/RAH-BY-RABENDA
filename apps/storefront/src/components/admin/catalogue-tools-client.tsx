@@ -3,7 +3,7 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 
 type Envelope<T> = { data?: T; error?: { code?: string; message?: string } };
-type Product = { id: string; productCode: string; name: string; slug: string; status: string };
+type Product = { id: string; productCode: string; name: string; slug: string; status: string; sourceStrategy?: string };
 type Variant = { id: string; sku: string; barcode?: string | null; variantName?: string | null; weightGrams?: number | null; currentPrice?: { priceMinor: string; compareAtMinor?: string | null } | null };
 type Attribute = { id: string; code: string; label: string; dataType: string; appliesTo: string; required: boolean; filterable: boolean; variantDefining: boolean };
 type ImportPreview = { jobId: string; status: string; totalProducts: number; validProducts: number; invalidProducts: number; products: Array<{ productCode: string; firstCsvRow: number; errors: string[] }> };
@@ -26,6 +26,7 @@ export function CatalogueToolsClient() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [productName, setProductName] = useState('');
   const [description, setDescription] = useState('');
   const [seoTitle, setSeoTitle] = useState('');
   const [seoDescription, setSeoDescription] = useState('');
@@ -53,6 +54,7 @@ export function CatalogueToolsClient() {
     if (!id) return;
     const product = products.find((item) => item.id === id) ?? null;
     setSelected(product);
+    if (product) { setProductName(product.name); setSourceStrategy(product.sourceStrategy ?? 'SUPPLIER_PURCHASE'); }
     const [variantResult, mediaResult] = await Promise.all([
       api<Variant[]>(`products/${id}/variants`),
       api<Media[]>(`products/${id}/media`),
@@ -87,7 +89,7 @@ export function CatalogueToolsClient() {
     try {
       const { response, payload } = await api<Product>(`products/${selected.id}`, {
         method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ description, seoTitle, seoDescription, sourceStrategy }),
+        body: JSON.stringify({ name: productName.trim(), ...(description.trim() ? { description } : {}), ...(seoTitle.trim() ? { seoTitle } : {}), ...(seoDescription.trim() ? { seoDescription } : {}), sourceStrategy }),
       });
       if (!response.ok) throw new Error(payload.error?.message ?? 'Product update failed');
       setNotice('Product metadata saved. Changes to a live product return it to review.');
@@ -203,6 +205,7 @@ export function CatalogueToolsClient() {
     {selected && <>
       <form className="admin-product-form" onSubmit={saveProduct}>
         <h3>Product details · {selected.productCode}</h3>
+        <label>Product name<input required minLength={2} maxLength={240} value={productName} onChange={(event) => setProductName(event.target.value)} /></label>
         <label>Description<textarea rows={3} maxLength={12000} value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Product description" /></label>
         <div className="admin-form-row">
           <label>SEO title<input maxLength={240} value={seoTitle} onChange={(event) => setSeoTitle(event.target.value)} /></label>
@@ -229,7 +232,7 @@ export function CatalogueToolsClient() {
       <label>Upload product image (JPEG, PNG, WebP or AVIF; max 10 MiB)
         <input type="file" accept="image/jpeg,image/png,image/webp,image/avif" onChange={(event) => void uploadMedia(event)} disabled={busy} />
       </label>
-      {media.length ? <ul>{media.map((item) => <li key={item.id}>{item.altText} · {item.uploadStatus} · {Math.round(item.byteSize / 1024)} KiB</li>)}</ul> : <p>No product images uploaded yet.</p>}
+      {media.length ? <ul>{media.map((item) => <li key={item.id}>{item.altText} · {item.uploadStatus} · {Math.round(item.byteSize / 1024)} KiB <button className="admin-secondary-button" type="button" disabled={busy} onClick={() => void (async () => { setBusy(true); setError(''); try { const result = await api(`media/${item.id}`, { method: 'DELETE' }); if (!result.response.ok) throw new Error(result.payload.error?.message ?? 'Media deletion failed'); setNotice('Media archived and deletion audited.'); await loadSelected(selectedId); } catch (cause) { setError(cause instanceof Error ? cause.message : 'Media deletion failed'); } finally { setBusy(false); } })()}>Remove</button></li>)}</ul> : <p>No product images uploaded yet.</p>}
       <p className="admin-hint">Uploads use short-lived signed URLs. The API verifies object type and byte size before making media public; every step is audited.</p>
     </>}
     <div className="admin-grid">
