@@ -2,6 +2,32 @@
 
 Project documentation and implementation for the RAH BY RABENDA digital commerce platform.
 
+## Latest integration snapshot — 10 December 2026
+
+This section supersedes older status notes further below where they conflict. It records repository and CI evidence; it is not a production launch approval.
+
+| Area | Current code status | Remaining verification / dependency |
+|---|---|---|
+| Main application | Security hardening, VPS Docker/Compose packaging, customer storefront redesign and official India postal importer are merged. | Run the latest main CI after the final merge; complete live browser/UAT and production environment rehearsal. |
+| Storefront auth protection | Shared Redis-backed IP limits now cover staff/customer OIDC login initiation and OIDC callback. Caddy supplies the trusted client IP; production fails closed without Redis or that header. | Per-account/destination quotas, CAPTCHA escalation, alerting and full signup/recovery/Google provider journeys remain open. |
+| India postal master | Department of Posts OGD importer is merged and CI-validated. It is paginated and idempotently upserts districts, PIN codes and post offices. | No dataset was imported: a protected `DATAGOVINDIA_API_KEY` and the current official `OGD_PINCODE_RESOURCE_ID` are required. Review staging import results before production use. |
+| VPS packaging | Multi-stage API/storefront images, private Compose networking, Redis persistence, Caddy HTTPS and deployment runbook are merged. | No VPS was provisioned or contacted. DNS, firewall, SSH, production secrets, restore rehearsal and deployment remain external operations. |
+| Razorpay | Checkout initiation and signed callback integration are in code. | `PAYMENTS_ENABLED=false`; run provider test-mode, webhook, refund and reconciliation tests before any activation. |
+| CI | Main application validation and container smoke checks passed on the integration commits before the latest auth-rate-limit merge. The latest main CI is queued. | Confirm the new main run completes green. |
+| Vercel | Existing storefront deployment remains available. | Latest redesign deployment was rate-limited by the Vercel deployment quota; merged main code has not been proven live on the public deployment. |
+| Production readiness | <strong>NO-GO</strong> | Production OIDC/MFA, OTP delivery provider, tax/shipping approvals, catalogue/stock data, monitoring, backup/restore, browser accessibility/security/load testing and legal/finance sign-off remain open. |
+
+### Verified integration commits
+
+- PR [#139](https://github.com/Parthiv-Binish/RAH-BY-RABENDA/pull/139): security and VPS deployment foundation — merged.
+- PR [#137](https://github.com/Parthiv-Binish/RAH-BY-RABENDA/pull/137): retail homepage, customer login and account hub — merged.
+- PR [#140](https://github.com/Parthiv-Binish/RAH-BY-RABENDA/pull/140): official India postal master importer — merged.
+- PR [#141](https://github.com/Parthiv-Binish/RAH-BY-RABENDA/pull/141): storefront OIDC rate limits — merged; validation and container build passed before merge.
+
+The implementation roadmap now records phases 0–35 (36 phases). Eleven phase milestones are explicitly CI-validated: 12, 13, 18–23, 28, 34 and 35. This phase count is not a percentage of total engineering effort.
+
+---
+
 ## Project progress dashboard
 
 > **Snapshot date:** 10 December 2026, 18:11 IST. This dashboard is a manually maintained snapshot of the implementation roadmap, not a live CI integration. Update it whenever a workstream changes status. Percentages below count explicitly completed phase milestones, not lines of code or total effort.
