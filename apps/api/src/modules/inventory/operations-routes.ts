@@ -12,28 +12,28 @@ const warehouseScope = (request: { body?: unknown; params?: unknown }) => {
   const id = body?.warehouseId ?? body?.sourceWarehouseId ?? params?.warehouseId;
   return id ? { type: 'WAREHOUSE' as const, id } : globalScope();
 };
-const adjustmentSchema = z.strictObject({
+export const adjustmentSchema = z.strictObject({
   warehouseId: z.string().uuid(),
   variantId: z.string().uuid(),
   quantityDelta: z.number().int().min(-100000).max(100000).refine((n) => n !== 0),
   reasonCode: z.string().trim().min(3).max(80),
   idempotencyKey: z.string().trim().min(16).max(160),
 });
-const transferSchema = z.strictObject({
+export const transferSchema = z.strictObject({
   sourceWarehouseId: z.string().uuid(),
   destinationWarehouseId: z.string().uuid(),
   reason: z.string().trim().min(3).max(500),
   items: z.array(z.strictObject({ variantId: z.string().uuid(), quantity: z.number().int().min(1).max(100000) })).min(1).max(200),
 }).refine((v) => v.sourceWarehouseId !== v.destinationWarehouseId, { message: 'Transfer warehouses must differ' });
-const receiveTransferSchema = z.strictObject({
+export const receiveTransferSchema = z.strictObject({
   items: z.array(z.strictObject({ variantId: z.string().uuid(), receivedQuantity: z.number().int().min(0).max(100000) })).min(1).max(200),
   reason: z.string().trim().min(3).max(500),
 });
-const countCreateSchema = z.strictObject({
+export const countCreateSchema = z.strictObject({
   warehouseId: z.string().uuid(),
   variantIds: z.array(z.string().uuid()).min(1).max(500),
 });
-const countSubmitSchema = z.strictObject({
+export const countSubmitSchema = z.strictObject({
   items: z.array(z.strictObject({ variantId: z.string().uuid(), countedQuantity: z.number().int().min(0).max(1000000), reasonCode: z.string().trim().min(3).max(80).optional() })).min(1).max(500),
 });
 const uuid = z.string().uuid();
@@ -65,6 +65,7 @@ export const operationsAdminRoutes: FastifyPluginAsync<Options> = async (app, { 
     const client = await database.connect();
     try {
       await client.query('BEGIN');
+      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [input.idempotencyKey]);
       const duplicate = await client.query<{ id: string }>('SELECT id FROM public.stock_ledger WHERE idempotency_key=$1 FOR UPDATE', [input.idempotencyKey]);
       if (duplicate.rows[0]) {
         await client.query('COMMIT');
@@ -192,7 +193,7 @@ export const operationsAdminRoutes: FastifyPluginAsync<Options> = async (app, { 
         if(!transfer){await client.query('ROLLBACK');return reply.code(404).send({error:{code:'TRANSFER_NOT_FOUND',message:'Transfer not found'}});}
         if(transfer.status!=='IN_TRANSIT'){await client.query('ROLLBACK');return reply.code(409).send({error:{code:'INVALID_TRANSFER_STATE',message:'Only in-transit transfers can be received'}});}
         const items=await client.query<{variant_id:string;quantity:number}>('SELECT variant_id,quantity FROM public.stock_transfer_items WHERE transfer_id=$1 ORDER BY variant_id',[id.data]);
-        if(items.rows.length!==quantities.size||items.rows.some(x=>!quantities.has(x.variant_id)||(quantities.get(x.variant_id)??-1)>Number(x.quantity))){
+        if(items.rows.length!==quantities.size||items.rows.some(x=>!quantities.has(x.variant_id)||(quantities.get(x.variant_id)??-1)!==Number(x.quantity))){
           await client.query('ROLLBACK');return reply.code(400).send({error:{code:'INVALID_RECEIPT_QUANTITIES',message:'Receipt quantities must match transfer items and cannot exceed dispatched quantities'}});
         }
         for(const item of items.rows){
@@ -225,8 +226,8 @@ export const operationsAdminRoutes: FastifyPluginAsync<Options> = async (app, { 
       const count=await client.query<{id:string}>("INSERT INTO public.stock_counts (warehouse_id,count_number,status) VALUES ($1,$2,'IN_PROGRESS') RETURNING id",[parsed.data.warehouseId,countNumber]);
       const ids=[...new Set(parsed.data.variantIds)];
       for(const variantId of ids){
-        const snap=await client.query<{on_hand_qty:number}>('SELECT on_hand_qty FROM public.stock_balances WHERE warehouse_id=$1 AND variant_id=$2 FOR UPDATE',[parsed.data.warehouseId,variantId]);
-        await client.query('INSERT INTO public.stock_count_items (stock_count_id,variant_id,system_qty) VALUES ($1,$2,$3)',[count.rows[0]?.id,variantId,Number(snap.rows[0]?.on_hand_qty??0)]);
+        const snap=await client.query<{on_hand_qty:number;version:number}>('SELECT on_hand_qty,version FROM public.stock_balances WHERE warehouse_id=$1 AND variant_id=$2 FOR UPDATE',[parsed.data.warehouseId,variantId]);
+        await client.query('INSERT INTO public.stock_count_items (stock_count_id,variant_id,system_qty,snapshot_version) VALUES ($1,$2,$3,$4)',[count.rows[0]?.id,variantId,Number(snap.rows[0]?.on_hand_qty??0),Number(snap.rows[0]?.version??0)]);
       }
       await audit(client,actorId,'CYCLE_COUNT_CREATED','STOCK_COUNT',count.rows[0]!.id,null,{countNumber,warehouseId:parsed.data.warehouseId,itemCount:ids.length},'Cycle count started',request.id);
       await client.query('COMMIT');return reply.code(201).send({data:{countId:count.rows[0]?.id,countNumber,status:'IN_PROGRESS'}});
@@ -268,13 +269,13 @@ export const operationsAdminRoutes: FastifyPluginAsync<Options> = async (app, { 
         const count=await client.query<{id:string;status:string;warehouse_id:string}>('SELECT id,status,warehouse_id FROM public.stock_counts WHERE id=$1 FOR UPDATE',[id.data]);
         if(!count.rows[0]){await client.query('ROLLBACK');return reply.code(404).send({error:{code:'COUNT_NOT_FOUND',message:'Cycle count not found'}});}
         if(count.rows[0].status!=='SUBMITTED'){await client.query('ROLLBACK');return reply.code(409).send({error:{code:'INVALID_COUNT_STATE',message:'Only submitted counts can be approved'}});}
-        const items=await client.query<{variant_id:string;system_qty:number;counted_qty:number;reason_code:string|null}>('SELECT variant_id,system_qty,counted_qty,reason_code FROM public.stock_count_items WHERE stock_count_id=$1 ORDER BY variant_id',[id.data]);
+        const items=await client.query<{variant_id:string;system_qty:number;counted_qty:number;reason_code:string|null;snapshot_version:number}>('SELECT variant_id,system_qty,counted_qty,reason_code,snapshot_version FROM public.stock_count_items WHERE stock_count_id=$1 ORDER BY variant_id',[id.data]);
         if(items.rows.some(x=>x.counted_qty===null)){await client.query('ROLLBACK');return reply.code(409).send({error:{code:'COUNT_INCOMPLETE',message:'All count lines must have a physical quantity'}});}
         for(const item of items.rows){
           const delta=Number(item.counted_qty)-Number(item.system_qty);if(delta===0)continue;
-          const balance=await client.query('SELECT on_hand_qty,reserved_qty,blocked_qty FROM public.stock_balances WHERE variant_id=$1 AND warehouse_id=$2 FOR UPDATE',[item.variant_id,count.rows[0].warehouse_id]);
+          const balance=await client.query('SELECT on_hand_qty,reserved_qty,blocked_qty,version FROM public.stock_balances WHERE variant_id=$1 AND warehouse_id=$2 FOR UPDATE',[item.variant_id,count.rows[0].warehouse_id]);
           const current=balance.rows[0];
-          if(!current||Number(current.on_hand_qty)+delta<Number(current.reserved_qty)+Number(current.blocked_qty)){await client.query('ROLLBACK');return reply.code(409).send({error:{code:'COUNT_VARIANCE_CONFLICT',message:'Count variance conflicts with reservations or blocked stock; reconcile before approval'}});}
+          if(!current||Number(current.version)!==Number(item.snapshot_version)||Number(current.on_hand_qty)+delta<Number(current.reserved_qty)+Number(current.blocked_qty)){await client.query('ROLLBACK');return reply.code(409).send({error:{code:'COUNT_VARIANCE_CONFLICT',message:'Count variance conflicts with reservations or blocked stock; reconcile before approval'}});}
           await client.query('UPDATE public.stock_balances SET on_hand_qty=on_hand_qty+$1,version=version+1,updated_at=now() WHERE variant_id=$2 AND warehouse_id=$3',[delta,item.variant_id,count.rows[0].warehouse_id]);
           await client.query(
             `INSERT INTO public.stock_ledger (variant_id,warehouse_id,movement_type,quantity_delta,reference_type,reference_id,idempotency_key,reason_code,actor_id)
