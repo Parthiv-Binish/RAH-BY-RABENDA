@@ -55,7 +55,9 @@ export function OperationsWorkflowQueuesClient({ warehouseId, onChanged }: { war
     const [transferQueue = { ok: false, data: [] as unknown[] },
       countQueue = { ok: false, data: [] as unknown[] },
       orderQueue = { ok: false, data: [] as unknown[] },
-      receiptQueue = { ok: false, data: [] as unknown[] }] = responses;
+      receiptQueue = { ok: false, data: [] as unknown[] },
+      supplierQueue = { ok: false, data: [] as unknown[] },
+      variantQueue = { ok: false, data: [] as unknown[] }] = responses;
     setTransfers(transferQueue.data as Transfer[]);
     setCounts(countQueue.data as Count[]);
     setOrders(orderQueue.data as PurchaseOrder[]);
