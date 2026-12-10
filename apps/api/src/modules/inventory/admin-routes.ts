@@ -11,6 +11,13 @@ const balanceQuerySchema = z.object({
   lowStockOnly: z.enum(['true', 'false']).default('false'),
   limit: z.coerce.number().int().min(1).max(500).default(200),
 });
+export const replenishmentPolicySchema = z.strictObject({
+  warehouseId: z.string().uuid(),
+  variantId: z.string().uuid(),
+  reorderPointQty: z.number().int().min(0).max(1000000).nullable(),
+  reorderQuantity: z.number().int().min(1).max(1000000).nullable(),
+}).refine((value) => (value.reorderPointQty === null) === (value.reorderQuantity === null), { message: 'Set both replenishment values or clear both values' });
+
 const ledgerQuerySchema = z.object({
   warehouseId: z.string().uuid().optional(),
   variantId: z.string().uuid().optional(),
@@ -64,14 +71,15 @@ export const inventoryAdminRoutes: FastifyPluginAsync<Options> = async (app, { d
           pv.variant_name AS "variantName", w.id AS "warehouseId", w.code AS "warehouseCode",
           w.name AS "warehouseName", sb.on_hand_qty AS "onHandQty",
           sb.reserved_qty AS "reservedQty", sb.blocked_qty AS "blockedQty",
-          sb.available_qty AS "availableQty", sb.version, sb.updated_at AS "updatedAt",
-          (sb.available_qty <= 5) AS "lowStock"
+          sb.available_qty AS "availableQty", sb.reorder_point_qty AS "reorderPointQty",
+          sb.reorder_quantity AS "reorderQuantity", sb.version, sb.updated_at AS "updatedAt",
+          (sb.reorder_point_qty IS NOT NULL AND sb.available_qty <= sb.reorder_point_qty) AS "lowStock"
          FROM public.stock_balances sb
          JOIN public.product_variants pv ON pv.id = sb.variant_id
          JOIN public.products p ON p.id = pv.product_id
          JOIN public.warehouses w ON w.id = sb.warehouse_id
          WHERE ($1::uuid IS NULL OR sb.warehouse_id = $1)
-           AND ($2::boolean = false OR sb.available_qty <= 5)
+           AND ($2::boolean = false OR (sb.reorder_point_qty IS NOT NULL AND sb.available_qty <= sb.reorder_point_qty))
          ORDER BY sb.available_qty ASC, w.code, p.product_code, pv.sku
          LIMIT $3`,
         [warehouseId ?? null, lowStockOnly === 'true', limit],
@@ -79,6 +87,35 @@ export const inventoryAdminRoutes: FastifyPluginAsync<Options> = async (app, { d
       return reply.send({ data: result.rows });
     });
 
+  app.put('/replenishment-policy',
+    { preHandler: requirePermission(database, 'inventory.replenishment.configure', (request) => {
+      const body = request.body as { warehouseId?: string } | undefined;
+      return body?.warehouseId && warehouseIdSchema.safeParse(body.warehouseId).success
+        ? { type: 'WAREHOUSE' as const, id: body.warehouseId } : { type: 'GLOBAL' as const };
+    }) },
+    async (request, reply) => {
+      if (!database || !request.identity) return reply.code(503).send({ error: { code: 'INVENTORY_UNAVAILABLE', message: 'Replenishment policy is unavailable' } });
+      const parsed = replenishmentPolicySchema.safeParse(request.body);
+      if (!parsed.success) return reply.code(400).send({ error: { code: 'VALIDATION_ERROR', message: 'Invalid replenishment policy' } });
+      const input = parsed.data; const client = await database.connect();
+      try {
+        await client.query('BEGIN');
+        const warehouse = await client.query('SELECT id FROM public.warehouses WHERE id = $1 AND active = true FOR SHARE', [input.warehouseId]);
+        if (!warehouse.rows[0]) { await client.query('ROLLBACK'); return reply.code(404).send({ error: { code: 'WAREHOUSE_NOT_FOUND', message: 'Active warehouse not found' } }); }
+        const variant = await client.query("SELECT id FROM public.product_variants WHERE id = $1 AND status = 'ACTIVE' FOR SHARE", [input.variantId]);
+        if (!variant.rows[0]) { await client.query('ROLLBACK'); return reply.code(404).send({ error: { code: 'VARIANT_NOT_FOUND', message: 'Active product variant not found' } }); }
+        const updated = await client.query(
+          'INSERT INTO public.stock_balances (variant_id, warehouse_id, reorder_point_qty, reorder_quantity) VALUES ($1,$2,$3,$4) ON CONFLICT (variant_id, warehouse_id) DO UPDATE SET reorder_point_qty = EXCLUDED.reorder_point_qty, reorder_quantity = EXCLUDED.reorder_quantity, version = public.stock_balances.version + 1, updated_at = now() RETURNING variant_id AS "variantId", warehouse_id AS "warehouseId", reorder_point_qty AS "reorderPointQty", reorder_quantity AS "reorderQuantity"',
+          [input.variantId, input.warehouseId, input.reorderPointQty, input.reorderQuantity]);
+        const actor = await client.query("SELECT id FROM public.app_users WHERE auth_issuer = $1 AND auth_subject = $2 AND user_type = 'STAFF' AND status = 'ACTIVE' FOR SHARE", [request.identity.issuer, request.identity.subject]);
+        if (!actor.rows[0]) { await client.query('ROLLBACK'); return reply.code(403).send({ error: { code: 'STAFF_NOT_PROVISIONED', message: 'Staff account is not provisioned' } }); }
+        await client.query("INSERT INTO public.audit_logs (actor_id, action, entity_type, entity_id, after_json, reason, correlation_id) VALUES ($1,'INVENTORY_REPLENISHMENT_POLICY_UPDATED','STOCK_BALANCE',$2,$3::jsonb,'Warehouse replenishment policy configured',$4)", [actor.rows[0].id, input.variantId + ':' + input.warehouseId, JSON.stringify(updated.rows[0]), request.id]);
+        await client.query('COMMIT'); return reply.send({ data: updated.rows[0] });
+      } catch (error) {
+        await client.query('ROLLBACK').catch(() => undefined); request.log.error({ err: error }, 'Replenishment policy update failed');
+        return reply.code(500).send({ error: { code: 'REPLENISHMENT_POLICY_FAILED', message: 'Could not save replenishment policy' } });
+      } finally { client.release(); }
+    });
   app.get('/ledger',
     { preHandler: requirePermission(database, 'inventory.read', inventoryScope) },
     async (request, reply) => {
