@@ -60,7 +60,7 @@ export function OperationsActionsClient({ warehouses, balances, selectedWarehous
   async function dispatchTransfer() {
     setBusy('dispatch'); setError(''); setMessage('');
     try {
-      await send(`/api/admin/operations/transfers/${transferId}/dispatch`, {});
+      await send(`/api/admin/operations/transfers/${transferId}/dispatch`, { sourceWarehouseId: selectedWarehouseId });
       setMessage('Transfer dispatched. Destination warehouse must confirm the complete receipt.');
       onChanged();
     } catch (e) { setError(e instanceof Error ? e.message : 'Dispatch failed.'); }
@@ -73,7 +73,7 @@ export function OperationsActionsClient({ warehouses, balances, selectedWarehous
       const created = await send('/api/admin/operations/cycle-counts', { warehouseId: selectedWarehouseId, variantIds: [variantId] });
       const id = String(created.countId ?? ''); setCountId(id);
       await send(`/api/admin/operations/cycle-counts/${id}/submit`, {
-        items: [{ variantId, countedQuantity: Number(physicalQuantity), reasonCode: 'CYCLE_COUNT_VARIANCE' }],
+        warehouseId: selectedWarehouseId, items: [{ variantId, countedQuantity: Number(physicalQuantity), reasonCode: 'CYCLE_COUNT_VARIANCE' }],
       });
       setMessage('Cycle count submitted. Variance approval is reserved for a different staff member.');
     } catch (e) { setError(e instanceof Error ? e.message : 'Cycle count failed.'); }
