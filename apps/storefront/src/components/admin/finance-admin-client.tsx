@@ -130,8 +130,8 @@ export function FinanceAdminClient() {
     finally { setActionBusy(''); }
   }
 
-  async function creditNoteTransition(item: CreditNoteDraft, action: 'submit' | 'approve') {
-    const note = window.prompt(action === 'approve' ? 'Tax/accounting review note (min 10 characters):' : 'Submission note (min 10 characters):');
+  async function creditNoteTransition(item: CreditNoteDraft, action: 'submit' | 'approve' | 'reject') {
+    const note = window.prompt(action === 'approve' ? 'Tax/accounting approval note (min 10 characters):' : action === 'reject' ? 'Rejection reason (min 10 characters):' : 'Submission note (min 10 characters):');
     if (!note || note.trim().length < 10) return;
     setActionBusy(item.id); setError(''); setMessage('');
     try {
@@ -140,7 +140,7 @@ export function FinanceAdminClient() {
       });
       const payload = await response.json() as Envelope<unknown>;
       if (!response.ok) throw new Error(payload.error?.message ?? 'Credit note workflow transition failed.');
-      setMessage(action === 'approve' ? 'Credit note issued and permanently recorded.' : 'Credit note submitted for independent approval.');
+      setMessage(action === 'approve' ? 'Credit note issued and permanently recorded.' : action === 'reject' ? 'Credit note draft rejected. A new draft may be prepared after review.' : 'Credit note submitted for independent approval.');
       await load();
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Credit note workflow failed.'); }
     finally { setActionBusy(''); }
@@ -194,7 +194,7 @@ export function FinanceAdminClient() {
     <section className="admin-panel admin-product-list">
       <div className="admin-list-heading"><div><p className="eyebrow">MAKER-CHECKER QUEUE</p><h2>Credit note drafts</h2></div><span>{creditNoteDrafts.length}</span></div>
       {creditNoteDrafts.length === 0 ? <p>No credit note drafts are awaiting action.</p> : <div className="admin-table-wrap"><table><thead><tr><th>Number / invoice</th><th>Refund</th><th>Issue date</th><th>Total</th><th>Status</th><th>Action</th></tr></thead><tbody>
-        {creditNoteDrafts.map((item) => <tr key={item.id}><td><strong>{item.creditNoteNumber}</strong><small>{item.invoiceNumber}</small></td><td>{item.refundRequestId}</td><td>{item.issueDate}</td><td>{money(item.totalMinor)}</td><td><span className="admin-status">{item.status}</span></td><td>{item.status === 'DRAFT' ? <button className="admin-secondary-button" type="button" disabled={actionBusy !== ''} onClick={() => void creditNoteTransition(item, 'submit')}>Submit</button> : item.status === 'PENDING_APPROVAL' ? <button className="admin-secondary-button" type="button" disabled={actionBusy !== ''} onClick={() => void creditNoteTransition(item, 'approve')}>Approve & issue</button> : '—'}</td></tr>)}
+        {creditNoteDrafts.map((item) => <tr key={item.id}><td><strong>{item.creditNoteNumber}</strong><small>{item.invoiceNumber}</small></td><td>{item.refundRequestId}</td><td>{item.issueDate}</td><td>{money(item.totalMinor)}</td><td><span className="admin-status">{item.status}</span></td><td>{item.status === 'DRAFT' ? <button className="admin-secondary-button" type="button" disabled={actionBusy !== ''} onClick={() => void creditNoteTransition(item, 'submit')}>Submit</button> : item.status === 'PENDING_APPROVAL' ? <div className="admin-actions"><button className="admin-secondary-button" type="button" disabled={actionBusy !== ''} onClick={() => void creditNoteTransition(item, 'approve')}>Approve & issue</button><button className="admin-secondary-button" type="button" disabled={actionBusy !== ''} onClick={() => void creditNoteTransition(item, 'reject')}>Reject</button></div> : '—'}</td></tr>)}
       </tbody></table></div>}
     </section>
     <section className="admin-panel admin-product-list">
