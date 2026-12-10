@@ -11,4 +11,7 @@ Server-only adapter for creating Razorpay Orders using Basic authentication and 
 - Does not log credentials or provider authorization headers.
 - Provider errors are converted to bounded application errors.
 
-This client is not yet wired to customer payment initiation. A payment transaction and internal order must be created first, and the final payable amount must come from the approved tax and courier quote pipeline.
+## Integration status
+The client is wired to `POST /api/v1/payments/razorpay/orders/:orderId`. That route recalculates the payable amount from the persisted order, verifies customer ownership and active stock reservations, claims an idempotency key, and returns only the public key ID plus provider/internal order identifiers and amount. Pending provider orders can be reused safely; failed/cancelled retries are governed by the bounded payment-attempt policy.
+
+The client has not been exercised against a real Razorpay test account in this environment. Customer-facing Razorpay Checkout SDK/UI and provider test-mode end-to-end verification remain pending. Live credentials and activation remain deferred.
