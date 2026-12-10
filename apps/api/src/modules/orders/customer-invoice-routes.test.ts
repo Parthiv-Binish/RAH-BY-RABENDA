@@ -32,7 +32,7 @@ describe('customer invoice route', () => {
       placeOfSupply: 'Telangana', currency: 'INR', taxableValueMinor: '10000',
       cgstMinor: '900', sgstMinor: '900', igstMinor: '0', cessMinor: '0',
       discountMinor: '0', shippingMinor: '0', totalMinor: '11800',
-      issuedAt: new Date('2026-12-01T00:00:00.000Z'),
+      issuedAt: '2026-12-01T00:00:00.000Z',
     };
     const line = { description: 'Product snapshot', hsnSac: '1234', quantity: '1.000', unitPriceMinor: '10000',
       taxableValueMinor: '10000', gstRate: '18.00', cgstMinor: '900', sgstMinor: '900',
