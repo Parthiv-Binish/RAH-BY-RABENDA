@@ -28,6 +28,8 @@ export function PosSessionAdminClient() {
   const [terminalId, setTerminalId] = useState('');
   const [sessions, setSessions] = useState<Session[]>([]);
   const [openingCash, setOpeningCash] = useState('0');
+  const [terminalCode, setTerminalCode] = useState('');
+  const [terminalName, setTerminalName] = useState('');
   const [closingCounts, setClosingCounts] = useState<Record<string, string>>({});
   const [varianceReasons, setVarianceReasons] = useState<Record<string, string>>({});
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
@@ -83,6 +85,21 @@ export function PosSessionAdminClient() {
     finally { setBusy(''); }
   }
 
+  async function createTerminal(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault(); if (!storeId) return;
+    setBusy('terminal'); setError(''); setMessage('');
+    try {
+      const response = await fetch('/api/admin/pos/terminals', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ storeId, terminalCode: terminalCode.trim().toUpperCase(), name: terminalName.trim() }),
+      });
+      const payload = await response.json() as Envelope<unknown>;
+      if (!response.ok) throw new Error(payload.error?.message ?? 'Terminal could not be created. POS manager access may be required.');
+      setTerminalCode(''); setTerminalName(''); setMessage('POS terminal created and audited.'); await load();
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Terminal creation failed.'); }
+    finally { setBusy(''); }
+  }
+
   async function closeSession(item: Session) {
     const amount = minorFromRupees(closingCounts[item.id] ?? '');
     if (amount === null) { setError('Enter a valid counted cash amount.'); return; }
@@ -134,6 +151,15 @@ export function PosSessionAdminClient() {
           <button className="admin-primary-button" type="submit" disabled={busy !== '' || !terminalId}>{busy === 'open' ? 'Opening…' : 'Open session'}</button>
         </form>
         <p className="admin-hint">A terminal cannot start a new session while a cash variance remains unresolved. Opening a session records an immutable opening cash movement.</p>
+      </section>
+      <section className="admin-panel">
+        <p className="eyebrow">TERMINAL CONFIGURATION</p><h2>Register a store terminal</h2>
+        <form className="admin-product-form" onSubmit={createTerminal}>
+          <label>Terminal code<input required minLength={2} maxLength={31} value={terminalCode} onChange={(event) => setTerminalCode(event.target.value)} placeholder="FRONT_COUNTER_01" /></label>
+          <label>Terminal name<input required minLength={2} maxLength={120} value={terminalName} onChange={(event) => setTerminalName(event.target.value)} placeholder="Front counter" /></label>
+          <button className="admin-secondary-button" type="submit" disabled={busy !== '' || !storeId}>{busy === 'terminal' ? 'Creating…' : 'Create terminal'}</button>
+        </form>
+        <p className="admin-hint">Terminal registration requires the store-scoped POS terminal management permission.</p>
       </section>
       <section className="admin-grid">
         {sessions.length === 0 ? <section className="admin-panel"><p>No open or pending reconciliation sessions for this store.</p></section> : sessions.map((item) => <section className="admin-panel" key={item.id}>
