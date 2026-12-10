@@ -16,10 +16,9 @@ type ApiResult<T> = { data?: T; error?: { code?: string; message?: string } };
 const money = (minor: number) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(minor / 100);
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`/api/customer/${path}`, {
-    ...init, cache: 'no-store',
-    headers: { ...(init?.body ? { 'Content-Type': 'application/json' } : {}), ...(init?.headers ?? {}) },
-  });
+  const headers = new Headers(init?.headers);
+  if (init?.body) headers.set('Content-Type', 'application/json');
+  const response = await fetch(`/api/customer/${path}`, { ...init, headers, cache: 'no-store' });
   const payload = await response.json().catch(() => ({})) as ApiResult<T>;
   if (!response.ok) {
     const error = new Error(payload.error?.message ?? `Request failed (${response.status})`);
@@ -53,7 +52,7 @@ export function CheckoutClient() {
         if (serverCart.items.length === 0) {
           const localBag: BagItem[] = readBag();
           for (const item of localBag) {
-            await request('cart/items', { method: 'POST', body: JSON.stringify({ variantId: item.variantId, quantity: item.quantity }) });
+            await request(`cart/items/variant/${item.variantId}`, { method: 'PUT', body: JSON.stringify({ quantity: item.quantity }) });
           }
           if (localBag.length) serverCart = await request('cart');
         }
