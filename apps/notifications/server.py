@@ -136,7 +136,14 @@ def ensure_openwa_session():
             raise RetryableDeliveryError("OpenWA did not return a session ID")
         status = str(session.get("status", "")).lower()
         if status not in ("ready", "connected", "running", "starting", "connecting"):
-            openwa_request("sessions/" + quote(session_id, safe="") + "/start", {})
+            try:
+                openwa_request("sessions/" + quote(session_id, safe="") + "/start", {})
+            except HTTPError as error:
+                if error.code in (429, 503):
+                    raise RetryableDeliveryError("OpenWA session is temporarily unavailable") from error
+                raise RuntimeError("OpenWA session could not be started") from error
+            except URLError as error:
+                raise RetryableDeliveryError("OpenWA service is temporarily unavailable") from error
         _openwa_session_id = session_id
         _openwa_session_started = True
         return session_id
