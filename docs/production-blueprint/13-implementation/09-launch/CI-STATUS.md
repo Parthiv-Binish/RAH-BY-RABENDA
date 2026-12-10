@@ -5,7 +5,7 @@
 
 The workflow provisions PostgreSQL 17, applies migrations and reference seeds, verifies migration/seed idempotency and concurrent runners, then runs lint, TypeScript, tests, production dependency audit and the production build.
 
-The customer-care/returns and manual-shipment feature commits passed these gates. A later documentation-only commit is undergoing the same validation separately; its build step was still running at the last status check. Do not treat a running workflow as a completed pass.
+The customer-care/returns, manual-shipment and controlled-refund-approval feature commits passed these gates. Refund approval and provider processing remain separate; payment-provider execution is guarded by `PAYMENTS_ENABLED` and remains disabled in the connected production Vercel environment. A later documentation-only commit is undergoing the same validation separately; its build step was still running at the last status check. Do not treat a running workflow as a completed pass.
 
 ## Operational note
 
