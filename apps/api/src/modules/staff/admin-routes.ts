@@ -85,7 +85,7 @@ export const staffAdminRoutes:FastifyPluginAsync<Options>=async(app,{database})=
       const actor=await actorId(database,request.identity);
       if(!actor){await client.query('ROLLBACK');return reply.code(403).send({error:{code:'STAFF_NOT_PROVISIONED',message:'Administrator is not provisioned'}});}
       const permissions=await client.query("SELECT code FROM public.permissions WHERE code=ANY($1::text[])",[parsed.data.permissionCodes]);
-      if(permissions.rows.length!==new Set(parsed.data.permissionCodes).size){await client.query('ROLLBACK');return reply.code(422).send({error:{code:'UNKNOWN_PERMISSION',message:'One or more permission codes are unknown or duplicated'}});}
+      if(permissions.rows.length!==parsed.data.permissionCodes.length){await client.query('ROLLBACK');return reply.code(422).send({error:{code:'UNKNOWN_PERMISSION',message:'One or more permission codes are unknown or duplicated'}});}
       const inserted=await client.query<{id:string}>(`INSERT INTO public.roles(code,name,description,scope_type,is_system) VALUES($1,$2,$3,$4,false) RETURNING id`,[parsed.data.code,parsed.data.name,parsed.data.description??null,parsed.data.scopeType]);
       const roleId=inserted.rows[0]?.id;
       if(!roleId)throw new Error('Role insert returned no ID');
@@ -110,7 +110,7 @@ export const staffAdminRoutes:FastifyPluginAsync<Options>=async(app,{database})=
       if(role.rows[0].is_system){await client.query('ROLLBACK');return reply.code(409).send({error:{code:'SYSTEM_ROLE_IMMUTABLE',message:'System role permissions cannot be edited'}});}
       const before=await client.query("SELECT p.code FROM public.role_permissions rp JOIN public.permissions p ON p.id=rp.permission_id WHERE rp.role_id=$1 ORDER BY p.code",[id.data]);
       const permissions=await client.query("SELECT code FROM public.permissions WHERE code=ANY($1::text[])",[parsed.data.permissionCodes]);
-      if(permissions.rows.length!==new Set(parsed.data.permissionCodes).size){await client.query('ROLLBACK');return reply.code(422).send({error:{code:'UNKNOWN_PERMISSION',message:'One or more permission codes are unknown or duplicated'}});}
+      if(permissions.rows.length!==parsed.data.permissionCodes.length){await client.query('ROLLBACK');return reply.code(422).send({error:{code:'UNKNOWN_PERMISSION',message:'One or more permission codes are unknown or duplicated'}});}
       await client.query("DELETE FROM public.role_permissions WHERE role_id=$1",[id.data]);
       await client.query("INSERT INTO public.role_permissions(role_id,permission_id) SELECT $1,id FROM public.permissions WHERE code=ANY($2::text[]) ON CONFLICT DO NOTHING",[id.data,parsed.data.permissionCodes]);
       await client.query("INSERT INTO public.audit_logs(actor_id,action,entity_type,entity_id,before_json,after_json,reason,correlation_id) VALUES($1,'CUSTOM_ROLE_PERMISSIONS_UPDATED','ROLE',$2,$3::jsonb,$4::jsonb,'Platform administrator updated custom role permissions',$5)",[actor,id.data,JSON.stringify({permissionCodes:before.rows.map(row=>row.code)}),JSON.stringify({permissionCodes:parsed.data.permissionCodes}),request.id]);
