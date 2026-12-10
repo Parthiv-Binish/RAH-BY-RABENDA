@@ -19,6 +19,7 @@ export default function AdminHomePage() {
         <Link href="/admin/staff">Staff & Roles</Link>
         <Link href="/admin/content">Homepage CMS</Link>
         <Link href="/admin/reports">Reports</Link>
+        <Link href="/admin/suppliers">Suppliers</Link>
         <Link href="/admin/operations">Operations</Link>
         <Link href="/admin/finance">Finance</Link>
         <Link href="/admin/audit">Audit</Link>
