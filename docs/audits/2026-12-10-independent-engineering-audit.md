@@ -38,6 +38,7 @@ CI uses PostgreSQL 17 service, frozen pnpm lockfile, migrations and seeds before
 - The `rah_app_runtime` role has USAGE and DML access in `public`, no membership in `neondb_owner`, and no USAGE on `app_private`. Neon Auth's default email/password sign-up and localhost access are disabled; trusted origins remain empty pending an approved OIDC provider and production origin.
 - Production business/reference data is not ready: 0 states, districts, postal codes and post offices; 0 categories, products, tax categories and warehouses. The manual shipping fee is not configured. Tax and shipping must be approved and populated before checkout can be enabled.
 - The Neon project remains on a low-retention configuration (6-hour history retention); production backup/restore objectives and a restore drill remain unapproved/unverified.
+- Vercel's free deployment quota was exhausted during the checkout PR activity: deployment attempts returned `api-deployments-free-per-day` (>100 deployments in 24 hours). The last successful production deployment remains READY at `dpl_DHisx9AvGiF2wgGyx8EGUTPTS4jk`; further Vercel deployments require quota reset or an eligible plan upgrade.
 
 ## Findings
 
