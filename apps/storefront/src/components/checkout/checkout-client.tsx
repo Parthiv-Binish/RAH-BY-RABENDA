@@ -24,7 +24,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (!response.ok) {
     const error = new Error(payload.error?.message ?? `Request failed (${response.status})`);
     (error as Error & { status?: number; code?: string }).status = response.status;
-    (error as Error & { status?: number; code?: string }).code = payload.error?.code;
+    if (payload.error?.code !== undefined) (error as Error & { status?: number; code?: string }).code = payload.error.code;
     throw error;
   }
   return payload.data as T;
