@@ -31,34 +31,7 @@ const storeScope = (request: { body?: unknown; query?: unknown }) => {
   const query = request.query as { storeId?: string } | undefined;
   const id = body?.storeId ?? query?.storeId;
   return id && storeIdSchema.safeParse(id).success ? { type: 'STORE' as const, id } : { type: 'GLOBAL' as const };
-  app.post<{ Params: { sessionId: string } }>('/sessions/:sessionId/reconcile', {
-    preHandler: requirePermission(database, 'pos.session.close', storeScope),
-  }, async (request, reply) => {
-    if (!database || !request.identity) return reply.code(503).send({ error: { code: 'POS_UNAVAILABLE', message: 'POS variance review is unavailable' } });
-    const sessionId = z.string().uuid().safeParse(request.params.sessionId);
-    const parsed = reconcilePosVarianceSchema.safeParse(request.body);
-    if (!sessionId.success || !parsed.success) return reply.code(400).send({ error: { code: 'VALIDATION_ERROR', message: 'Invalid POS variance review' } });
-    const client = await database.connect();
-    try {
-      await client.query('BEGIN');
-      const actorId = await staffActor(client, request.identity);
-      if (!actorId) { await client.query('ROLLBACK'); return reply.code(403).send({ error: { code: 'STAFF_NOT_PROVISIONED', message: 'Staff account is not provisioned' } }); }
-      const found = await client.query<{ status: string; store_id: string; closed_by: string | null; variance_minor: string | null }>(
-        'SELECT ps.status,pt.store_id,ps.closed_by,ps.variance_minor::text FROM public.pos_sessions ps JOIN public.pos_terminals pt ON pt.id=ps.terminal_id WHERE ps.id=$1 FOR UPDATE OF ps,pt', [sessionId.data]);
-      const item = found.rows[0];
-      if (!item || item.store_id !== parsed.data.storeId) { await client.query('ROLLBACK'); return reply.code(404).send({ error: { code: 'POS_SESSION_NOT_FOUND', message: 'Session was not found in this store' } }); }
-      if (item.status !== 'RECONCILIATION_REQUIRED') { await client.query('ROLLBACK'); return reply.code(409).send({ error: { code: 'POS_VARIANCE_NOT_PENDING', message: 'Session has no pending cash variance review' } }); }
-      if (item.closed_by === actorId) { await client.query('ROLLBACK'); return reply.code(403).send({ error: { code: 'POS_MAKER_CHECKER_REQUIRED', message: 'A different store manager must review the cash variance' } }); }
-      await client.query("UPDATE public.pos_sessions SET status='CLOSED',variance_reviewed_by=$1,variance_resolution_note=$2 WHERE id=$3", [actorId,parsed.data.resolutionNote,sessionId.data]);
-      await client.query("INSERT INTO public.audit_logs (actor_id,action,entity_type,entity_id,before_json,after_json,reason,correlation_id) VALUES ($1,'POS_CASH_VARIANCE_REVIEWED','POS_SESSION',$2,$3::jsonb,$4::jsonb,$5,$6)",
-        [actorId,sessionId.data,JSON.stringify({status:'RECONCILIATION_REQUIRED',varianceMinor:item.variance_minor}),JSON.stringify({status:'CLOSED',varianceReviewedBy:actorId}),parsed.data.resolutionNote,request.id]);
-      await client.query('COMMIT');
-      return reply.send({ data: { sessionId: sessionId.data, status: 'CLOSED', varianceMinor: item.variance_minor } });
-    } catch (error) {
-      await client.query('ROLLBACK').catch(() => undefined); request.log.error({ err: error }, 'POS cash variance review failed');
-      return reply.code(500).send({ error: { code: 'POS_VARIANCE_REVIEW_FAILED', message: 'Could not review POS cash variance' } });
-    } finally { client.release(); }
-  });
+
 
 };
 
@@ -240,6 +213,35 @@ export const posAdminRoutes: FastifyPluginAsync<Options> = async (app, { databas
       await client.query('ROLLBACK').catch(() => undefined);
       request.log.error({ err: error }, 'POS session close failed');
       return reply.code(500).send({ error: { code: 'POS_SESSION_CLOSE_FAILED', message: 'Could not close POS session' } });
+    } finally { client.release(); }
+  });
+
+  app.post<{ Params: { sessionId: string } }>('/sessions/:sessionId/reconcile', {
+    preHandler: requirePermission(database, 'pos.session.close', storeScope),
+  }, async (request, reply) => {
+    if (!database || !request.identity) return reply.code(503).send({ error: { code: 'POS_UNAVAILABLE', message: 'POS variance review is unavailable' } });
+    const sessionId = z.string().uuid().safeParse(request.params.sessionId);
+    const parsed = reconcilePosVarianceSchema.safeParse(request.body);
+    if (!sessionId.success || !parsed.success) return reply.code(400).send({ error: { code: 'VALIDATION_ERROR', message: 'Invalid POS variance review' } });
+    const client = await database.connect();
+    try {
+      await client.query('BEGIN');
+      const actorId = await staffActor(client, request.identity);
+      if (!actorId) { await client.query('ROLLBACK'); return reply.code(403).send({ error: { code: 'STAFF_NOT_PROVISIONED', message: 'Staff account is not provisioned' } }); }
+      const found = await client.query<{ status: string; store_id: string; closed_by: string | null; variance_minor: string | null }>(
+        'SELECT ps.status,pt.store_id,ps.closed_by,ps.variance_minor::text FROM public.pos_sessions ps JOIN public.pos_terminals pt ON pt.id=ps.terminal_id WHERE ps.id=$1 FOR UPDATE OF ps,pt', [sessionId.data]);
+      const item = found.rows[0];
+      if (!item || item.store_id !== parsed.data.storeId) { await client.query('ROLLBACK'); return reply.code(404).send({ error: { code: 'POS_SESSION_NOT_FOUND', message: 'Session was not found in this store' } }); }
+      if (item.status !== 'RECONCILIATION_REQUIRED') { await client.query('ROLLBACK'); return reply.code(409).send({ error: { code: 'POS_VARIANCE_NOT_PENDING', message: 'Session has no pending cash variance review' } }); }
+      if (item.closed_by === actorId) { await client.query('ROLLBACK'); return reply.code(403).send({ error: { code: 'POS_MAKER_CHECKER_REQUIRED', message: 'A different store manager must review the cash variance' } }); }
+      await client.query("UPDATE public.pos_sessions SET status='CLOSED',variance_reviewed_by=$1,variance_resolution_note=$2 WHERE id=$3", [actorId,parsed.data.resolutionNote,sessionId.data]);
+      await client.query("INSERT INTO public.audit_logs (actor_id,action,entity_type,entity_id,before_json,after_json,reason,correlation_id) VALUES ($1,'POS_CASH_VARIANCE_REVIEWED','POS_SESSION',$2,$3::jsonb,$4::jsonb,$5,$6)",
+        [actorId,sessionId.data,JSON.stringify({status:'RECONCILIATION_REQUIRED',varianceMinor:item.variance_minor}),JSON.stringify({status:'CLOSED',varianceReviewedBy:actorId}),parsed.data.resolutionNote,request.id]);
+      await client.query('COMMIT');
+      return reply.send({ data: { sessionId: sessionId.data, status: 'CLOSED', varianceMinor: item.variance_minor } });
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined); request.log.error({ err: error }, 'POS cash variance review failed');
+      return reply.code(500).send({ error: { code: 'POS_VARIANCE_REVIEW_FAILED', message: 'Could not review POS cash variance' } });
     } finally { client.release(); }
   });
 };
