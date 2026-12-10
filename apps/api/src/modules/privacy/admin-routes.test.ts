@@ -10,8 +10,8 @@ function build() {
   const app = Fastify();
   apps.push(app);
   app.decorateRequest('identity', null);
-  app.register(privacyAdminRoutes, { database: null }, { prefix: '/admin' });
-  app.register(privacyRequestRoutes, { database: null }, { prefix: '/customer' });
+  app.register(privacyAdminRoutes, { database: null, prefix: '/admin' });
+  app.register(privacyRequestRoutes, { database: null, prefix: '/customer' });
   return app;
 }
 
