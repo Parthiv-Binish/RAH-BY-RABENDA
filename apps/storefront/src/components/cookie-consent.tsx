@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 
 type Preferences = { necessary: true; analytics: boolean; personalization: boolean; marketing: boolean };
 const STORAGE_KEY = 'rah-cookie-preferences-v1';
-const POLICY_VERSION = '2026-12-09';
+const POLICY_VERSION = '2026-12-10';
 const emptyPreferences: Preferences = { necessary: true, analytics: false, personalization: false, marketing: false };
 
 export function CookieConsent() {
