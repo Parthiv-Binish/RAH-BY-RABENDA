@@ -1,0 +1,14 @@
+import {resolveApiBaseUrl} from '@/lib/api-base-url';
+import {NextRequest,NextResponse} from 'next/server';
+import {getFreshAuthSession} from '@/lib/auth';
+export const runtime='nodejs';export const dynamic='force-dynamic';
+type Context={params:Promise<{path:string[]}>};
+async function handle(request:NextRequest,context:Context){
+ const session=await getFreshAuthSession();if(!session)return NextResponse.json({error:{code:'UNAUTHENTICATED',message:'Sign in is required'}},{status:401});
+ const {path}=await context.params;if(!path.length||path.some(p=>!/^[a-zA-Z0-9._~-]{1,128}$/.test(p)||p==='.'||p==='..'))return NextResponse.json({error:{code:'INVALID_PATH',message:'Reports API path is invalid'}},{status:400});
+ const base=resolveApiBaseUrl(process.env.API_BASE_URL,process.env.NODE_ENV);if(!base)return NextResponse.json({error:{code:'API_NOT_CONFIGURED',message:'Private API origin is not configured'}},{status:503});
+ const target=new URL('/api/v1/admin/reports/'+path.map(encodeURIComponent).join('/'),base);target.search=request.nextUrl.search;
+ try{const upstream=await fetch(target,{headers:{Authorization:'Bearer '+session.accessToken},cache:'no-store',redirect:'error'});const headers=new Headers({'Cache-Control':'no-store'});const type=upstream.headers.get('content-type');if(type)headers.set('Content-Type',type);return new NextResponse(await upstream.arrayBuffer(),{status:upstream.status,headers});}
+ catch{return NextResponse.json({error:{code:'API_UNAVAILABLE',message:'Reports API is unavailable'}},{status:503});}
+}
+export const GET=(r:NextRequest,c:Context)=>handle(r,c);
