@@ -4,15 +4,15 @@
 
 Repository: Parthiv-Binish/RAH-BY-RABENDA
 Audited base: main
-Base commit: f5193f7f797a8398354e9717b4fb94fc6acbc5dd
+Base commit: f5193f7f797a8398354e9717b4fb94fc6acbc5dd (initial audit baseline)
 Audit evidence branch: audit/independent-security-quality-review
 Remediation PR: #88
 
-This is a repository-level static review plus verification of the recorded GitHub Actions run. No production credentials, live customer data, or production database were accessed. Findings distinguish confirmed code/configuration facts from risks requiring runtime or deployment validation.
+This is a repository-level static review plus verification of GitHub Actions and deployment evidence. At the time of the initial static audit, no production credentials, live customer data or production database were accessed. Subsequent lead verification on 10 December 2026 used read-only Neon queries to confirm migration/seed ledgers and aggregate schema/role counts; no credentials were exposed, no customer PII was read, and no production data was modified. Findings distinguish confirmed code/configuration facts from risks requiring runtime or deployment validation.
 
 ## CI and build verification
 
-The latest inspected GitHub Actions run for main was run 48415227349:
+The latest successful full GitHub Actions run inspected for main was run 48498863380 on commit 619e9117 (a later README-only main commit 60fa21b5 had not yet triggered CI):
 - Conclusion: SUCCESS
 - Install dependencies: success
 - Apply database migrations: success
@@ -22,11 +22,19 @@ The latest inspected GitHub Actions run for main was run 48415227349:
 - Tests: success
 - Production build: success
 
-Run: https://github.com/Parthiv-Binish/RAH-BY-RABENDA/actions/runs/48415227349
+Run: https://github.com/Parthiv-Binish/RAH-BY-RABENDA/actions/runs/48498863380
 
 A separate run on branch build/phase-65-inventory-visibility (run 48414644495) failed. It is not the latest main run and must not be reported as a current main-branch CI failure. Its job logs were not used to infer a defect in main.
 
 CI uses PostgreSQL 17 service, frozen pnpm lockfile, migrations and seeds before quality checks. This is a useful baseline. It does not by itself prove production Neon configuration, production secrets, or production deployment health.
+
+
+### Production verification update — 10 December 2026
+- Neon production project: read-only verification found 28 applied migrations, 15 applied seed batches, 107 public application tables, 13 roles, 58 permissions and 4 departments.
+- The warehouse manager has distinct `inventory.count.create`, `inventory.count.submit` and `inventory.count.approve` grants. A follow-up authorization PR (#80) added regression tests preventing `inventory.read` alone from creating or submitting counts.
+- The production Vercel deployment `dpl_DHisx9AvGiF2wgGyx8EGUTPTS4jk` reached READY after running migrations and seeds. No public HTTP smoke test or production API runtime test has been verified.
+- The connected Render workspace has no RAH API/worker services. Its blueprint plan is blocked by missing payment information. Production Redis, OIDC, media-storage and API-origin settings remain outstanding.
+- The Neon project is on a low-retention configuration (6-hour history retention); production backup/restore objectives and a restore drill remain unapproved/unverified.
 
 ## Findings
 
