@@ -22,7 +22,9 @@ This section supersedes older status notes further below where they conflict. It
 - PR [#139](https://github.com/Parthiv-Binish/RAH-BY-RABENDA/pull/139): security and VPS deployment foundation — merged.
 - PR [#137](https://github.com/Parthiv-Binish/RAH-BY-RABENDA/pull/137): retail homepage, customer login and account hub — merged.
 - PR [#140](https://github.com/Parthiv-Binish/RAH-BY-RABENDA/pull/140): official India postal master importer — merged.
-- PR [#141](https://github.com/Parthiv-Binish/RAH-BY-RABENDA/pull/141): storefront OIDC rate limits — merged; validation and container build passed before merge.\n- PR [#143](https://github.com/Parthiv-Binish/RAH-BY-RABENDA/pull/143): latest green CI readiness snapshot — merged.\n- PR [#144](https://github.com/Parthiv-Binish/RAH-BY-RABENDA/pull/144): customer registration/recovery entry points and callback routing fix — merged.
+- PR [#141](https://github.com/Parthiv-Binish/RAH-BY-RABENDA/pull/141): storefront OIDC rate limits — merged; validation and container build passed before merge.
+- PR [#143](https://github.com/Parthiv-Binish/RAH-BY-RABENDA/pull/143): latest green CI readiness snapshot — merged.
+- PR [#144](https://github.com/Parthiv-Binish/RAH-BY-RABENDA/pull/144): customer registration/recovery entry points and callback routing fix — merged.
 
 The implementation roadmap now records phases 0–35 (36 phases). Eleven phase milestones are explicitly CI-validated: 12, 13, 18–23, 28, 34 and 35. This phase count is not a percentage of total engineering effort.
 
