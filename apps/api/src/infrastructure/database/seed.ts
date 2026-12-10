@@ -1,10 +1,21 @@
 import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { createDatabasePool } from './pool.js';
+import { Pool } from 'pg';
+import { databaseEnvironment } from './environment.js';
+import { resolveMigrationConnectionString } from './connection.js';
 
-const database = createDatabasePool();
-if (!database) throw new Error('DATABASE_URL is required for seeds');
+const connectionString = resolveMigrationConnectionString({
+  DATABASE_URL_UNPOOLED: databaseEnvironment.DATABASE_URL_UNPOOLED,
+  DATABASE_URL: databaseEnvironment.DATABASE_URL,
+});
+const database = new Pool({
+  connectionString,
+  max: 1,
+  connectionTimeoutMillis: 10_000,
+  application_name: 'rah-by-rabenda-seeds',
+  ...(databaseEnvironment.DATABASE_SSL ? { ssl: { rejectUnauthorized: true } } : {}),
+});
 const directory = resolve(process.cwd(), '../../db/seeds');
 const checksum = (content: string) => createHash('sha256').update(content).digest('hex');
 
