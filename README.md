@@ -4,7 +4,9 @@ Project documentation and implementation for the RAH BY RABENDA digital commerce
 
 ## Project progress dashboard
 
-> **Snapshot date:** 10 December 2026. This dashboard is a manually maintained snapshot of the implementation roadmap, not a live CI integration. Update it whenever a workstream changes status. Percentages below count explicitly completed phase milestones, not lines of code or total effort.
+> **Snapshot date:** 10 December 2026, 16:22 IST. This dashboard is a manually maintained snapshot of the implementation roadmap, not a live CI integration. Update it whenever a workstream changes status. Percentages below count explicitly completed phase milestones, not lines of code or total effort.
+>
+> **Documentation refresh note:** This refresh records the repository's currently documented implementation and release evidence. It does not represent a new test run, deployment, database import or production-readiness verification. CI run IDs, commit hashes and deployment details below remain the evidence references recorded in the project history; rerun checks after subsequent code changes.
 
 ### Overall snapshot
 
