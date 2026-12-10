@@ -51,7 +51,7 @@ export function CustomerReturnsClient() {
   }, []);
 
   async function openOrder(order: Order) {
-    setError(''); setNotice('');
+    setError('');
     try {
       const detail = await api<OrderDetail>(`orders/${order.id}`);
       setSelected(detail);
