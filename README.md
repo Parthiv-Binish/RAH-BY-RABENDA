@@ -4,9 +4,9 @@ Project documentation and implementation for the RAH BY RABENDA digital commerce
 
 ## Project progress dashboard
 
-> **Snapshot date:** 10 December 2026, 17:05 IST. This dashboard is a manually maintained snapshot of the implementation roadmap, not a live CI integration. Update it whenever a workstream changes status. Percentages below count explicitly completed phase milestones, not lines of code or total effort.
+> **Snapshot date:** 10 December 2026, 18:11 IST. This dashboard is a manually maintained snapshot of the implementation roadmap, not a live CI integration. Update it whenever a workstream changes status. Percentages below count explicitly completed phase milestones, not lines of code or total effort.
 >
-> **Documentation refresh note:** The VPS packaging and customer Razorpay Checkout.js integration are on the active `build/vps-deployment-readiness` branch in PR #138. Latest application/container verification for the checkout integration is pending; previous VPS packaging commit passed both workflows. This dashboard does not claim production deployment or provider test-account verification.
+> **Documentation refresh note:** The VPS packaging and customer Razorpay Checkout.js integration are on the active `build/vps-deployment-readiness` branch in PR #138. The latest combined VPS packaging and Razorpay Checkout.js changes passed application CI run [48541981059](https://github.com/Parthiv-Binish/RAH-BY-RABENDA/actions/runs/48541981059) and container build run [48541981041](https://github.com/Parthiv-Binish/RAH-BY-RABENDA/actions/runs/48541981041) on commit `da255be0e723550df6bcd7516c30d738f87025c7`. PR #138 now targets `main`. This dashboard does not claim production deployment or provider test-account verification.
 
 ### Overall snapshot
 
@@ -127,7 +127,7 @@ The API readiness endpoint remains HTTP 503 until PostgreSQL and Redis/queue che
 - Never commit secrets, production PII or payment credentials.
 - Use least privilege, server-side authorization, audit records, immutable financial snapshots and idempotent provider events.
 - Publish privacy, cookie, terms, shipping, returns and grievance details only after placeholders are replaced and legal review is complete.
-- GST, HSN/SAC, invoice and manual shipping policies require appropriate business/finance validation. Courier and Razorpay integrations are intentionally deferred.
+- GST, HSN/SAC, invoice and manual shipping policies require appropriate business/finance validation. Courier integration is intentionally excluded. Razorpay Checkout.js and server payment flows are wired in the deployment branch, but provider test-mode verification and finance approval remain outstanding; `PAYMENTS_ENABLED=false` remains mandatory until those gates pass.
 
 > The policy pages in the current application are marked as drafts and contain placeholders. The implementation is not a claim of legal or regulatory compliance and must be reviewed against the actual production data flows and current Indian law before launch.
 
@@ -146,6 +146,6 @@ The current VPS-readiness branch (`build/vps-deployment-readiness`) passed GitHu
 
 ## VPS deployment preparation
 
-A Docker-based VPS deployment package is available in [PR #138](https://github.com/Parthiv-Binish/RAH-BY-RABENDA/pull/138): multi-target API/storefront images, private Compose networking, persistent Redis, one-shot Neon migration/seed job, Caddy HTTPS ingress, scheduled worker examples, and a secret-free environment template. See [VPS Docker deployment runbook](docs/deployment/VPS-DOCKER-DEPLOYMENT.md).
+A Docker-based VPS deployment package is proposed for `main` in [PR #138](https://github.com/Parthiv-Binish/RAH-BY-RABENDA/pull/138) (base `main`, head `build/vps-deployment-readiness`): multi-target API/storefront images, private Compose networking, persistent Redis, one-shot Neon migration/seed job, Caddy HTTPS ingress, scheduled worker examples, and a secret-free environment template. See [VPS Docker deployment runbook](docs/deployment/VPS-DOCKER-DEPLOYMENT.md).
 
-The package has passed CI image builds and Compose validation. It has **not** been deployed to a real VPS. Hosting remains blocked on a business-selected VPS, DNS/domain, production Neon credentials and restore rehearsal, identity-provider tenant/client and staff/customer role provisioning, approved shipping/GST policy, product catalogue/stock/media, and operational/legal/UAT sign-off. Keep `PAYMENTS_ENABLED=false`; Razorpay activation is a separate later workstream.
+The package has passed the latest application CI and container build workflows, including image builds, compiled migration/seed smoke tests, API/storefront runtime smoke tests, and Compose validation. It has **not** been deployed to a real VPS. The code package is deployable once environment-specific prerequisites are configured. Actual hosting remains blocked on a business-selected VPS, DNS/domain, production Neon credentials and restore rehearsal, identity-provider tenant/client and staff/customer role provisioning, approved shipping/GST policy, product catalogue/stock/media, and operational/legal/UAT sign-off. Keep `PAYMENTS_ENABLED=false`; Razorpay activation is a separate later workstream.
