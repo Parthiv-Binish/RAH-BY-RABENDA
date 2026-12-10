@@ -2,7 +2,7 @@ name: rah-by-rabenda
 
 services:
   openwa:
-    image: openwa/wa-automate:latest
+    image: ${OPENWA_IMAGE:-openwa/wa-automate:latest}
     init: true
     environment:
       WA_SESSION_ID: ${WA_SESSION_ID:-rah-by-rabenda}
