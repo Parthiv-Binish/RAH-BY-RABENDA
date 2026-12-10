@@ -37,11 +37,11 @@ export function OperationsWorkflowQueuesClient({ warehouseId, onChanged }: { war
         return { ok: false, data: [] as unknown[] };
       }
     }));
-    setTransfers(responses[0].data as Transfer[]);
-    setCounts(responses[1].data as Count[]);
-    setOrders(responses[2].data as PurchaseOrder[]);
-    setReceipts(responses[3].data as Receipt[]);
-    setError(responses.some((item) => !item.ok) ? 'Some workflow queues are unavailable to this staff role; accessible queues remain active.' : '');
+    setTransfers((responses[0]?.data ?? []) as Transfer[]);
+    setCounts((responses[1]?.data ?? []) as Count[]);
+    setOrders((responses[2]?.data ?? []) as PurchaseOrder[]);
+    setReceipts((responses[3]?.data ?? []) as Receipt[]);
+    setError(responses.some((item) => !item?.ok) ? 'Some workflow queues are unavailable to this staff role; accessible queues remain active.' : '');
   }, [warehouseId]);
 
   useEffect(() => { void load().catch((e) => setError(e instanceof Error ? e.message : 'Could not load workflow queues.')); }, [load]);
