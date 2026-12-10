@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { OperationsActionsClient } from './operations-actions-client';
 
 type Envelope<T> = { data?: T; error?: { code?: string; message?: string } };
 type Order = { id: string; orderNumber: string; orderStatus: string; paymentStatus: string; fulfilmentStatus: string; grandTotalMinor: string; currency: string; createdAt: string; itemCount: number };
@@ -11,7 +12,7 @@ type Shipment = { id: string; shipmentNumber: string; orderNumber: string; couri
 type ReturnRequest = { returnRequestId: string; returnNumber: string; orderNumber: string; reason: string; status: string; requestedAt: string; itemCount: number };
 type Cancellation = { requestId: string; orderNumber: string; orderStatus: string; paymentStatus: string; grandTotalMinor: string; reason: string; status: string; requestedAt: string };
 type Warehouse = { id: string; code: string; name: string };
-type StockBalance = { id: string; productCode: string; productName: string; sku: string; warehouseCode: string; warehouseName: string; onHandQty: number; reservedQty: number; blockedQty: number; availableQty: number; lowStock: boolean; updatedAt: string };
+type StockBalance = { id: string; variantId: string; productCode: string; productName: string; sku: string; warehouseCode: string; warehouseName: string; onHandQty: number; reservedQty: number; blockedQty: number; availableQty: number; lowStock: boolean; updatedAt: string };
 
 function date(value: string) {
   const parsed = new Date(value);
@@ -136,7 +137,8 @@ export function OperationsAdminClient() {
         </section>
       </div>
     )}
-    <p className="admin-hint">Operational and inventory queues are currently read-only in this workspace. Status changes, refund processing, return inspection and support replies remain governed by separate API permissions and controlled workflows.</p>
+    {warehouses.length > 0 && selectedWarehouseId && <OperationsActionsClient warehouses={warehouses} balances={stockBalances} selectedWarehouseId={selectedWarehouseId} onChanged={() => void load()} />}
+    <p className="admin-hint">Order, payment, return and support transitions remain governed by their dedicated permission-checked APIs. No courier provider is connected.</p>
     <p><Link href="/admin/catalogue" className="admin-back-link">Back to catalogue workspace</Link></p>
   </div>;
 }
