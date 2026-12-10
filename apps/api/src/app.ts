@@ -14,6 +14,7 @@ import { checkoutRoutes } from './modules/checkout/routes.js';
 import { cookieConsentRoutes } from './modules/privacy/cookie-consent.js';
 import { customerConsentRoutes } from './modules/privacy/customer-consent.js';
 import { privacyRequestRoutes } from './modules/privacy/requests.js';
+import { privacyAdminRoutes } from './modules/privacy/admin-routes.js';
 import { razorpayWebhookRoutes } from './modules/payments/razorpay-webhook.js';
 import { checkoutPricingPolicyRoutes } from './modules/checkout-pricing/routes.js';
 import { warehouseShippingProfileRoutes } from './modules/shipping/warehouse-profile-routes.js';
@@ -83,6 +84,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(cookieConsentRoutes, { prefix: '/api/v1/privacy/cookie-consent', database });
   await app.register(customerConsentRoutes, { prefix: '/api/v1/customer/consent', database });
   await app.register(privacyRequestRoutes, { prefix: '/api/v1/privacy/requests', database });
+  await app.register(privacyAdminRoutes, { prefix: '/api/v1/admin/privacy', database });
 
   app.get('/health/live', async () => ({ status: 'ok', service: 'rah-api', timestamp: new Date().toISOString() }));
   app.get('/health/ready', async (_request, reply) => {
