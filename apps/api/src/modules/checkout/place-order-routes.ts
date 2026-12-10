@@ -10,7 +10,6 @@ import { InsufficientStockError } from '../inventory/reservations.js';
 import { requireIdentity } from '../identity/oidc.js';
 import { paymentProviderBlocker } from './payment-gate.js';
 
-
 type Options = { database: Pool | null; paymentsEnabled: boolean };
 const placeOrderSchema = z.strictObject({
   shippingAddressId: z.string().uuid(),
