@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 
 type Category = { id: string; name: string; slug: string; departmentCode?: string | null };
 type Product = { id: string; productCode: string; slug: string; name: string; status: string; variantCount: number; createdAt: string };
@@ -180,7 +181,7 @@ export function CatalogueAdminClient() {
       <section className="admin-panel admin-product-list">
         <div className="admin-list-heading"><div><p className="eyebrow">PRODUCT RECORDS</p><h2>Recent catalogue</h2></div><span>{products.length} records</span></div>
         {loading ? <p>Loading catalogue…</p> : products.length === 0 ? <p>No products are available to this staff account yet.</p> : <div className="admin-table-wrap"><table><thead><tr><th>Product</th><th>Code / SKU count</th><th>Status</th><th>Workflow</th></tr></thead><tbody>
-          {products.map((product) => <tr key={product.id}><td><strong>{product.name}</strong><small>/{product.slug}</small></td><td>{product.productCode}<small>{product.variantCount} variants</small></td><td><span className={`admin-status admin-status-${product.status.toLowerCase()}`}>{product.status.replace('_',' ')}</span></td><td>{product.status === 'DRAFT' || product.status === 'IN_REVIEW' ? <button className="admin-secondary-button" type="button" disabled={productActionBusy !== null} onClick={() => void changeProductState(product, 'publish')}>{productActionBusy === product.id ? 'Working…' : 'Publish'}</button> : product.status === 'ACTIVE' ? <button className="admin-secondary-button" type="button" disabled={productActionBusy !== null} onClick={() => void changeProductState(product, 'archive')}>{productActionBusy === product.id ? 'Working…' : 'Archive'}</button> : <span>—</span>}</td></tr>)}
+          {products.map((product) => <tr key={product.id}><td><Link href={`/admin/catalogue/${product.id}`}><strong>{product.name}</strong></Link><small>/{product.slug}</small></td><td>{product.productCode}<small>{product.variantCount} variants</small></td><td><span className={`admin-status admin-status-${product.status.toLowerCase()}`}>{product.status.replace('_',' ')}</span></td><td>{product.status === 'DRAFT' || product.status === 'IN_REVIEW' ? <button className="admin-secondary-button" type="button" disabled={productActionBusy !== null} onClick={() => void changeProductState(product, 'publish')}>{productActionBusy === product.id ? 'Working…' : 'Publish'}</button> : product.status === 'ACTIVE' ? <button className="admin-secondary-button" type="button" disabled={productActionBusy !== null} onClick={() => void changeProductState(product, 'archive')}>{productActionBusy === product.id ? 'Working…' : 'Archive'}</button> : <span>—</span>}</td></tr>)}
         </tbody></table></div>}
       </section>
     </div>

@@ -539,6 +539,27 @@ export const adminCatalogueRoutes: FastifyPluginAsync<Options> = async (app, { d
       } finally { client.release(); }
     });
 
+  app.get<{ Params: { productId: string } }>('/products/:productId',
+    { preHandler: requirePermission(database, 'catalogue.product.read', globalScope) },
+    async (request, reply) => {
+      if (!database) return reply.code(503).send({ error: { code: 'DATABASE_NOT_CONFIGURED', message: 'Catalogue admin is unavailable' } });
+      const productId = z.string().uuid().safeParse(request.params.productId);
+      if (!productId.success) return reply.code(400).send({ error: { code: 'VALIDATION_ERROR', message: 'Invalid product id' } });
+      const result = await database.query(
+        `SELECT p.id, p.product_code AS "productCode", p.slug, p.name, p.description,
+          p.brand_id AS "brandId", p.tax_category_id AS "taxCategoryId",
+          p.source_strategy AS "sourceStrategy", p.seo_title AS "seoTitle",
+          p.seo_description AS "seoDescription", p.status,
+          (SELECT pcm.category_id FROM public.product_category_map pcm
+           WHERE pcm.product_id = p.id AND pcm.is_primary = true LIMIT 1) AS "categoryId",
+          p.updated_at AS "updatedAt"
+         FROM public.products p WHERE p.id = $1`,
+        [productId.data],
+      );
+      if (!result.rows[0]) return reply.code(404).send({ error: { code: 'PRODUCT_NOT_FOUND', message: 'Product not found' } });
+      return reply.send({ data: result.rows[0] });
+    });
+
   app.get('/products', { preHandler: requirePermission(database, 'catalogue.product.read', globalScope) }, async (request, reply) => {
     if (!database) return reply.code(503).send({ error: { code: 'DATABASE_NOT_CONFIGURED', message: 'Catalogue admin is unavailable' } });
     const parsed = productListQuerySchema.safeParse(request.query);
