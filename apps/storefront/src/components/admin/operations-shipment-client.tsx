@@ -78,12 +78,13 @@ export function OperationsShipmentClient() {
         status, ...(location.trim() ? { location: location.trim() } : {}), ...(description.trim() ? { description: description.trim() } : {}),
       });
       setNotice(shipment.shipmentNumber + ' updated to ' + status);
+      setNextStatus((current) => ({ ...current, [shipment.id]: '' }));
       setLocation(''); setDescription(''); await load();
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not update shipment.'); }
     finally { setBusy(false); }
   }
 
-  const shippableOrders = orders.filter((order) => order.orderStatus === 'PACKED' && order.paymentStatus === 'CAPTURED');
+  const shippableOrders = orders.filter((order) => order.orderStatus === 'PACKED' && order.paymentStatus === 'CAPTURED' && !shipments.some((shipment) => shipment.orderId === order.id));
   return <section className="admin-content">
     <div className="admin-title-row"><div><p className="eyebrow">WAREHOUSE FULFILMENT</p><h2>Manual shipment desk</h2><p>Create shipment records and record verified warehouse handoff/status events. No courier API is connected.</p></div><button className="admin-secondary-button" type="button" onClick={() => void load()} disabled={busy}>Refresh</button></div>
     {error && <p className="admin-error" role="alert">{error}</p>}{notice && <p className="admin-hint" role="status">{notice}</p>}
