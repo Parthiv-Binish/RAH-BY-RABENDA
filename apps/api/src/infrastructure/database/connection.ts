@@ -1,6 +1,6 @@
 export interface MigrationConnectionEnvironment {
-  DATABASE_URL_UNPOOLED?: string;
-  DATABASE_URL?: string;
+  DATABASE_URL_UNPOOLED?: string | undefined;
+  DATABASE_URL?: string | undefined;
 }
 
 /**
