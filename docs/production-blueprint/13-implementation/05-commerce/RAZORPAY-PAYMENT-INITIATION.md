@@ -25,4 +25,5 @@
 - All Razorpay routes (customer initiation, callback verification, webhook and staff refund processing) are mounted only when `PAYMENTS_ENABLED=true`.
 - Production config requires key ID, key secret and webhook secret together. Partial credentials fail startup.
 - Compose reserves API-only environment fields for these secrets but leaves the flag false and sample credentials commented out.
-- Test-account end-to-end verification, webhook registration, settlement/refund reconciliation, finance sign-off and the customer Checkout SDK/UI remain outstanding.
+- Customer storefront now initiates the server-side payment order, loads Razorpay Checkout.js, posts the callback signature to the authenticated verification endpoint and clearly reports AUTHORIZED separately from CAPTURED. The customer API proxy allowlist exposes only the Razorpay order-initiation and callback-verification paths; webhook paths are not proxied to browsers.
+- Test-account end-to-end verification, webhook registration, settlement/refund reconciliation and finance sign-off remain outstanding. The feature flag remains false until those checks and provider onboarding are complete.
