@@ -38,6 +38,16 @@ jobs:
         run: docker build --target api --tag rah-api:ci .
       - name: Build storefront image
         run: docker build --target storefront --tag rah-storefront:ci .
+      - name: Smoke test compiled migration and seed jobs
+        run: |
+          docker network create rah-migration-smoke
+          docker run -d --name rah-postgres-smoke --network rah-migration-smoke -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=rah_test postgres:17-alpine
+          trap 'docker rm -f rah-postgres-smoke >/dev/null 2>&1 || true; docker network rm rah-migration-smoke >/dev/null 2>&1 || true' EXIT
+          for attempt in $(seq 1 30); do
+            if docker exec rah-postgres-smoke pg_isready -U postgres -d rah_test >/dev/null 2>&1; then break; fi
+            sleep 2
+          done
+          docker run --rm --network rah-migration-smoke -e NODE_ENV=test -e DATABASE_URL=postgresql://postgres:postgres@rah-postgres-smoke:5432/rah_test -e DATABASE_URL_UNPOOLED=postgresql://postgres:postgres@rah-postgres-smoke:5432/rah_test -e DATABASE_SSL=false --entrypoint sh rah-api:ci -lc 'cd apps/api && node dist/infrastructure/database/migrate.js && node dist/infrastructure/database/seed.js'
       - name: Smoke test API production image
         run: |
           docker run -d --rm --name rah-api-smoke -p 127.0.0.1:4000:4000 -e NODE_ENV=test -e HOST=0.0.0.0 -e PORT=4000 rah-api:ci
