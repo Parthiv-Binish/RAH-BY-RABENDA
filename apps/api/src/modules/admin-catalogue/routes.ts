@@ -557,6 +557,31 @@ export const adminCatalogueRoutes: FastifyPluginAsync<Options> = async (app, { d
     return reply.send({ data: result.rows, pagination: { page, pageSize } });
   });
 
+  app.get<{ Params: { productId: string } }>('/products/:productId',
+    { preHandler: requirePermission(database, 'catalogue.product.read', globalScope) },
+    async (request, reply) => {
+      if (!database) return reply.code(503).send({ error: { code: 'DATABASE_NOT_CONFIGURED', message: 'Catalogue admin is unavailable' } });
+      const productId = z.string().uuid().safeParse(request.params.productId);
+      if (!productId.success) return reply.code(400).send({ error: { code: 'VALIDATION_ERROR', message: 'Invalid product id' } });
+      const result = await database.query(
+        `SELECT p.id, p.product_code AS "productCode", p.slug, p.name, p.description, p.status,
+          p.brand_id AS "brandId", b.name AS "brandName", p.tax_category_id AS "taxCategoryId",
+          tc.code AS "taxCategoryCode", p.source_strategy AS "sourceStrategy",
+          p.seo_title AS "seoTitle", p.seo_description AS "seoDescription",
+          (SELECT pcm.category_id FROM public.product_category_map pcm
+           WHERE pcm.product_id = p.id AND pcm.is_primary = true LIMIT 1) AS "categoryId",
+          (SELECT c.name FROM public.product_category_map pcm JOIN public.categories c ON c.id = pcm.category_id
+           WHERE pcm.product_id = p.id AND pcm.is_primary = true LIMIT 1) AS "categoryName"
+         FROM public.products p
+         LEFT JOIN public.brands b ON b.id = p.brand_id
+         LEFT JOIN public.tax_categories tc ON tc.id = p.tax_category_id
+         WHERE p.id = $1`,
+        [productId.data],
+      );
+      if (!result.rows[0]) return reply.code(404).send({ error: { code: 'PRODUCT_NOT_FOUND', message: 'Product not found' } });
+      return reply.send({ data: result.rows[0] });
+    });
+
   app.post('/products', { preHandler: requirePermission(database, 'catalogue.product.write', globalScope) }, async (request, reply) => {
     if (!database || !request.identity) return reply.code(503).send({ error: { code: 'DATABASE_NOT_CONFIGURED', message: 'Catalogue admin is unavailable' } });
     const parsed = createProductSchema.safeParse(request.body);
