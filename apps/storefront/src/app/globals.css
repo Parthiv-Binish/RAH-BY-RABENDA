@@ -161,3 +161,8 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{ou
 .admin-media-grid .admin-form-row { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.75rem; }
 .admin-media-grid .admin-form-row button { flex: 1 1 auto; }
 @media (max-width: 640px) { .admin-media-grid { grid-template-columns: 1fr; } }
+
+
+.admin-finance-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 1rem; margin: 1rem 0; }
+.admin-finance-metrics h2 { margin: 0.35rem 0; font-size: clamp(1.35rem, 2vw, 2rem); }
+.admin-finance-metrics p { margin-bottom: 0; }
