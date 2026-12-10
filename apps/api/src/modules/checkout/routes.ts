@@ -3,8 +3,9 @@ import type { Pool } from 'pg';
 import { z } from 'zod';
 import { requireIdentity } from '../identity/oidc.js';
 import { calculateGst } from '../checkout-pricing/gst.js';
+import { paymentProviderBlocker } from './payment-gate.js';
 
-type Options = { database: Pool | null };
+type Options = { database: Pool | null; paymentsEnabled: boolean };
 const preflightSchema = z.strictObject({
   shippingAddressId: z.string().uuid(),
   billingAddressId: z.string().uuid().optional(),
@@ -18,7 +19,7 @@ async function resolveCustomer(database: Pool, issuer: string, subject: string):
   return result.rows[0]?.id ?? null;
 }
 
-export const checkoutRoutes: FastifyPluginAsync<Options> = async (app, { database }) => {
+export const checkoutRoutes: FastifyPluginAsync<Options> = async (app, { database, paymentsEnabled }) => {
   app.addHook('preHandler', requireIdentity);
 
   app.post('/preflight', async (request, reply) => {
@@ -92,6 +93,8 @@ export const checkoutRoutes: FastifyPluginAsync<Options> = async (app, { databas
       );
 
       const blockers: { code: string; message: string; variantId?: string }[] = [];
+    const paymentBlocker = paymentProviderBlocker(paymentsEnabled);
+    if (paymentBlocker) blockers.push({ code: paymentBlocker.code, message: paymentBlocker.message });
       if (lines.rows.length === 0) blockers.push({ code: 'CART_EMPTY', message: 'Your cart is empty' });
       let subtotalMinor = 0;
       let taxMinor = 0;
