@@ -61,7 +61,7 @@ Customer phone verification is an authenticated saved-address flow, not a replac
 
 ## Scheduled workers
 
-Install the sample schedule in `deploy/cron/rah-by-rabenda` after changing its working directory to the actual checkout path. It runs the compiled reservation-expiry worker every five minutes, product-media cleanup hourly, and idempotency retention daily. Runtime images contain production dependencies only; maintenance scripts run from the compiled API output, not the TypeScript development runner. Monitor each log and alert on non-zero exits. Do not run multiple copies of the same worker schedule without confirming its locking/idempotency behavior.
+Install the sample schedule in `deploy/cron/rah-by-rabenda` after changing its working directory to the actual checkout path. It runs the transactional notification outbox worker every minute, reservation expiry every five minutes, product-media cleanup hourly, and idempotency retention daily. The outbox retries provider failures with backoff and uses stable idempotency keys so a worker restart does not blindly resend an already accepted message. Runtime images contain production dependencies only; maintenance scripts run from the compiled API output, not the TypeScript development runner. Monitor each log and alert on non-zero exits. Do not run multiple copies of the same worker schedule without confirming its locking/idempotency behavior.
 
 ## Updating a release
 
