@@ -156,7 +156,7 @@ export function CatalogueAdminClient() {
   return <div className="admin-content">
     <div className="admin-title-row">
       <div><p className="eyebrow">PRODUCT OPERATIONS</p><h1>Catalogue workspace</h1><p>Create and review product records. Publishing and price approval remain separate controls.</p></div>
-      <button className="admin-secondary-button" type="button" onClick={() => void load()} disabled={loading}>Refresh</button>
+      <div className="admin-form-row"><Link className="admin-secondary-button" href="/admin/audit">Audit history</Link><button className="admin-secondary-button" type="button" onClick={() => void load()} disabled={loading}>Refresh</button></div>
     </div>
     {error && <p className="admin-error" role="alert">{error}</p>}
     {success && <p className="admin-success" role="status">{success}</p>}
