@@ -6,7 +6,7 @@ Repository: Parthiv-Binish/RAH-BY-RABENDA
 Audited base: main
 Base commit: f5193f7f797a8398354e9717b4fb94fc6acbc5dd (initial audit baseline)
 Audit evidence branch: audit/independent-security-quality-review
-Remediation PR: #88
+Remediation PR: #89 (merged)
 
 This is a repository-level static review plus verification of GitHub Actions and deployment evidence. At the time of the initial static audit, no production credentials, live customer data or production database were accessed. Subsequent lead verification on 10 December 2026 used read-only Neon queries to confirm migration/seed ledgers and aggregate schema/role counts; no credentials were exposed, no customer PII was read, and no production data was modified. Findings distinguish confirmed code/configuration facts from risks requiring runtime or deployment validation.
 
@@ -30,7 +30,7 @@ CI uses PostgreSQL 17 service, frozen pnpm lockfile, migrations and seeds before
 
 
 ### Production verification update — 10 December 2026
-- Neon production project: read-only verification found 28 applied migrations, 15 applied seed batches, 107 public application tables, 13 roles, 58 permissions and 4 departments.
+- Neon production project: read-only verification found 28 applied migrations, 15 applied seed batches, 107 public application tables, 13 roles, 62 permissions and 4 departments. The `data_retention_policies` table has 0 configured rows; `privacy_requests` and `consent_events` are both empty on this new database.
 - The warehouse manager has distinct `inventory.count.create`, `inventory.count.submit` and `inventory.count.approve` grants. A follow-up authorization PR (#80) added regression tests preventing `inventory.read` alone from creating or submitting counts.
 - The production Vercel deployment `dpl_DHisx9AvGiF2wgGyx8EGUTPTS4jk` reached READY after running migrations and seeds. The connected Vercel project has no configured API origin, and no public HTTP smoke test or production API runtime test has been verified.
 - The Neon `rah_app_runtime` role has read/write access to `public`, no membership in `neondb_owner`, and no usage on `app_private`; the direct owner connection is reserved for migrations/seeds. Neon Auth's default email/password sign-up and localhost access were disabled pending an approved identity-provider integration.
@@ -90,7 +90,7 @@ CI uses PostgreSQL 17 service, frozen pnpm lockfile, migrations and seeds before
 
 ## Not verified / blockers
 
-1. Original audit run 48493269448 identified 7 high, 3 moderate and 1 low advisory. PR #89 updates Fastify/Zod and the lockfile and adds a high-severity audit gate; final CI and residual moderate/low review remain pending.
+1. Original audit run 48493269448 identified 7 high, 3 moderate and 1 low advisory. PR #89 is merged and patched Fastify/Zod plus the vulnerable transitive package. Main CI run 48499670009 passed, including the high-severity dependency audit. The full dependency graph still reports 1 moderate and 1 low advisory; their exact package impact must be reviewed before declaring the dependency graph clean.
 2. Neon production schema, migration/seed ledgers, Vercel environment-variable metadata and Neon Auth settings were inspected. No external OIDC tenant/client credentials or production S3 bucket is configured; Render has no RAH API/worker/Redis service, and its blueprint plan is blocked by missing payment information. No custom production domain or public HTTP smoke test is verified.
 3. No authenticated browser session or production-like UI was available for end-to-end, accessibility, performance or penetration testing.
 4. Dependency remediation is merged in main and the full high-severity audit gate passes. One moderate and one low advisory remain to be reviewed; no clean bill of health is claimed.
