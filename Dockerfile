@@ -27,6 +27,8 @@ RUN pnpm install --prod --filter @rah/api --frozen-lockfile
 COPY --from=api-build /app/apps/api/dist ./apps/api/dist
 COPY --from=api-build /app/db ./db
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=4000
+RUN chown -R node:node /app
+USER node
 EXPOSE 4000
 CMD ["pnpm", "--filter", "@rah/api", "start"]
 
@@ -46,6 +48,8 @@ RUN pnpm install --prod --filter @rah/storefront --frozen-lockfile
 COPY --from=storefront-build /app/apps/storefront/.next ./apps/storefront/.next
 COPY --from=storefront-build /app/apps/storefront/next.config.ts ./apps/storefront/next.config.ts
 COPY --from=storefront-build /app/apps/storefront/tsconfig.json ./apps/storefront/tsconfig.json
-ENV NODE_ENV=production HOSTNAME=0.0.0.0 PORT=3000
+ENV NODE_ENV=production HOSTNAME=0.0.0.0 PORT=3000 NEXT_TELEMETRY_DISABLED=1
+RUN chown -R node:node /app
+USER node
 EXPOSE 3000
 CMD ["pnpm", "--filter", "@rah/storefront", "start"]
