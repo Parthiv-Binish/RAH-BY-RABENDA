@@ -8,6 +8,7 @@ type Variant = { id: string; sku: string; barcode?: string | null; variantName?:
 type Attribute = { id: string; code: string; label: string; dataType: string; appliesTo: string; required: boolean; filterable: boolean; variantDefining: boolean };
 type ImportPreview = { jobId: string; status: string; totalProducts: number; validProducts: number; invalidProducts: number; products: Array<{ productCode: string; firstCsvRow: number; errors: string[] }> };
 type Media = { id: string; altText: string; contentType: string; byteSize: number; uploadStatus: string; sortOrder: number };
+type ImportJob = { id: string; fileName: string; status: string; totalProducts: number; validProducts: number; invalidProducts: number; createdAt: string };
 
 async function api<T>(path: string, init?: RequestInit): Promise<{ response: Response; payload: Envelope<T> }> {
   const response = await fetch('/api/admin/catalogue/' + path, { cache: 'no-store', ...init });
@@ -34,10 +35,11 @@ export function CatalogueToolsClient() {
   const [attributeType, setAttributeType] = useState('TEXT');
   const [attributeTarget, setAttributeTarget] = useState('PRODUCT');
   const [attributeRequired, setAttributeRequired] = useState(false);
+  const [enumOptions, setEnumOptions] = useState('');
   const [attributeFilterable, setAttributeFilterable] = useState(false);
   const [csvFile, setCsvFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
-  const [importJobs, setImportJobs] = useState<Array<{ id: string; fileName: string; status: string; totalProducts: number; validProducts: number; invalidProducts: number; createdAt: string }>>([]);
+  const [importJobs, setImportJobs] = useState<ImportJob[]>([]);
 
   async function loadProducts() {
     const { response, payload } = await api<Product[]>('products?page=1&pageSize=100');
@@ -64,10 +66,10 @@ export function CatalogueToolsClient() {
   async function loadReferenceData() {
     const [attributeResult, jobsResult] = await Promise.all([
       api<Attribute[]>('attributes'),
-      api<typeof import('./catalogue-tools-client').never>('imports'),
+      api<ImportJob[]>('imports'),
     ]);
     if (attributeResult.response.ok) setAttributes(attributeResult.payload.data ?? []);
-    if (jobsResult.response.ok) setImportJobs((jobsResult.payload.data ?? []) as typeof importJobs);
+    if (jobsResult.response.ok) setImportJobs(jobsResult.payload.data ?? []);
   }
 
   useEffect(() => {
@@ -124,10 +126,10 @@ export function CatalogueToolsClient() {
     try {
       const { response, payload } = await api<Attribute>('attributes', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code: attributeCode.trim().toUpperCase(), label: attributeLabel.trim(), dataType: attributeType, appliesTo: attributeTarget, required: attributeRequired, filterable: attributeFilterable, variantDefining: false, values: [] }),
+        body: JSON.stringify({ code: attributeCode.trim().toUpperCase(), label: attributeLabel.trim(), dataType: attributeType, appliesTo: attributeTarget, required: attributeRequired, filterable: attributeFilterable, variantDefining: false, values: attributeType === 'ENUM' ? enumOptions.split(',').map((label) => ({ code: label.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '_'), label: label.trim() })).filter((item) => item.label) : [] }),
       });
       if (!response.ok) throw new Error(payload.error?.message ?? 'Attribute creation failed');
-      setAttributeCode(''); setAttributeLabel(''); setNotice('Attribute definition created and audited.');
+      setAttributeCode(''); setAttributeLabel(''); setEnumOptions(''); setNotice('Attribute definition created and audited.');
       await loadReferenceData();
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Attribute creation failed'); }
     finally { setBusy(false); }
@@ -241,6 +243,7 @@ export function CatalogueToolsClient() {
             <label>Value type<select value={attributeType} onChange={(event) => setAttributeType(event.target.value)}><option>TEXT</option><option>NUMBER</option><option>BOOLEAN</option><option>DATE</option><option>ENUM</option></select></label>
             <label>Applies to<select value={attributeTarget} onChange={(event) => setAttributeTarget(event.target.value)}><option>PRODUCT</option><option>VARIANT</option></select></label>
           </div>
+          {attributeType === 'ENUM' && <label>Options (comma separated)<input value={enumOptions} onChange={(event) => setEnumOptions(event.target.value)} placeholder="Cotton, Linen, Wool" required /></label>}
           <label><input type="checkbox" checked={attributeRequired} onChange={(event) => setAttributeRequired(event.target.checked)} /> Required</label>
           <label><input type="checkbox" checked={attributeFilterable} onChange={(event) => setAttributeFilterable(event.target.checked)} /> Filterable</label>
           <button className="admin-secondary-button" disabled={busy}>Create attribute definition</button>
