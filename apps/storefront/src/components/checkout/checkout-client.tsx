@@ -3,7 +3,7 @@
 import './checkout.css';
 
 import Link from 'next/link';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { readBag, writeBag, type BagItem } from '@/lib/storefront-storage';
 
 type Address = {
@@ -14,6 +14,26 @@ type Address = {
 type CartItem = { id: string; variantId: string; quantity: number; unitPriceMinor: number | string | null; productName: string; variantName: string };
 type ApiResult<T> = { data?: T; error?: { code?: string; message?: string } };
 const money = (minor: number) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(minor / 100);
+const pendingCheckoutStorageKey = 'rah.checkout.pending.v1';
+type CartSnapshot = { id: string | null; items: CartItem[]; subtotalMinor: number; currency: string };
+type PendingCheckout = { key: string; addressId: string; quote: Record<string, unknown>; cart: CartSnapshot; createdAt: number };
+function readPendingCheckout(): PendingCheckout | null {
+  try {
+    const raw = sessionStorage.getItem(pendingCheckoutStorageKey);
+    if (!raw) return null;
+    const value = JSON.parse(raw) as Partial<PendingCheckout>;
+    if (typeof value.key !== 'string' || typeof value.addressId !== 'string'
+      || !value.quote || typeof value.quote !== 'object' || !value.cart || typeof value.cart !== 'object'
+      || typeof value.createdAt !== 'number') return null;
+    return value as PendingCheckout;
+  } catch { return null; }
+}
+function writePendingCheckout(value: PendingCheckout): void {
+  try { sessionStorage.setItem(pendingCheckoutStorageKey, JSON.stringify(value)); } catch { /* In-memory retry protection remains available. */ }
+}
+function clearPendingCheckout(): void {
+  try { sessionStorage.removeItem(pendingCheckoutStorageKey); } catch { /* Ignore unavailable browser storage. */ }
+}
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
@@ -39,6 +59,7 @@ export function CheckoutClient() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [needsSignIn, setNeedsSignIn] = useState(false);
+  const pendingCheckoutRef = useRef<PendingCheckout | null>(null);
   const [notice, setNotice] = useState('');
 
   const subtotal = useMemo(() => cart?.items.reduce((sum, item) => sum + Number(item.unitPriceMinor ?? 0) * item.quantity, 0) ?? 0, [cart]);
@@ -47,7 +68,26 @@ export function CheckoutClient() {
     let active = true;
     async function load() {
       try {
-        let serverCart = await request<{ id: string | null; items: CartItem[]; subtotalMinor: number; currency: string }>('cart');
+        let serverCart = await request<CartSnapshot>('cart');
+        const saved = await request<Address[]>('addresses');
+        if (!active) return;
+        const pending = readPendingCheckout();
+        if (pending) {
+          // Reuse the exact quote, body and idempotency key after a lost response or page reload.
+          pendingCheckoutRef.current = pending;
+          setCart(pending.cart);
+          setAddresses(saved);
+          setAddressId(pending.addressId);
+          setQuote(pending.quote);
+          const preview = await request<Record<string, unknown>>('checkout/preflight', {
+            method: 'POST', body: JSON.stringify({ shippingAddressId: pending.addressId }),
+          });
+          if (active) {
+            setPreflight(preview);
+            setNotice('A previous order submission is awaiting confirmation. Retry Place Order to safely confirm its result, or refresh delivery totals to start a new checkout.');
+          }
+          return;
+        }
         // Import the browser bag only when the authenticated server cart is empty. Never add it twice.
         if (serverCart.items.length === 0) {
           const localBag: BagItem[] = readBag();
@@ -56,8 +96,6 @@ export function CheckoutClient() {
           }
           if (localBag.length) serverCart = await request('cart');
         }
-        const saved = await request<Address[]>('addresses');
-        if (!active) return;
         setCart(serverCart);
         setAddresses(saved);
         setAddressId(saved.find((item) => item.isDefaultShipping)?.id ?? saved[0]?.id ?? '');
@@ -77,6 +115,8 @@ export function CheckoutClient() {
   async function prepareCheckout() {
     if (!addressId) { setError('Choose a saved delivery address first.'); return; }
     setBusy(true); setError(''); setQuote(null); setPreflight(null);
+    pendingCheckoutRef.current = null;
+    clearPendingCheckout();
     try {
       const shipping = await request<Record<string, unknown>>('checkout/shipping/quote', {
         method: 'POST', body: JSON.stringify({ shippingAddressId: addressId, paymentMode: 'PREPAID' }),
@@ -96,12 +136,19 @@ export function CheckoutClient() {
     try {
       const quoteId = (quote as { id?: string }).id;
       if (!quoteId) throw new Error('Shipping quote did not return an identifier.');
-      const idempotencyKey = `web-checkout-${crypto.randomUUID()}`;
+      let pending = pendingCheckoutRef.current;
+      if (!pending || pending.addressId !== addressId || (pending.quote as { id?: string }).id !== quoteId) {
+        pending = { key: `web-checkout-${crypto.randomUUID()}`, addressId, quote, cart: cart!, createdAt: Date.now() };
+        pendingCheckoutRef.current = pending;
+        writePendingCheckout(pending);
+      }
       const order = await request<{ orderNumber?: string; id?: string }>('checkout/place-order', {
         method: 'POST',
-        headers: { 'Idempotency-Key': idempotencyKey },
-        body: JSON.stringify({ shippingAddressId: addressId, shippingQuoteId: quoteId }),
+        headers: { 'Idempotency-Key': pending.key },
+        body: JSON.stringify({ shippingAddressId: pending.addressId, shippingQuoteId: quoteId }),
       });
+      pendingCheckoutRef.current = null;
+      clearPendingCheckout();
       writeBag([]);
       setNotice(`Order placed successfully${order.orderNumber ? ` — ${order.orderNumber}` : ''}. Payment remains unavailable until the business enables a provider.`);
       setCart({ id: null, items: [], subtotalMinor: 0, currency: 'INR' });
@@ -122,7 +169,7 @@ export function CheckoutClient() {
       <div className="checkout-panel">
         <h2>Delivery address</h2>
         {addresses.length ? <fieldset className="checkout-addresses"><legend className="sr-only">Choose a delivery address</legend>{addresses.map((address) => <label key={address.id} className="checkout-address">
-          <input type="radio" name="shipping-address" value={address.id} checked={addressId === address.id} onChange={() => { setAddressId(address.id); setQuote(null); setPreflight(null); }} />
+          <input type="radio" name="shipping-address" value={address.id} checked={addressId === address.id} onChange={() => { setAddressId(address.id); setQuote(null); setPreflight(null); pendingCheckoutRef.current = null; clearPendingCheckout(); }} />
           <span><strong>{address.recipientName}</strong><br />{address.line1}{address.line2 ? `, ${address.line2}` : ''}<br />{address.postOffice}, {address.city}, {address.district}, {address.state} — {address.postalCode}<br />{address.phone}</span>
         </label>)}</fieldset> : <p>No saved addresses are available. <Link href="/account/addresses">Add a delivery address</Link> before checkout can proceed.</p>}
         <button className="primary-link" type="button" onClick={prepareCheckout} disabled={busy || !addressId}>{busy ? 'CHECKING…' : 'CHECK DELIVERY & TOTALS'}</button>
