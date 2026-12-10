@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ProductListing } from '@/components/product-listing';
 
-type Product = { id: string; slug: string; name: string; brand: string | null; priceMinor: number | string | null; lowestPrior30DaysMinor: number | string | null; categories: { name: string; slug: string }[] };
+type Product = { id: string; slug: string; name: string; brand: string | null; priceMinor: number | string | null; lowestPrior30DaysMinor: number | string | null; categories: { name: string; slug: string }[]; media?: { url: string | null; altText: string }[] };
 type ListingResponse = { data: Product[]; page: { limit: number; nextCursor: string | null } };
 const departments: Record<string, string> = { men: 'Men', women: 'Women', kids: 'Kids', lifestyle: 'Lifestyle' };
 
