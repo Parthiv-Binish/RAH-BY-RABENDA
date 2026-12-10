@@ -42,6 +42,7 @@ def idempotency_db():
         response_json TEXT,
         created_at INTEGER NOT NULL
     )""")
+    connection.execute("DELETE FROM notification_sends WHERE created_at < ?", (int(time.time()) - 30 * 24 * 60 * 60,))
     try:
         yield connection
         connection.commit()
