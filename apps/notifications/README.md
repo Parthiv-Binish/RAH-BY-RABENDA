@@ -12,7 +12,7 @@ The Compose service uses the documented `openwa/wa-automate` Easy API image. It 
 
 On first deployment, inspect the OpenWA container logs on the VPS and scan its QR code using WhatsApp > Linked devices. Wait until `/health` reports both `connected: true` and `session.ready: true`. The bridge health endpoint reports configuration only; it does not assert that the WhatsApp session is linked.
 
-OpenWA is unofficial WhatsApp Web automation. It may disconnect or be restricted by WhatsApp. Keep transactional email available as a separate channel and do not represent an accepted API send as a delivery/read receipt.
+OpenWA is unofficial WhatsApp Web automation. It may disconnect or be restricted by WhatsApp. The OpenWA send guide also notes that starting a chat with a number that has never messaged the linked account may require a Restricted or Premium license; verify this requirement before relying on outbound first-contact OTPs or order messages. Keep transactional email available as a separate channel and do not represent an accepted API send as a delivery/read receipt. Budget roughly 700 MB–1 GB RAM for the WhatsApp session container.
 
 ## Internal endpoints
 
