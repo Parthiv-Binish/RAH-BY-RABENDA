@@ -128,6 +128,20 @@ export function OperationsCustomerCareClient() {
       await openReturn(returnCase.returnRequestId);
     });
   }
+  function updateInspectionItem(returnItemId: string, patch: Partial<InspectionDraft>) {
+    setInspection((current) => {
+      const previous = current[returnItemId] ?? { result: '', disposition: '', conditionNotes: '' };
+      return {
+        ...current,
+        [returnItemId]: {
+          result: patch.result ?? previous.result,
+          disposition: patch.disposition ?? previous.disposition,
+          conditionNotes: patch.conditionNotes ?? previous.conditionNotes,
+        },
+      };
+    });
+  }
+
   async function decideCancellation(requestId: string, decision: 'APPROVE' | 'REJECT') {
     await action(async () => {
       await sendData('/api/admin/operations/orders/cancellations/' + requestId + '/decision', 'POST', { decision, resolutionNote: decisionNote });
@@ -154,9 +168,9 @@ export function OperationsCustomerCareClient() {
       {returnCase.status === 'REQUESTED' && <div><label>Decision note<input minLength={3} maxLength={500} value={decisionNote} onChange={(event) => setDecisionNote(event.target.value)} /></label><div className="admin-actions"><button className="admin-primary-button" type="button" disabled={busy || decisionNote.trim().length < 3} onClick={() => void decideReturn('APPROVE')}>Approve return</button><button className="admin-secondary-button" type="button" disabled={busy || decisionNote.trim().length < 3} onClick={() => void decideReturn('REJECT')}>Reject return</button></div></div>}
       {returnCase.status === 'APPROVED' && <button className="admin-primary-button" type="button" disabled={busy} onClick={() => void receiveReturn()}>Mark package received</button>}
       {returnCase.status === 'RECEIVED' && <form onSubmit={inspectReturn}><h4>Item inspection</h4>{returnCase.items.map((item) => <fieldset key={item.returnItemId}><legend>{item.productName} · {item.sku} × {item.quantity}</legend>
-        <label>Inspection result<select required value={inspection[item.returnItemId]?.result ?? ''} onChange={(event) => setInspection({ ...inspection, [item.returnItemId]: { ...(inspection[item.returnItemId] ?? { result: '', disposition: '', conditionNotes: '' }), result: event.target.value as InspectionDraft['result'] } })}><option value="">Choose result</option><option value="PASS">Pass</option><option value="FAIL">Fail</option><option value="CONDITIONAL">Conditional</option></select></label>
-        <label>Disposition<select required value={inspection[item.returnItemId]?.disposition ?? ''} onChange={(event) => setInspection({ ...inspection, [item.returnItemId]: { ...(inspection[item.returnItemId] ?? { result: '', disposition: '', conditionNotes: '' }), disposition: event.target.value as InspectionDraft['disposition'] } })}><option value="">Choose disposition</option><option value="RESTOCK">Restock</option><option value="QUARANTINE">Quarantine</option><option value="REPAIR">Repair</option><option value="WRITE_OFF">Write off</option></select></label>
-        <label>Condition notes<input maxLength={500} value={inspection[item.returnItemId]?.conditionNotes ?? ''} onChange={(event) => setInspection({ ...inspection, [item.returnItemId]: { ...(inspection[item.returnItemId] ?? { result: '', disposition: '', conditionNotes: '' }), conditionNotes: event.target.value } })} /></label>
+        <label>Inspection result<select required value={inspection[item.returnItemId]?.result ?? ''} onChange={(event) => updateInspectionItem(item.returnItemId, { result: event.target.value as InspectionDraft['result'] })}><option value="">Choose result</option><option value="PASS">Pass</option><option value="FAIL">Fail</option><option value="CONDITIONAL">Conditional</option></select></label>
+        <label>Disposition<select required value={inspection[item.returnItemId]?.disposition ?? ''} onChange={(event) => updateInspectionItem(item.returnItemId, { disposition: event.target.value as InspectionDraft['disposition'] })}><option value="">Choose disposition</option><option value="RESTOCK">Restock</option><option value="QUARANTINE">Quarantine</option><option value="REPAIR">Repair</option><option value="WRITE_OFF">Write off</option></select></label>
+        <label>Condition notes<input maxLength={500} value={inspection[item.returnItemId]?.conditionNotes ?? ''} onChange={(event) => updateInspectionItem(item.returnItemId, { conditionNotes: event.target.value })} /></label>
       </fieldset>)}<button className="admin-primary-button" type="submit" disabled={busy}>Submit inspection</button></form>}
     </section>}
     <p className="admin-hint">Refunds remain separate from return inspection and require payment-provider reconciliation. Cancellation approvals may remain pending if a captured payment needs a refund. No courier provider is connected.</p>
