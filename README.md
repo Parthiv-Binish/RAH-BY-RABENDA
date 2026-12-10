@@ -10,16 +10,16 @@ Project documentation and implementation for the RAH BY RABENDA digital commerce
 
 | Measure | Current status | Meaning |
 |---|---:|---|
-| Documented implementation phases | 33 / 33 | Phases 0–32 have status notes in the implementation roadmap. |
-| Explicitly completed and CI-validated phase milestones | 9 / 33 (27%) | Phases 12, 13, 18–23 and 28 are described as implemented/verified in the roadmap. This is a phase-count metric, not a claim that 27% of all product work is finished. |
-| Partially implemented / awaiting verification | 24 / 33 | Remaining phases have open implementation, integration, evidence or validation work. |
+| Documented implementation phases | 34 / 34 | Phases 0–33 have status notes in the implementation roadmap. |
+| Explicitly completed and CI-validated phase milestones | 9 / 34 (26%) | Phases 12, 13, 18–23 and 28 are described as implemented/verified in the roadmap. This is a phase-count metric, not a claim that 27% of all product work is finished. |
+| Partially implemented / awaiting verification | 25 / 34 | Remaining phases have open implementation, integration, evidence or validation work. |
 | Production release gates | 0 confirmed closed | The release checklist still records external and operational blockers; no production-readiness claim is made. |
 
 ### Workstream progress
 
 | Workstream | Status | Completed evidence | Remaining work |
 |---|---|---|---|
-| Foundation and CI | 🟢 Main CI verified | Main HEAD `619e91176bcfe42161e24488a834f31ff2603d1a` passed frozen install, PostgreSQL migrations/seeds (including idempotent/concurrent reruns), lint, typecheck, tests and production build in [CI run 48498863380](https://github.com/Parthiv-Binish/RAH-BY-RABENDA/actions/runs/48498863380). | Re-run after remaining integrations; add browser E2E, accessibility and deployed-environment verification. |
+| Foundation and CI | 🟢 Main CI verified | Main application commit `619e91176bcfe42161e24488a834f31ff2603d1a` passed frozen install, PostgreSQL migrations/seeds (including idempotent/concurrent reruns), lint, typecheck, tests and production build in [CI run 48498863380](https://github.com/Parthiv-Binish/RAH-BY-RABENDA/actions/runs/48498863380). | Re-run after remaining integrations; add browser E2E, accessibility and deployed-environment verification. |
 | Identity and access | 🟡 In progress | OIDC verifier, scoped authorization, RBAC schema and tests documented. | Configure real production IdP, staff MFA and run live authorization/session tests. |
 | Neon database | 🟢 Production Neon branch provisioned | Existing Neon project `rah-by-rabenda` in AWS Singapore, PostgreSQL 18.7. Production branch has 28 checksum-tracked migrations and 15 reference seeds recorded. A least-privilege `rah_app_runtime` role is used for pooled application traffic; direct owner credentials are reserved for migration/seed jobs. | Verify live API connectivity, backup/PITR policy and restore drill; monitor production role grants and connection-pool limits. |
 | Catalogue and admin | 🟡 Core editor on main; extended workspace not integrated | Product/variant authoring, pricing approval, attributes, CSV foundations and catalogue UI are present on main. | Additional category/media authoring work remains on a divergent unmerged branch; reconcile against current main, add media previews/audit history, configure object storage/CDN and complete staff UAT. |
@@ -34,9 +34,9 @@ Project documentation and implementation for the RAH BY RABENDA digital commerce
 
 Each `█` represents one phase milestone explicitly described as implemented and CI-validated in the roadmap; `░` represents a phase not yet recorded as fully complete.
 
-`Completed: 9 / 33 (27%)`
+`Completed: 9 / 34 (26%)`
 
-`█████████░░░░░░░░░░░░░░░░░░░░`
+`█████████░░░░░░░░░░░░░░░░░░░░░░░░░`
 
 Completed phase milestones: **12, 13, 18, 19, 20, 21, 22, 23, 28**. See the [phase-by-phase implementation record](docs/production-blueprint/13-implementation/README.md) for the scope and caveats of every phase.
 
@@ -44,7 +44,7 @@ Completed phase milestones: **12, 13, 18, 19, 20, 21, 22, 23, 28**. See the [pha
 
 | Gate | Status | Evidence / next action |
 |---|---|---|
-| Main-branch CI baseline | 🟢 Passed on current main | [CI run 48498863380](https://github.com/Parthiv-Binish/RAH-BY-RABENDA/actions/runs/48498863380) passed on `619e91176bcfe42161e24488a834f31ff2603d1a`, including migrations/seeds, idempotency/concurrency, lint, typecheck, tests and build. | Re-run after further security/admin integrations. |
+| Main-branch CI baseline | 🟢 Passed on latest verified application commit | [CI run 48498863380](https://github.com/Parthiv-Binish/RAH-BY-RABENDA/actions/runs/48498863380) passed on application commit `619e91176bcfe42161e24488a834f31ff2603d1a` (followed by a README-only update), including migrations/seeds, idempotency/concurrency, lint, typecheck, tests and build. | Re-run after further security/admin integrations. |
 | Catalogue editor integration | 🟢 Merged and CI-validated | PR #66 merged; its CI run [48491243282](https://github.com/Parthiv-Binish/RAH-BY-RABENDA/actions/runs/48491243282) passed. | Extended PR #71 remains draft/conflicted and needs reconciliation against the integrated main branch. |
 | Full integrated lint/typecheck/tests/build | 🟢 Passed on current main | CI run [48498863380](https://github.com/Parthiv-Binish/RAH-BY-RABENDA/actions/runs/48498863380) passed all required checks on main commit `619e91176bcfe42161e24488a834f31ff2603d1a`. | Re-run after remaining merges; dependency remediation and security audit still need to pass. |
 | Production storefront deployment | 🟢 READY | Vercel production deployment is READY at [rah-by-rabenda.vercel.app](https://rah-by-rabenda.vercel.app). This confirms the storefront build/deploy only, not API or checkout readiness. | Complete backend, identity, catalogue, security, compliance and operational release gates before accepting live orders. |
