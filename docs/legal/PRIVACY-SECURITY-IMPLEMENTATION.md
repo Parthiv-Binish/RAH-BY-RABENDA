@@ -149,7 +149,7 @@ This section records implementation evidence in the application repository; it i
 - Customer cookie preferences are stored as append-only server receipts keyed by a SHA-256 hash of a random first-party visitor identifier. The API can restore the latest receipt; the storefront keeps optional categories disabled unless a version-matched preference is found.
 - Purpose- and channel-specific account consent is recorded separately in `consent_events` (marketing email/SMS/WhatsApp, analytics and personalization), with grant/deny/withdrawal decisions and notice version.
 - Authenticated customers can submit and view privacy request cases for access, correction, erasure, consent withdrawal, grievance and nomination. Request creation and the initial event are transactional.
-- Staff have a read-only privacy case queue and event-history view. It is protected by OIDC/MFA/RBAC through the existing support-ticket read permission because a dedicated privacy permission has not yet been provisioned. Split this into least-privilege privacy-specific permissions before production.
+- Staff have a read-only privacy case queue and event-history view. It is protected by OIDC/MFA/RBAC using the dedicated `privacy.request.read` permission. The seed currently grants privacy read/manage permissions to `PLATFORM_ADMIN`; no broad support-agent grant is added. Staff assignment, verification and resolution actions are not yet exposed.
 - The storefront now exposes a privacy request centre and the staff workspace links to the privacy case view.
 - Existing support ticket workflows provide grievance intake, acknowledgement, response, status history and audit logging; staff actions use the existing support permissions and audit log.
 - Added automated API tests for cookie receipt retrieval, hash-only visitor lookup, invalid preference payloads and unauthenticated customer/staff request access.
@@ -158,7 +158,7 @@ This section records implementation evidence in the application repository; it i
 
 - No customer erasure/correction execution worker, processor propagation, legal-hold mechanism or approved data-category retention schedule is implemented by this change.
 - No automatic deletion of customer accounts, orders, invoices, support messages or consent evidence is enabled. Existing idempotency and product-media cleanup jobs are separate operational retention controls, not a complete personal-data retention program.
-- No privacy-case staff mutation/assignment/resolution API is exposed yet; the staff privacy view is intentionally read-only until lifecycle/status constraints and privacy-specific permissions are confirmed from the database schema.
+- No privacy-case staff mutation/assignment/resolution API is exposed yet; the staff privacy view is intentionally read-only pending an approved case-handling procedure and tested lifecycle transitions.
 - The cookie preference service does not itself load or gate any analytics/advertising scripts. Optional trackers must remain absent/disabled until a production tracker inventory and a tested tag/script consent gate exist.
 - The customer consent API is available but outbound email/SMS/WhatsApp campaign systems are not connected to withdrawal propagation.
 - No production cookie scan, vendor/processor audit, deletion dry run, backup expiry test, CERT-In tabletop, penetration test or legal/tax review was run here.
