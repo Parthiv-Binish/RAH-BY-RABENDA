@@ -21,6 +21,7 @@ export const adjustmentSchema = z.strictObject({
   idempotencyKey: z.string().trim().min(16).max(160),
 });
 export const transferSchema = z.strictObject({
+  idempotencyKey: z.string().trim().min(16).max(160),
   sourceWarehouseId: z.string().uuid(),
   destinationWarehouseId: z.string().uuid(),
   reason: z.string().trim().min(3).max(500),
@@ -32,6 +33,7 @@ export const receiveTransferSchema = z.strictObject({
   reason: z.string().trim().min(3).max(500),
 });
 export const countCreateSchema = z.strictObject({
+  idempotencyKey: z.string().trim().min(16).max(160),
   warehouseId: z.string().uuid(),
   variantIds: z.array(z.string().uuid()).min(1).max(500),
 });
@@ -129,11 +131,15 @@ export const operationsAdminRoutes: FastifyPluginAsync<Options> = async (app, { 
     const client=await database.connect();
     try {
       await client.query('BEGIN');
+      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',[parsed.data.idempotencyKey]);
+      const transferHash=createHash('sha256').update(JSON.stringify({sourceWarehouseId:parsed.data.sourceWarehouseId,destinationWarehouseId:parsed.data.destinationWarehouseId,reason:parsed.data.reason,items:[...grouped].sort(([a],[b])=>a.localeCompare(b))})).digest('hex');
+      const previous=await client.query<{id:string;transfer_number:string;request_hash:string}>('SELECT id,transfer_number,request_hash FROM public.stock_transfers WHERE idempotency_key=$1',[parsed.data.idempotencyKey]);
+      if(previous.rows[0]){await client.query('COMMIT');if(previous.rows[0].request_hash!==transferHash)return reply.code(409).send({error:{code:'IDEMPOTENCY_CONFLICT',message:'Idempotency key was already used for a different transfer'}});return reply.send({data:{transferId:previous.rows[0].id,transferNumber:previous.rows[0].transfer_number,status:'DRAFT',replayed:true}});}
       const transferNumber=`TR-${new Date().toISOString().slice(0,10).replaceAll('-','')}-${randomUUID().slice(0,8).toUpperCase()}`;
       const transfer=await client.query<{id:string}>(
-        `INSERT INTO public.stock_transfers (transfer_number,source_warehouse_id,destination_warehouse_id,status,requested_by)
-         VALUES ($1,$2,$3,'DRAFT',$4) RETURNING id`,
-        [transferNumber,parsed.data.sourceWarehouseId,parsed.data.destinationWarehouseId,actorId]);
+        `INSERT INTO public.stock_transfers (transfer_number,source_warehouse_id,destination_warehouse_id,status,requested_by,idempotency_key,request_hash)
+         VALUES ($1,$2,$3,'DRAFT',$4,$5,$6) RETURNING id`,
+        [transferNumber,parsed.data.sourceWarehouseId,parsed.data.destinationWarehouseId,actorId,parsed.data.idempotencyKey,transferHash]);
       for (const [variantId,quantity] of grouped) await client.query(
         'INSERT INTO public.stock_transfer_items (transfer_id,variant_id,quantity) VALUES ($1,$2,$3)',
         [transfer.rows[0]?.id,variantId,quantity]);
@@ -231,8 +237,12 @@ export const operationsAdminRoutes: FastifyPluginAsync<Options> = async (app, { 
     const client=await database.connect();
     try{
       await client.query('BEGIN');
+      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',[parsed.data.idempotencyKey]);
+      const countHash=createHash('sha256').update(JSON.stringify({warehouseId:parsed.data.warehouseId,variantIds:[...new Set(parsed.data.variantIds)].sort()})).digest('hex');
+      const previous=await client.query<{id:string;count_number:string;request_hash:string}>('SELECT id,count_number,request_hash FROM public.stock_counts WHERE idempotency_key=$1',[parsed.data.idempotencyKey]);
+      if(previous.rows[0]){await client.query('COMMIT');if(previous.rows[0].request_hash!==countHash)return reply.code(409).send({error:{code:'IDEMPOTENCY_CONFLICT',message:'Idempotency key was already used for a different cycle count'}});return reply.send({data:{countId:previous.rows[0].id,countNumber:previous.rows[0].count_number,status:'IN_PROGRESS',replayed:true}});}
       const countNumber=`CC-${new Date().toISOString().slice(0,10).replaceAll('-','')}-${randomUUID().slice(0,8).toUpperCase()}`;
-      const count=await client.query<{id:string}>("INSERT INTO public.stock_counts (warehouse_id,count_number,status) VALUES ($1,$2,'IN_PROGRESS') RETURNING id",[parsed.data.warehouseId,countNumber]);
+      const count=await client.query<{id:string}>("INSERT INTO public.stock_counts (warehouse_id,count_number,status,idempotency_key,request_hash) VALUES ($1,$2,'IN_PROGRESS',$3,$4) RETURNING id",[parsed.data.warehouseId,countNumber,parsed.data.idempotencyKey,countHash]);
       const ids=[...new Set(parsed.data.variantIds)];
       for(const variantId of ids){
         const snap=await client.query<{on_hand_qty:number;version:number}>('SELECT on_hand_qty,version FROM public.stock_balances WHERE warehouse_id=$1 AND variant_id=$2 FOR UPDATE',[parsed.data.warehouseId,variantId]);
@@ -284,11 +294,11 @@ export const operationsAdminRoutes: FastifyPluginAsync<Options> = async (app, { 
         const items=await client.query<{variant_id:string;system_qty:number;counted_qty:number;reason_code:string|null;snapshot_version:number}>('SELECT variant_id,system_qty,counted_qty,reason_code,snapshot_version FROM public.stock_count_items WHERE stock_count_id=$1 ORDER BY variant_id',[id.data]);
         if(items.rows.some(x=>x.counted_qty===null)){await client.query('ROLLBACK');return reply.code(409).send({error:{code:'COUNT_INCOMPLETE',message:'All count lines must have a physical quantity'}});}
         for(const item of items.rows){
-          const delta=Number(item.counted_qty)-Number(item.system_qty);if(delta===0)continue;
-          if(!item.reason_code){await client.query('ROLLBACK');return reply.code(409).send({error:{code:'COUNT_VARIANCE_REASON_REQUIRED',message:'Every stock variance requires an explicit reason before approval'}});}
+          const delta=Number(item.counted_qty)-Number(item.system_qty);if(!item.reason_code && Number(item.counted_qty)!==Number(item.system_qty)){await client.query('ROLLBACK');return reply.code(409).send({error:{code:'COUNT_VARIANCE_REASON_REQUIRED',message:'Every stock variance requires an explicit reason before approval'}});}
           const balance=await client.query('SELECT on_hand_qty,reserved_qty,blocked_qty,version FROM public.stock_balances WHERE variant_id=$1 AND warehouse_id=$2 FOR UPDATE',[item.variant_id,count.rows[0].warehouse_id]);
           const current=balance.rows[0];
-          if(!current||Number(current.version)!==Number(item.snapshot_version)||Number(current.on_hand_qty)+delta<Number(current.reserved_qty)+Number(current.blocked_qty)){await client.query('ROLLBACK');return reply.code(409).send({error:{code:'COUNT_VARIANCE_CONFLICT',message:'Count variance conflicts with reservations or blocked stock; reconcile before approval'}});}
+          if(!current||Number(current.version)!==Number(item.snapshot_version)||Number(current.on_hand_qty)+delta<Number(current.reserved_qty)+Number(current.blocked_qty)){await client.query('ROLLBACK');return reply.code(409).send({error:{code:'COUNT_VARIANCE_CONFLICT',message:'Count snapshot is stale or conflicts with reservations/blocked stock; recount before approval'}});}
+          if(delta===0)continue;
           await client.query('UPDATE public.stock_balances SET on_hand_qty=on_hand_qty+$1,version=version+1,updated_at=now() WHERE variant_id=$2 AND warehouse_id=$3',[delta,item.variant_id,count.rows[0].warehouse_id]);
           await client.query(
             `INSERT INTO public.stock_ledger (variant_id,warehouse_id,movement_type,quantity_delta,reference_type,reference_id,idempotency_key,reason_code,actor_id)
@@ -316,7 +326,7 @@ export const operationsAdminRoutes: FastifyPluginAsync<Options> = async (app, { 
   app.post('/purchase-orders', {preHandler:requirePermission(database,'procurement.purchase_order.write',globalScope)}, async(request,reply)=>{
     if(!database||!request.identity)return reply.code(503).send({error:{code:'PROCUREMENT_UNAVAILABLE',message:'Purchase orders are unavailable'}});
     const schema=z.strictObject({
-      supplierId:uuid,warehouseId:uuid,expectedAt:z.string().datetime().optional(),
+      idempotencyKey:z.string().trim().min(16).max(160),supplierId:uuid,warehouseId:uuid,expectedAt:z.string().datetime().optional(),
       items:z.array(z.strictObject({variantId:uuid,quantity:z.number().int().min(1).max(100000),unitCostMinor:z.number().int().min(0).max(1000000000),taxMinor:z.number().int().min(0).max(1000000000)})).min(1).max(200),
     });
     const parsed=schema.safeParse(request.body);
@@ -339,9 +349,9 @@ export const operationsAdminRoutes: FastifyPluginAsync<Options> = async (app, { 
       if(!supplier.rows[0]||!warehouse.rows[0]){await client.query('ROLLBACK');return reply.code(400).send({error:{code:'INVALID_SUPPLIER_OR_WAREHOUSE',message:'Select an active supplier and warehouse'}});}
       const poNumber=`PO-${new Date().toISOString().slice(0,10).replaceAll('-','')}-${randomUUID().slice(0,8).toUpperCase()}`;
       const po=await client.query<{id:string}>(`INSERT INTO public.purchase_orders
-        (po_number,supplier_id,warehouse_id,status,expected_at,created_by,subtotal_minor,tax_minor,total_minor)
-        VALUES ($1,$2,$3,'PENDING_APPROVAL',$4,$5,$6,$7,$8) RETURNING id`,
-        [poNumber,parsed.data.supplierId,parsed.data.warehouseId,parsed.data.expectedAt??null,actorId,subtotal,tax,subtotal+tax]);
+        (po_number,supplier_id,warehouse_id,status,expected_at,created_by,subtotal_minor,tax_minor,total_minor,idempotency_key,request_hash)
+        VALUES ($1,$2,$3,'PENDING_APPROVAL',$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+        [poNumber,parsed.data.supplierId,parsed.data.warehouseId,parsed.data.expectedAt??null,actorId,subtotal,tax,subtotal+tax,parsed.data.idempotencyKey,createHash('sha256').update(JSON.stringify({supplierId:parsed.data.supplierId,warehouseId:parsed.data.warehouseId,expectedAt:parsed.data.expectedAt??null,items:[...grouped].sort(([a],[b])=>a.localeCompare(b))})).digest('hex')]);
       for(const [variantId,line] of grouped)await client.query(
         'INSERT INTO public.purchase_order_items (purchase_order_id,variant_id,ordered_qty,unit_cost_minor,tax_minor) VALUES ($1,$2,$3,$4,$5)',
         [po.rows[0]?.id,variantId,line.quantity,line.unitCostMinor,line.taxMinor]);
