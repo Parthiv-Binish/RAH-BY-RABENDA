@@ -5,8 +5,8 @@ dotenv.config({ path: resolve(process.cwd(), '../../.env') });
 
 export interface DatabaseEnvironment {
   NODE_ENV: string;
-  DATABASE_URL?: string;
-  DATABASE_URL_UNPOOLED?: string;
+  DATABASE_URL?: string | undefined;
+  DATABASE_URL_UNPOOLED?: string | undefined;
   DATABASE_SSL: boolean;
 }
 
