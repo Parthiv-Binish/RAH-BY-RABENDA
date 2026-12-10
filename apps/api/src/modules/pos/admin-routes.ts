@@ -1,0 +1,157 @@
+import type { FastifyPluginAsync } from 'fastify';
+import type { Pool, PoolClient } from 'pg';
+import { z } from 'zod';
+import { requirePermission } from '../access/guards.js';
+
+type Options = { database: Pool | null };
+const storeIdSchema = z.string().uuid();
+const querySchema = z.object({ storeId: z.string().uuid() });
+export const openPosSessionSchema = z.strictObject({
+  storeId: z.string().uuid(),
+  terminalId: z.string().uuid(),
+  openingCashMinor: z.number().int().min(0).max(1_000_000_000_000),
+});
+export const closePosSessionSchema = z.strictObject({
+  storeId: z.string().uuid(),
+  countedCashMinor: z.number().int().min(0).max(1_000_000_000_000),
+  varianceReason: z.string().trim().min(10).max(500).optional(),
+});
+const storeScope = (request: { body?: unknown; query?: unknown }) => {
+  const body = request.body as { storeId?: string } | undefined;
+  const query = request.query as { storeId?: string } | undefined;
+  const id = body?.storeId ?? query?.storeId;
+  return id && storeIdSchema.safeParse(id).success ? { type: 'STORE' as const, id } : { type: 'GLOBAL' as const };
+};
+
+async function staffActor(client: PoolClient, identity: { issuer: string; subject: string }): Promise<string | null> {
+  const result = await client.query<{ id: string }>(
+    "SELECT id FROM public.app_users WHERE auth_issuer=$1 AND auth_subject=$2 AND user_type='STAFF' AND status='ACTIVE' FOR SHARE",
+    [identity.issuer, identity.subject],
+  );
+  return result.rows[0]?.id ?? null;
+}
+
+export const posAdminRoutes: FastifyPluginAsync<Options> = async (app, { database }) => {
+  app.get('/terminals', { preHandler: requirePermission(database, 'pos.session.open', storeScope) }, async (request, reply) => {
+    if (!database) return reply.code(503).send({ error: { code: 'POS_UNAVAILABLE', message: 'POS terminals are unavailable' } });
+    const parsed = querySchema.safeParse(request.query);
+    if (!parsed.success) return reply.code(400).send({ error: { code: 'VALIDATION_ERROR', message: 'A valid store ID is required' } });
+    const result = await database.query(
+      'SELECT id, store_id AS "storeId", terminal_code AS "terminalCode", name FROM public.pos_terminals WHERE store_id=$1 AND active=true ORDER BY terminal_code',
+      [parsed.data.storeId],
+    );
+    return reply.send({ data: result.rows });
+  });
+
+  app.get('/sessions/current', { preHandler: requirePermission(database, 'pos.session.open', storeScope) }, async (request, reply) => {
+    if (!database) return reply.code(503).send({ error: { code: 'POS_UNAVAILABLE', message: 'POS sessions are unavailable' } });
+    const parsed = querySchema.safeParse(request.query);
+    if (!parsed.success) return reply.code(400).send({ error: { code: 'VALIDATION_ERROR', message: 'A valid store ID is required' } });
+    const result = await database.query(
+      `SELECT ps.id, ps.terminal_id AS "terminalId", pt.terminal_code AS "terminalCode",
+        ps.status, ps.opening_cash_minor::text AS "openingCashMinor",
+        ps.expected_cash_minor::text AS "expectedCashMinor", ps.opened_at AS "openedAt"
+       FROM public.pos_sessions ps JOIN public.pos_terminals pt ON pt.id=ps.terminal_id
+       WHERE pt.store_id=$1 AND ps.status IN ('OPEN','RECONCILIATION_REQUIRED')
+       ORDER BY ps.opened_at DESC LIMIT 50`,
+      [parsed.data.storeId],
+    );
+    return reply.send({ data: result.rows });
+  });
+
+  app.post('/sessions/open', { preHandler: requirePermission(database, 'pos.session.open', storeScope) }, async (request, reply) => {
+    if (!database || !request.identity) return reply.code(503).send({ error: { code: 'POS_UNAVAILABLE', message: 'POS session opening is unavailable' } });
+    const parsed = openPosSessionSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: { code: 'VALIDATION_ERROR', message: 'Invalid POS opening float' } });
+    const client = await database.connect();
+    try {
+      await client.query('BEGIN');
+      const actorId = await staffActor(client, request.identity);
+      if (!actorId) { await client.query('ROLLBACK'); return reply.code(403).send({ error: { code: 'STAFF_NOT_PROVISIONED', message: 'Staff account is not provisioned' } }); }
+      const terminal = await client.query(
+        'SELECT id FROM public.pos_terminals WHERE id=$1 AND store_id=$2 AND active=true FOR SHARE',
+        [parsed.data.terminalId, parsed.data.storeId],
+      );
+      if (!terminal.rows[0]) { await client.query('ROLLBACK'); return reply.code(404).send({ error: { code: 'POS_TERMINAL_NOT_FOUND', message: 'Active terminal was not found in this store' } }); }
+      const inserted = await client.query<{ id: string }>(
+        "INSERT INTO public.pos_sessions (terminal_id,cashier_id,status,opening_cash_minor) VALUES ($1,$2,'OPEN',$3) RETURNING id",
+        [parsed.data.terminalId,actorId,parsed.data.openingCashMinor],
+      );
+      const sessionId = inserted.rows[0]?.id;
+      if (!sessionId) throw new Error('POS session insert returned no id');
+      await client.query(
+        "INSERT INTO public.pos_cash_movements (session_id,movement_type,amount_minor,reason,created_by) VALUES ($1,'OPENING',$2,'Opening cash float',$3)",
+        [sessionId,parsed.data.openingCashMinor,actorId],
+      );
+      await client.query(
+        "INSERT INTO public.audit_logs (actor_id,action,entity_type,entity_id,after_json,reason,correlation_id) VALUES ($1,'POS_SESSION_OPENED','POS_SESSION',$2,$3::jsonb,'Cashier session opened',$4)",
+        [actorId,sessionId,JSON.stringify({terminalId:parsed.data.terminalId,storeId:parsed.data.storeId,openingCashMinor:parsed.data.openingCashMinor}),request.id],
+      );
+      await client.query('COMMIT');
+      return reply.code(201).send({ data: { sessionId, status: 'OPEN' } });
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      if ((error as { code?: string }).code === '23505') return reply.code(409).send({ error: { code: 'POS_SESSION_ALREADY_OPEN', message: 'This terminal already has an open session' } });
+      request.log.error({ err: error }, 'POS session opening failed');
+      return reply.code(500).send({ error: { code: 'POS_SESSION_OPEN_FAILED', message: 'Could not open POS session' } });
+    } finally { client.release(); }
+  });
+
+  app.post<{ Params: { sessionId: string } }>('/sessions/:sessionId/close', {
+    preHandler: requirePermission(database, 'pos.session.close', storeScope),
+  }, async (request, reply) => {
+    if (!database || !request.identity) return reply.code(503).send({ error: { code: 'POS_UNAVAILABLE', message: 'POS session closing is unavailable' } });
+    const sessionId = z.string().uuid().safeParse(request.params.sessionId);
+    const parsed = closePosSessionSchema.safeParse(request.body);
+    if (!sessionId.success || !parsed.success) return reply.code(400).send({ error: { code: 'VALIDATION_ERROR', message: 'Invalid POS close count' } });
+    const client = await database.connect();
+    try {
+      await client.query('BEGIN');
+      const actorId = await staffActor(client, request.identity);
+      if (!actorId) { await client.query('ROLLBACK'); return reply.code(403).send({ error: { code: 'STAFF_NOT_PROVISIONED', message: 'Staff account is not provisioned' } }); }
+      const session = await client.query<{ id: string; status: string; cashier_id: string; opening_cash_minor: string; store_id: string }>(
+        `SELECT ps.id,ps.status,ps.cashier_id,ps.opening_cash_minor::text,pt.store_id
+         FROM public.pos_sessions ps JOIN public.pos_terminals pt ON pt.id=ps.terminal_id
+         WHERE ps.id=$1 FOR UPDATE OF ps,pt`,
+        [sessionId.data],
+      );
+      const item = session.rows[0];
+      if (!item || item.store_id !== parsed.data.storeId) { await client.query('ROLLBACK'); return reply.code(404).send({ error: { code: 'POS_SESSION_NOT_FOUND', message: 'Session was not found in this store' } }); }
+      if (item.status !== 'OPEN') { await client.query('ROLLBACK'); return reply.code(409).send({ error: { code: 'POS_SESSION_NOT_OPEN', message: 'Only open sessions can be closed' } }); }
+      const movements = await client.query<{ expected: string }>(
+        `SELECT COALESCE(SUM(CASE
+          WHEN movement_type IN ('OPENING','SALE','PAID_IN') THEN amount_minor
+          WHEN movement_type IN ('REFUND','PAID_OUT') THEN -amount_minor
+          ELSE 0 END),0)::text AS expected
+         FROM public.pos_cash_movements WHERE session_id=$1`,
+        [sessionId.data],
+      );
+      const expected = BigInt(movements.rows[0]?.expected ?? item.opening_cash_minor);
+      const counted = BigInt(parsed.data.countedCashMinor);
+      const variance = counted - expected;
+      if (variance !== 0n && !parsed.data.varianceReason) {
+        await client.query('ROLLBACK');
+        return reply.code(422).send({ error: { code: 'VARIANCE_REASON_REQUIRED', message: 'A reason is required when counted cash differs from expected cash' } });
+      }
+      const status = variance === 0n ? 'CLOSED' : 'RECONCILIATION_REQUIRED';
+      await client.query(
+        'UPDATE public.pos_sessions SET expected_cash_minor=$1,counted_cash_minor=$2,variance_minor=$3,status=$4,closed_at=now() WHERE id=$5',
+        [expected.toString(),counted.toString(),variance.toString(),status,sessionId.data],
+      );
+      await client.query(
+        "INSERT INTO public.pos_cash_movements (session_id,movement_type,amount_minor,reason,created_by) VALUES ($1,'CLOSING',$2,$3,$4)",
+        [sessionId.data,counted.toString(),parsed.data.varianceReason ?? 'Cash count matched expected amount',actorId],
+      );
+      await client.query(
+        "INSERT INTO public.audit_logs (actor_id,action,entity_type,entity_id,before_json,after_json,reason,correlation_id) VALUES ($1,'POS_SESSION_CLOSED','POS_SESSION',$2,$3::jsonb,$4::jsonb,$5,$6)",
+        [actorId,sessionId.data,JSON.stringify({status:'OPEN'}),JSON.stringify({status,expectedCashMinor:expected.toString(),countedCashMinor:counted.toString(),varianceMinor:variance.toString()}),parsed.data.varianceReason ?? 'Cash count matched expected amount',request.id],
+      );
+      await client.query('COMMIT');
+      return reply.send({ data: { sessionId: sessionId.data, status, expectedCashMinor: expected.toString(), countedCashMinor: counted.toString(), varianceMinor: variance.toString() } });
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      request.log.error({ err: error }, 'POS session close failed');
+      return reply.code(500).send({ error: { code: 'POS_SESSION_CLOSE_FAILED', message: 'Could not close POS session' } });
+    } finally { client.release(); }
+  });
+};
