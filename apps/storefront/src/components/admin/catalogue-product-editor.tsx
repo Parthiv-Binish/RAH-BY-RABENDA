@@ -115,7 +115,7 @@ export function CatalogueProductEditor() {
     if (!['image/jpeg', 'image/png', 'image/webp', 'image/avif'].includes(mediaFile.type) || mediaFile.size < 1 || mediaFile.size > 10 * 1024 * 1024) { setError('Choose a JPEG, PNG, WebP or AVIF image up to 10 MB.'); return; }
     setBusy('media-upload'); setError(''); setSuccess('');
     try {
-      const intent = await send('/api/admin/catalogue/products/' + productId + '/media/upload-intents', 'POST', { contentType: mediaFile.type, byteSize: mediaFile.size, altText: (mediaFile.name.replace(/\\.[^.]+$/, '').replace(/[-_]+/g, ' ').slice(0, 300) || product?.name || 'Product image'), sortOrder: media.length }) as Envelope<{ mediaId: string; uploadUrl: string; method: 'PUT'; headers: Record<string, string> }>;
+      const intent = await send('/api/admin/catalogue/products/' + productId + '/media/upload-intents', 'POST', { contentType: mediaFile.type, byteSize: mediaFile.size, altText: (mediaFile.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').slice(0, 300) || product?.name || 'Product image'), sortOrder: media.length }) as Envelope<{ mediaId: string; uploadUrl: string; method: 'PUT'; headers: Record<string, string> }>;
       if (!intent.data) throw new Error('The upload service did not return an upload URL.');
       const uploaded = await fetch(intent.data.uploadUrl, { method: intent.data.method, headers: intent.data.headers, body: mediaFile });
       if (!uploaded.ok) throw new Error('Image upload failed. Check object-storage CORS and try again.');
