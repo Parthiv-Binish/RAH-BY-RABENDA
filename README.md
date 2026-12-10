@@ -2,6 +2,30 @@
 
 Project documentation and implementation for the RAH BY RABENDA digital commerce platform.
 
+## Latest verified integration snapshot — 10 December 2026, 16:13 IST
+
+This section supersedes older deployment and database counts below where they differ. It is a manually verified snapshot, not a live dashboard.
+
+| Area | Verified state | Evidence / remaining work |
+|---|---|---|
+| Main code and CI | **Green** on `0157d3c390a017a3d521d3148e58ed04bd188217` | [CI run 48527370036](https://github.com/Parthiv-Binish/RAH-BY-RABENDA/actions/runs/48527370036) passed PostgreSQL migrations/seeds, idempotency and concurrency checks, lint, typecheck, tests, production dependency audit and build. |
+| Neon production + staging | **Schema current: 32 migrations; 21 seed files** on both branches | Migrations `0029`–`0032` and seeds `0017`–`0022` were applied and checksum-ledgered on both branches. |
+| Shared reference masters | **249 countries, 36 states/UTs, 4 departments, 14 units of measure, 23 reason codes** on both branches | The staging country/state/unit/reason-code masters were reconciled to the production reference set. No brand records were added. |
+| India postal masters | **Not imported** | Districts, cities, postal codes and post offices remain empty on both branches. The official India Post/OGD import pipeline is in [draft PR #123](https://github.com/Parthiv-Binish/RAH-BY-RABENDA/pull/123); it needs the data.gov.in API key or the official downloadable CSV. |
+| Tax reference data | **Not populated** | Tax categories remain empty until approved HSN/SAC and GST classification/rates are supplied by the business/accountant. No tax values are invented. |
+| Storefront deployment | **READY, but behind main** | Current production Vercel deployment is on commit `c7b515f02ae0d7b7d6160bd91559b70bfcadd00a`; main is 29 commits ahead. A fresh deployment of current main and post-deploy smoke/UAT remain. |
+| API runtime | **Not deployed on Render** | No RAH BY RABENDA API service is present in the connected Render workspace. Provision API/worker services only after production environment variables, Redis and runtime secrets are configured. |
+| Payments and courier | **Intentionally disabled / not integrated** | Razorpay remains provider-ready but disabled until credentials and business approval are supplied. Courier integration remains out of scope. |
+
+### Immediate release blockers
+
+1. Obtain the official India Post directory CSV or a data.gov.in API key, then run the postal importer on staging and reconcile source-state names before production import.
+2. Provision and configure the production API runtime, Redis/worker services, OIDC/customer and staff identity, media storage/CDN, and production observability.
+3. Complete catalogue/supplier/warehouse setup, approved shipping and GST policies, tax-category master data, authenticated browser UAT, backup/restore drill, security/load checks and legal/accounting sign-off.
+4. Redeploy the latest main commit to Vercel and verify storefront + API end-to-end before enabling orders or payments.
+
+**Release status: NO-GO for live ecommerce orders.** Green CI and a READY storefront deployment do not prove that the latest code, API runtime, postal masters, catalogue, tax policy or operational controls are live.
+
 ## Project progress dashboard
 
 > **Snapshot date:** 10 December 2026. This dashboard is a manually maintained snapshot of the implementation roadmap, not a live CI integration. Update it whenever a workstream changes status. Percentages below count explicitly completed phase milestones, not lines of code or total effort.
