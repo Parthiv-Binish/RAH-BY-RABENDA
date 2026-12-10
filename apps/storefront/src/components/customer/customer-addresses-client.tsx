@@ -1,5 +1,7 @@
 'use client';
 
+import './customer.css';
+
 import Link from 'next/link';
 import { useEffect, useState, type FormEvent } from 'react';
 import './customer.css';
