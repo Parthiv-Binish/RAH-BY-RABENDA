@@ -82,7 +82,7 @@ export const posAdminRoutes: FastifyPluginAsync<Options> = async (app, { databas
            AND p.code='pos.session.open' AND (ur.expires_at IS NULL OR ur.expires_at>now())
            AND ((ur.scope_type='GLOBAL' AND ur.scope_id IS NULL) OR (ur.scope_type='STORE' AND ur.scope_id=s.id))
        ) ORDER BY s.code`,
-      [request.identity.subject,request.identity.issuer],
+      [request.identity.issuer,request.identity.subject],
     );
     return reply.send({ data: result.rows });
   });
