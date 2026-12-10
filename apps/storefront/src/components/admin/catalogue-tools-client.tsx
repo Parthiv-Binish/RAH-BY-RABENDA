@@ -3,8 +3,8 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 
 type Envelope<T> = { data?: T; error?: { code?: string; message?: string } };
-type Product = { id: string; productCode: string; name: string; slug: string; status: string; sourceStrategy?: string; description?: string | null; seoTitle?: string | null; seoDescription?: string | null; brandId?: string | null; taxCategoryId?: string | null; categoryId?: string | null };
-type Variant = { id: string; sku: string; barcode?: string | null; variantName?: string | null; weightGrams?: number | null; currentPrice?: { priceMinor: string; compareAtMinor?: string | null } | null };
+type Product = { id: string; productCode: string; name: string; slug: string; status: string; sourceStrategy?: string; description?: string | null; seoTitle?: string | null; seoDescription?: string | null; brandId?: string | null; taxCategoryId?: string | null; categoryId?: string | null; attributes?: Array<{ attributeId: string; value: string | number | boolean }> };
+type Variant = { id: string; sku: string; barcode?: string | null; variantName?: string | null; weightGrams?: number | null; currentPrice?: { priceMinor: string; compareAtMinor?: string | null } | null; attributes?: Array<{ attributeId: string; value: string | number | boolean }> };
 type Category = { id: string; code: string; name: string; slug: string; parentId?: string | null; departmentId?: string | null; active: boolean; sortOrder: number };
 type ReferenceData = { brands: Array<{id:string;name:string;slug:string}>; taxCategories: Array<{id:string;code:string;label:string;hsnSac?:string|null;gstRate?:string|null}>; departments: Array<{id:string;code:string;name:string}> };
 type Attribute = { id: string; code: string; label: string; dataType: string; appliesTo: string; required: boolean; filterable: boolean; variantDefining: boolean };
@@ -64,7 +64,7 @@ export function CatalogueToolsClient() {
     const detail = await api<Product>(`products/${id}`);
     const product = detail.response.ok ? detail.payload.data ?? products.find((item) => item.id === id) ?? null : products.find((item) => item.id === id) ?? null;
     setSelected(product);
-    if (product) { setProductName(product.name); setProductBrandId(product.brandId ?? ''); setProductTaxCategoryId(product.taxCategoryId ?? ''); setProductCategoryId(product.categoryId ?? ''); setDescription(product.description ?? ''); setSeoTitle(product.seoTitle ?? ''); setSeoDescription(product.seoDescription ?? ''); setSourceStrategy(product.sourceStrategy ?? 'SUPPLIER_PURCHASE'); }
+    if (product) { setProductName(product.name); setProductBrandId(product.brandId ?? ''); setProductTaxCategoryId(product.taxCategoryId ?? ''); setProductCategoryId(product.categoryId ?? ''); setProductAttributesJson(JSON.stringify(product.attributes ?? [], null, 2)); setDescription(product.description ?? ''); setSeoTitle(product.seoTitle ?? ''); setSeoDescription(product.seoDescription ?? ''); setSourceStrategy(product.sourceStrategy ?? 'SUPPLIER_PURCHASE'); }
     const [variantResult, mediaResult] = await Promise.all([
       api<Variant[]>(`products/${id}/variants`),
       api<Media[]>(`products/${id}/media`),
@@ -258,7 +258,7 @@ export function CatalogueToolsClient() {
           <label>Compare-at (paise)<input name="compareAtMinor" type="number" min="1" step="1" defaultValue={variant.currentPrice?.compareAtMinor ?? ''} /></label>
         </div>
         <label>Variant attribute assignments JSON · example: {'[{\"attributeId\":\"UUID\",\"value\":\"value\"}]'}
-          <textarea rows={2} value={variantAttributesJson} onChange={(event) => setVariantAttributesJson(event.target.value)} />
+          <textarea rows={2} defaultValue={JSON.stringify(variant.attributes ?? [], null, 2)} onChange={(event) => setVariantAttributesJson(event.target.value)} />
         </label>
         <button className="admin-secondary-button" type="button" disabled={busy} onClick={() => void saveAttributeAssignments(`products/${selectedId}/variants/${variant.id}/attributes`, variantAttributesJson)}>Save variant attributes</button>
         <button className="admin-secondary-button" disabled={busy}>Save variant & submit price for approval</button>
