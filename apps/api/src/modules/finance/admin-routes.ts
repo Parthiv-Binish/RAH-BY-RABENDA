@@ -112,7 +112,7 @@ export const financeAdminRoutes: FastifyPluginAsync<Options> = async (app, { dat
   }, async (_request, reply) => {
     if (!database) return reply.code(503).send({ error: { code: 'FINANCE_UNAVAILABLE', message: 'Eligible refunds are unavailable' } });
     const result = await database.query(
-      \`SELECT rr.id AS "refundRequestId", rr.amount_minor::text AS "amountMinor",
+      \`SELECT rr.id AS "refundRequestId", rr.return_request_id AS "returnRequestId", rr.amount_minor::text AS "amountMinor",
         o.order_number AS "orderNumber", ti.id AS "invoiceId", ti.invoice_number AS "invoiceNumber",
         ti.invoice_date AS "invoiceDate"
        FROM public.refund_requests rr
