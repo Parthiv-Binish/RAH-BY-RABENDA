@@ -19,7 +19,9 @@ async function proxy(request: NextRequest, context: RouteContext, method: 'GET' 
   const session = await getFreshAuthSession();
   if (!session) return NextResponse.json({ error: { code: 'UNAUTHENTICATED', message: 'Sign in is required' } }, { status: 401 });
   if (method !== 'GET') {
-    const expectedOrigin = process.env.AUTH_OIDC_REDIRECT_URI ? new URL(process.env.AUTH_OIDC_REDIRECT_URI).origin : request.nextUrl.origin;
+    let expectedOrigin: string;
+    try { expectedOrigin = process.env.AUTH_OIDC_REDIRECT_URI ? new URL(process.env.AUTH_OIDC_REDIRECT_URI).origin : request.nextUrl.origin; }
+    catch { return NextResponse.json({ error: { code: 'INVALID_ORIGIN', message: 'Request origin is not allowed' } }, { status: 403 }); }
     if (request.headers.get('origin') !== expectedOrigin) return NextResponse.json({ error: { code: 'INVALID_ORIGIN', message: 'Request origin is not allowed' } }, { status: 403 });
   }
   const base = apiBase();
