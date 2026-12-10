@@ -1,4 +1,4 @@
-import { resolveApiBaseUrl } from '@/lib/api-base-url';
+import { resolveApiBaseUrl } from '../../../../lib/api-base-url';
 import { NextRequest, NextResponse } from 'next/server';
 
 export const runtime = 'nodejs';
