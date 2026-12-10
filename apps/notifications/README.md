@@ -1,6 +1,6 @@
 # Private notification bridge
 
-This internal-only service sends transactional email through Gmail SMTP and WhatsApp messages through the self-hosted OpenWA Easy API. It is not exposed through Caddy or a public host port.
+This internal-only service sends transactional email through Gmail SMTP and WhatsApp messages through the self-hosted `rmyndharis/OpenWA` multi-session REST API. It is not exposed through Caddy or a public host port.
 
 ## Gmail SMTP
 
@@ -8,12 +8,13 @@ Use a dedicated Gmail mailbox where possible, enable 2-Step Verification, and cr
 
 ## OpenWA
 
-The Compose service uses the documented `openwa/wa-automate` Easy API image. `OPENWA_IMAGE` is configurable; after validating the exact release, pin it to an immutable digest for production rather than tracking `latest`. It persists the linked session under `./data/openwa`, requires `OPENWA_API_KEY`, and publishes its port only to loopback on the VPS for QR/session administration. The notification bridge reaches it over the private Compose network.
+The Compose service uses the published `ghcr.io/rmyndharis/openwa` image (pin a tested release tag or immutable digest before production). The API listens on port 2785; the only host binding is `127.0.0.1:2785`, so it is not public. Its persistent `/app/data` volume stores the linked session and API-key data. The Compose file maps `OPENWA_API_KEY` to OpenWA's `WA_API_KEY`.
 
-On first deployment, inspect the OpenWA container logs on the VPS and scan its QR code using WhatsApp > Linked devices. Wait until `/health` reports both `connected: true` and `session.ready: true`. The bridge health endpoint reports configuration only; it does not assert that the WhatsApp session is linked.
+The bridge uses `OPENWA_SESSION_NAME` as a stable friendly name. On first send it lists sessions, creates the named session if absent, starts it, and retains the returned session UUID in memory. It then sends text through `POST /api/sessions/{sessionId}/messages/send-text` with a WhatsApp JID such as `919876543210@c.us`. The bridge never assumes the session name is the API session UUID.
 
-OpenWA is unofficial WhatsApp Web automation. It may disconnect or be restricted by WhatsApp. The OpenWA send guide also notes that starting a chat with a number that has never messaged the linked account may require a Restricted or Premium license; verify this requirement before relying on outbound first-contact OTPs or order messages. Keep transactional email available as a separate channel and do not represent an accepted API send as a delivery/read receipt. Budget roughly 700 MB–1 GB RAM for the WhatsApp session container.
+On first deployment, create the OpenWA session automatically by triggering a test phone verification or order notification after the bridge is running. Open the OpenWA dashboard using an SSH tunnel to the VPS loopback port 2785 (for example, forward local port 2785 to VPS port 2785), then scan the QR code under WhatsApp > Linked devices. Wait for `/api/health/ready` and the session to report ready. The bridge's own liveness endpoint only confirms that its process is running; it does not prove the WhatsApp account is paired.
 
+OpenWA is unofficial WhatsApp Web automation. It may disconnect or be restricted by WhatsApp. The project documentation warns that starting a chat with a number that has never messaged the linked account may require a Restricted or Premium license; verify this before relying on outbound first-contact OTPs or order messages. Keep transactional email available as a separate channel and do not represent an accepted API send as a delivery/read receipt.
 ## Internal endpoints
 
 - `GET /health/live`
