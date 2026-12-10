@@ -4,12 +4,17 @@ import {z} from 'zod';
 import {requirePermission} from '../access/guards.js';
 type Options={database:Pool|null};
 const globalScope=()=>({type:'GLOBAL' as const});
-const rangeSchema=z.strictObject({from:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),to:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional()}).refine(v=>!v.from||!v.to||v.from<=v.to,{message:'From date must not be after to date'});
+const validDate=(value:string)=>{const parsed=new Date(value+'T00:00:00.000Z');return Number.isFinite(parsed.getTime())&&parsed.toISOString().slice(0,10)===value;};
+const rangeSchema=z.strictObject({from:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(validDate).optional(),to:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(validDate).optional()}).refine(v=>!v.from||!v.to||v.from<=v.to,{message:'From date must not be after to date'});
 export const reportingRoutes:FastifyPluginAsync<Options>=async(app,{database})=>{
  const guard=requirePermission(database,'reports.read',globalScope);
  app.get('/sales',{preHandler:guard},async(request,reply)=>{
   if(!database)return reply.code(503).send({error:{code:'REPORTS_UNAVAILABLE',message:'Sales reports are unavailable'}});
   const parsed=rangeSchema.safeParse(request.query);if(!parsed.success)return reply.code(400).send({error:{code:'VALIDATION_ERROR',message:'Invalid report date range'}});
+  const today=new Date().toISOString().slice(0,10);
+  const defaultFrom=new Date(Date.now()-29*24*60*60*1000).toISOString().slice(0,10);
+  const from=parsed.data.from??defaultFrom;
+  const to=parsed.data.to??today;
   try{
    const [summary,daily,channels,topProducts,statuses]=await Promise.all([
     database.query(`SELECT count(*)::int AS "orderCount",count(*) FILTER(WHERE payment_status IN('CAPTURED','PARTIALLY_REFUNDED','REFUNDED'))::int AS "paidOrderCount",
