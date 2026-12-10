@@ -279,11 +279,11 @@ export const financeAdminRoutes: FastifyPluginAsync<Options> = async (app, { dat
         \"SELECT seller_snapshot,buyer_snapshot,place_of_supply,invoice_date::text FROM public.tax_invoices WHERE id=$1 AND status='ISSUED' FOR SHARE\",
         [item.invoice_id],
       );
-      const refund = await client.query<{ amount_minor: string }>(
-        \"SELECT amount_minor::text FROM public.refund_requests WHERE id=$1 AND status='SUCCEEDED' AND approved_by IS NOT NULL FOR SHARE\",
+      const refund = await client.query<{ amount_minor: string; return_request_id: string | null }>(
+        \"SELECT amount_minor::text,return_request_id FROM public.refund_requests WHERE id=$1 AND status='SUCCEEDED' AND approved_by IS NOT NULL FOR SHARE\",
         [item.refund_request_id],
       );
-      if (!invoice.rows[0] || !refund.rows[0] || BigInt(refund.rows[0].amount_minor) !== BigInt(item.total_minor)) {
+      if (!invoice.rows[0] || !refund.rows[0] || BigInt(refund.rows[0].amount_minor) !== BigInt(item.total_minor) || refund.rows[0].return_request_id !== item.return_request_id) {
         await client.query('ROLLBACK'); return reply.code(409).send({ error: { code: 'CREDIT_NOTE_SOURCE_CHANGED', message: 'Issued invoice and succeeded refund must still match the credit note total' } });
       }
       if (item.return_request_id) {
