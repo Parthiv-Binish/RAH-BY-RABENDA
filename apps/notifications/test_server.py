@@ -65,10 +65,17 @@ class NotificationProviderTests(unittest.TestCase):
             server.SMTP_USER, server.SMTP_PASSWORD, server.MAIL_FROM = old
 
     def test_email_rejects_invalid_recipient(self):
-        with self.assertRaises(ValueError):
-            server.send_email(
-                {"to": "not-an-email", "subject": "Test", "text": "Body"}
-            )
+        old = (server.SMTP_USER, server.SMTP_PASSWORD, server.MAIL_FROM)
+        server.SMTP_USER, server.SMTP_PASSWORD, server.MAIL_FROM = (
+            "shop@gmail.com", "app-password", "shop@gmail.com"
+        )
+        try:
+            with self.assertRaises(ValueError):
+                server.send_email(
+                    {"to": "not-an-email", "subject": "Test", "text": "Body"}
+                )
+        finally:
+            server.SMTP_USER, server.SMTP_PASSWORD, server.MAIL_FROM = old
 
 
 if __name__ == "__main__":
