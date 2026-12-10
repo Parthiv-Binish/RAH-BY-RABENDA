@@ -133,8 +133,8 @@ export const operationsAdminRoutes: FastifyPluginAsync<Options> = async (app, { 
       await client.query('BEGIN');
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',[parsed.data.idempotencyKey]);
       const transferHash=createHash('sha256').update(JSON.stringify({sourceWarehouseId:parsed.data.sourceWarehouseId,destinationWarehouseId:parsed.data.destinationWarehouseId,reason:parsed.data.reason,items:[...grouped].sort(([a],[b])=>a.localeCompare(b))})).digest('hex');
-      const previous=await client.query<{id:string;transfer_number:string;request_hash:string}>('SELECT id,transfer_number,request_hash FROM public.stock_transfers WHERE idempotency_key=$1',[parsed.data.idempotencyKey]);
-      if(previous.rows[0]){await client.query('COMMIT');if(previous.rows[0].request_hash!==transferHash)return reply.code(409).send({error:{code:'IDEMPOTENCY_CONFLICT',message:'Idempotency key was already used for a different transfer'}});return reply.send({data:{transferId:previous.rows[0].id,transferNumber:previous.rows[0].transfer_number,status:'DRAFT',replayed:true}});}
+      const previous=await client.query<{id:string;transfer_number:string;request_hash:string;status:string}>('SELECT id,transfer_number,request_hash,status FROM public.stock_transfers WHERE idempotency_key=$1',[parsed.data.idempotencyKey]);
+      if(previous.rows[0]){await client.query('COMMIT');if(previous.rows[0].request_hash!==transferHash)return reply.code(409).send({error:{code:'IDEMPOTENCY_CONFLICT',message:'Idempotency key was already used for a different transfer'}});return reply.send({data:{transferId:previous.rows[0].id,transferNumber:previous.rows[0].transfer_number,status:previous.rows[0].status,replayed:true}});}
       const transferNumber=`TR-${new Date().toISOString().slice(0,10).replaceAll('-','')}-${randomUUID().slice(0,8).toUpperCase()}`;
       const transfer=await client.query<{id:string}>(
         `INSERT INTO public.stock_transfers (transfer_number,source_warehouse_id,destination_warehouse_id,status,requested_by,idempotency_key,request_hash)
@@ -239,8 +239,8 @@ export const operationsAdminRoutes: FastifyPluginAsync<Options> = async (app, { 
       await client.query('BEGIN');
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',[parsed.data.idempotencyKey]);
       const countHash=createHash('sha256').update(JSON.stringify({warehouseId:parsed.data.warehouseId,variantIds:[...new Set(parsed.data.variantIds)].sort()})).digest('hex');
-      const previous=await client.query<{id:string;count_number:string;request_hash:string}>('SELECT id,count_number,request_hash FROM public.stock_counts WHERE idempotency_key=$1',[parsed.data.idempotencyKey]);
-      if(previous.rows[0]){await client.query('COMMIT');if(previous.rows[0].request_hash!==countHash)return reply.code(409).send({error:{code:'IDEMPOTENCY_CONFLICT',message:'Idempotency key was already used for a different cycle count'}});return reply.send({data:{countId:previous.rows[0].id,countNumber:previous.rows[0].count_number,status:'IN_PROGRESS',replayed:true}});}
+      const previous=await client.query<{id:string;count_number:string;request_hash:string;status:string}>('SELECT id,count_number,request_hash,status FROM public.stock_counts WHERE idempotency_key=$1',[parsed.data.idempotencyKey]);
+      if(previous.rows[0]){await client.query('COMMIT');if(previous.rows[0].request_hash!==countHash)return reply.code(409).send({error:{code:'IDEMPOTENCY_CONFLICT',message:'Idempotency key was already used for a different cycle count'}});return reply.send({data:{countId:previous.rows[0].id,countNumber:previous.rows[0].count_number,status:previous.rows[0].status,replayed:true}});}
       const countNumber=`CC-${new Date().toISOString().slice(0,10).replaceAll('-','')}-${randomUUID().slice(0,8).toUpperCase()}`;
       const count=await client.query<{id:string}>("INSERT INTO public.stock_counts (warehouse_id,count_number,status,idempotency_key,request_hash) VALUES ($1,$2,'IN_PROGRESS',$3,$4) RETURNING id",[parsed.data.warehouseId,countNumber,parsed.data.idempotencyKey,countHash]);
       const ids=[...new Set(parsed.data.variantIds)];
@@ -341,9 +341,13 @@ export const operationsAdminRoutes: FastifyPluginAsync<Options> = async (app, { 
     const subtotal=[...grouped.values()].reduce((sum,line)=>sum+line.quantity*line.unitCostMinor,0);
     const tax=[...grouped.values()].reduce((sum,line)=>sum+line.taxMinor,0);
     if(!Number.isSafeInteger(subtotal)||!Number.isSafeInteger(tax)||!Number.isSafeInteger(subtotal+tax))return reply.code(400).send({error:{code:'AMOUNT_OUT_OF_RANGE',message:'Purchase order amount exceeds supported range'}});
+    const poHash=createHash('sha256').update(JSON.stringify({supplierId:parsed.data.supplierId,warehouseId:parsed.data.warehouseId,expectedAt:parsed.data.expectedAt??null,items:[...grouped].sort(([a],[b])=>a.localeCompare(b))})).digest('hex');
     const client=await database.connect();
     try{
       await client.query('BEGIN');
+      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',[parsed.data.idempotencyKey]);
+      const prior=await client.query<{id:string;po_number:string;status:string;request_hash:string}>('SELECT id,po_number,status,request_hash FROM public.purchase_orders WHERE idempotency_key=$1',[parsed.data.idempotencyKey]);
+      if(prior.rows[0]){await client.query('COMMIT');if(prior.rows[0].request_hash!==poHash)return reply.code(409).send({error:{code:'IDEMPOTENCY_CONFLICT',message:'Idempotency key was already used for a different purchase order'}});return reply.send({data:{purchaseOrderId:prior.rows[0].id,poNumber:prior.rows[0].po_number,status:prior.rows[0].status,replayed:true}});}
       const supplier=await client.query("SELECT id FROM public.suppliers WHERE id=$1 AND status='ACTIVE' FOR SHARE",[parsed.data.supplierId]);
       const warehouse=await client.query("SELECT id FROM public.warehouses WHERE id=$1 AND active=true FOR SHARE",[parsed.data.warehouseId]);
       if(!supplier.rows[0]||!warehouse.rows[0]){await client.query('ROLLBACK');return reply.code(400).send({error:{code:'INVALID_SUPPLIER_OR_WAREHOUSE',message:'Select an active supplier and warehouse'}});}
@@ -351,7 +355,7 @@ export const operationsAdminRoutes: FastifyPluginAsync<Options> = async (app, { 
       const po=await client.query<{id:string}>(`INSERT INTO public.purchase_orders
         (po_number,supplier_id,warehouse_id,status,expected_at,created_by,subtotal_minor,tax_minor,total_minor,idempotency_key,request_hash)
         VALUES ($1,$2,$3,'PENDING_APPROVAL',$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
-        [poNumber,parsed.data.supplierId,parsed.data.warehouseId,parsed.data.expectedAt??null,actorId,subtotal,tax,subtotal+tax,parsed.data.idempotencyKey,createHash('sha256').update(JSON.stringify({supplierId:parsed.data.supplierId,warehouseId:parsed.data.warehouseId,expectedAt:parsed.data.expectedAt??null,items:[...grouped].sort(([a],[b])=>a.localeCompare(b))})).digest('hex')]);
+        [poNumber,parsed.data.supplierId,parsed.data.warehouseId,parsed.data.expectedAt??null,actorId,subtotal,tax,subtotal+tax,parsed.data.idempotencyKey,poHash]);
       for(const [variantId,line] of grouped)await client.query(
         'INSERT INTO public.purchase_order_items (purchase_order_id,variant_id,ordered_qty,unit_cost_minor,tax_minor) VALUES ($1,$2,$3,$4,$5)',
         [po.rows[0]?.id,variantId,line.quantity,line.unitCostMinor,line.taxMinor]);
