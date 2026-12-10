@@ -215,11 +215,12 @@ export const operationsAdminRoutes: FastifyPluginAsync<Options> = async (app, { 
       const client=await database.connect();
       try{
         await client.query('BEGIN');
-        const result=await client.query<{id:string;status:string;destination_warehouse_id:string}>('SELECT id,status,destination_warehouse_id FROM public.stock_transfers WHERE id=$1 FOR UPDATE',[id.data]);
+        const result=await client.query<{id:string;status:string;destination_warehouse_id:string;approved_by:string|null}>('SELECT id,status,destination_warehouse_id,approved_by FROM public.stock_transfers WHERE id=$1 FOR UPDATE',[id.data]);
         const transfer=result.rows[0];
         if(!transfer){await client.query('ROLLBACK');return reply.code(404).send({error:{code:'TRANSFER_NOT_FOUND',message:'Transfer not found'}});}
         if(transfer.destination_warehouse_id!==parsed.data.destinationWarehouseId){await client.query('ROLLBACK');return reply.code(400).send({error:{code:'WAREHOUSE_SCOPE_MISMATCH',message:'Destination warehouse does not match transfer'}});}
         if(transfer.status!=='IN_TRANSIT'){await client.query('ROLLBACK');return reply.code(409).send({error:{code:'INVALID_TRANSFER_STATE',message:'Only in-transit transfers can be received'}});}
+        if(transfer.approved_by===actorId){await client.query('ROLLBACK');return reply.code(403).send({error:{code:'MAKER_CHECKER_REQUIRED',message:'A different warehouse operator must confirm transfer receipt'}});}
         const items=await client.query<{variant_id:string;quantity:number}>('SELECT variant_id,quantity FROM public.stock_transfer_items WHERE transfer_id=$1 ORDER BY variant_id',[id.data]);
         if(items.rows.length!==quantities.size||items.rows.some(x=>!quantities.has(x.variant_id)||(quantities.get(x.variant_id)??-1)!==Number(x.quantity))){
           await client.query('ROLLBACK');return reply.code(400).send({error:{code:'INVALID_RECEIPT_QUANTITIES',message:'Receipt quantities must match the complete dispatched quantities'}});
@@ -448,10 +449,11 @@ export const operationsAdminRoutes: FastifyPluginAsync<Options> = async (app, { 
       const client=await database.connect();
       try{
         await client.query('BEGIN');
-        const receiptResult=await client.query<{id:string;status:string;warehouse_id:string}>('SELECT id,status,warehouse_id FROM public.goods_receipts WHERE id=$1 FOR UPDATE',[id.data]);
+        const receiptResult=await client.query<{id:string;status:string;warehouse_id:string;received_by:string|null}>('SELECT id,status,warehouse_id,received_by FROM public.goods_receipts WHERE id=$1 FOR UPDATE',[id.data]);
         const receipt=receiptResult.rows[0];
         if(!receipt){await client.query('ROLLBACK');return reply.code(404).send({error:{code:'GOODS_RECEIPT_NOT_FOUND',message:'Goods receipt not found'}});}
         if(receipt.status!=='QC_PENDING'){await client.query('ROLLBACK');return reply.code(409).send({error:{code:'INVALID_RECEIPT_STATE',message:'Only receipts pending quality inspection can be inspected'}});}
+        if(receipt.received_by===actorId){await client.query('ROLLBACK');return reply.code(403).send({error:{code:'MAKER_CHECKER_REQUIRED',message:'A different staff member must perform goods receipt quality inspection'}});}
         const lines=await client.query<{id:string;variant_id:string;received_qty:number;purchase_order_item_id:string}>(
           `SELECT gri.id,poi.variant_id,gri.received_qty,gri.purchase_order_item_id FROM public.goods_receipt_items gri
            JOIN public.purchase_order_items poi ON poi.id=gri.purchase_order_item_id WHERE gri.goods_receipt_id=$1 ORDER BY poi.variant_id FOR UPDATE OF gri`,[id.data]);
