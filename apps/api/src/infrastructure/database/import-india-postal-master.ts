@@ -6,8 +6,8 @@ import { resolveMigrationConnectionString } from './connection.js';
 
 dotenv.config({ path: resolve(process.cwd(), '../../.env') });
 
-const RESOURCE_ID = process.env.OGD_PINCODE_RESOURCE_ID;
-const API_KEY = process.env.DATAGOVINDIA_API_KEY;
+const RESOURCE_ID = process.env.OGD_PINCODE_RESOURCE_ID ?? '';
+const API_KEY = process.env.DATAGOVINDIA_API_KEY ?? '';
 const PAGE_SIZE = 1000;
 const API_BASE = 'https://api.data.gov.in/resource';
 
