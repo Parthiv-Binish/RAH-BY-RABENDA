@@ -14,6 +14,7 @@ type Product = {
   priceMinor: number | string | null;
   lowestPrior30DaysMinor: number | string | null;
   categories: { name: string; slug: string }[];
+  media?: { url: string | null; altText: string }[];
 };
 type ListingPage = { data?: Product[]; page?: { limit?: number; nextCursor?: string | null }; error?: { message?: string } };
 
