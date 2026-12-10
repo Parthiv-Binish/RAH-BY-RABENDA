@@ -4,7 +4,7 @@ This internal-only service sends transactional email through Gmail SMTP and What
 
 ## Gmail SMTP
 
-Use a dedicated Gmail mailbox where possible, enable 2-Step Verification, and create a Google App Password. Store the App Password only in the VPS environment file. Do not use the normal Google account password.
+Use a dedicated Gmail mailbox where possible, enable 2-Step Verification, and create a Google App Password. Store the 16-character App Password without display spaces only in the VPS environment file. Do not use the normal Google account password.
 
 ## OpenWA
 
