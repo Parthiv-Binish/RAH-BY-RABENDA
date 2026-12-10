@@ -193,3 +193,7 @@ The current implementation branch also includes:
 - `/admin/reports`: aggregated sales, inventory and customer reports. Sales default to a 30-day window and subtract successful refunds from net captured order value. Inventory low-stock rows currently use a visible five-unit threshold; inventory valuation and audited profit reporting are not included.
 
 New database migrations `0034_staff_administration_permissions.sql`, `0035_storefront_content_cms.sql` and `0036_reporting_permissions.sql` introduce restricted permissions and versioned content tables. These changes are committed to `feat/admin-home-dashboard`; run the full CI, container build and migration/seed verification against the latest branch head before merging.
+
+
+- `/admin/suppliers`: supplier directory with supplier creation, legal/contact/GSTIN updates, active/inactive/on-hold status, purchase-order history counts and audited changes. Supplier records are retained; deletion is intentionally not exposed.
+- Migration `0037_supplier_management_permissions.sql` grants supplier master management to platform administrators and procurement managers.
