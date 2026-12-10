@@ -60,6 +60,22 @@ jobs:
           test "$applied_migrations" = "$expected_migrations"
           test "$applied_seeds" = "$expected_seeds"
           echo "Verified $applied_migrations migrations and $applied_seeds seeds"
+      - name: Verify concurrent migration and seed runners
+        run: |
+          pnpm db:migrate > /tmp/migrate-a.log 2>&1 & migrate_a=$!
+          pnpm db:migrate > /tmp/migrate-b.log 2>&1 & migrate_b=$!
+          pnpm db:seed > /tmp/seed-a.log 2>&1 & seed_a=$!
+          pnpm db:seed > /tmp/seed-b.log 2>&1 & seed_b=$!
+          wait "$migrate_a" || { cat /tmp/migrate-a.log; exit 1; }
+          wait "$migrate_b" || { cat /tmp/migrate-b.log; exit 1; }
+          wait "$seed_a" || { cat /tmp/seed-a.log; exit 1; }
+          wait "$seed_b" || { cat /tmp/seed-b.log; exit 1; }
+          expected_migrations=$(find db/migrations -maxdepth 1 -type f -name '*.sql' | wc -l | tr -d ' ')
+          expected_seeds=$(find db/seeds -maxdepth 1 -type f -name '*.sql' | wc -l | tr -d ' ')
+          applied_migrations=$(psql "$DATABASE_URL" -Atc 'SELECT count(*) FROM app_private.schema_migrations')
+          applied_seeds=$(psql "$DATABASE_URL" -Atc 'SELECT count(*) FROM app_private.seed_runs')
+          test "$applied_migrations" = "$expected_migrations"
+          test "$applied_seeds" = "$expected_seeds"
       - name: Lint
         run: pnpm lint
       - name: Typecheck
