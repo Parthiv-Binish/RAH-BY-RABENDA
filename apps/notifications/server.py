@@ -152,7 +152,7 @@ def ensure_openwa_session():
 def send_whatsapp(payload):
     phone = payload.get("to")
     text = payload.get("text")
-    if not isinstance(phone, str) or not re.fullmatch(r"\\+[1-9][0-9]{7,14}", phone):
+    if not isinstance(phone, str) or not re.fullmatch(r"\+[1-9][0-9]{7,14}", phone):
         raise ValueError("Recipient must be an international phone number")
     if not isinstance(text, str) or not text.strip() or len(text) > 4096:
         raise ValueError("Invalid WhatsApp message")
