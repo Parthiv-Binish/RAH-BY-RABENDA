@@ -39,7 +39,7 @@ describe('inventory operations request validation', () => {
 
   it('rejects transfers to the same warehouse and empty item lists', () => {
     expect(transferSchema.safeParse({
-      sourceWarehouseId: warehouseA, destinationWarehouseId: warehouseA,
+      idempotencyKey: 'transfer-request-000001', sourceWarehouseId: warehouseA, destinationWarehouseId: warehouseA,
       reason: 'Rebalance', items: [{ variantId: variantA, quantity: 2 }],
     }).success).toBe(false);
     expect(transferSchema.safeParse({
@@ -58,7 +58,7 @@ describe('inventory operations request validation', () => {
   });
 
   it('requires cycle count lines and physical quantities', () => {
-    expect(countCreateSchema.safeParse({ warehouseId: warehouseA, variantIds: [variantA] }).success).toBe(true);
+    expect(countCreateSchema.safeParse({ idempotencyKey: 'cycle-count-request-001', warehouseId: warehouseA, variantIds: [variantA] }).success).toBe(true);
     expect(countSubmitSchema.safeParse({
       warehouseId: warehouseA, items: [{ variantId: variantA, countedQuantity: 0, reasonCode: 'ZERO_COUNT' }],
     }).success).toBe(true);
