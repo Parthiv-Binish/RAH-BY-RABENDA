@@ -29,7 +29,13 @@ function money(minor: string | number) {
   if (!Number.isFinite(value)) return '—';
   return new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(value / 100);
 }
-function minorFromRupees(value: string): number | null { const amount = Number(value); return value.trim() && Number.isFinite(amount) && amount >= 0 && amount <= 10000000000 ? Math.round(amount * 100) : null; }
+function minorFromRupees(value: string): number | null {
+  const normalized = value.trim();
+  if (!/^[0-9]{1,10}(?:\\.[0-9]{1,2})?$/.test(normalized)) return null;
+  const [whole, fraction = ''] = normalized.split('.');
+  const minor = BigInt(whole) * 100n + BigInt(fraction.padEnd(2, '0'));
+  return minor <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(minor) : null;
+}
 function date(value: string | null) {
   if (!value) return '—';
   const parsed = new Date(value);
@@ -109,7 +115,7 @@ export function FinanceAdminClient() {
   async function createCreditNoteDraft(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setActionBusy('create-credit-note'); setError(''); setMessage('');
     if (!selectedRefund || proposedCreditTotal === null || proposedCreditTotal.toString() !== selectedRefund.amountMinor) {
-      setError('Taxable value plus GST/cess components must exactly equal the succeeded refund amount.');
+      setError('Enter non-negative rupee amounts with at most two decimal places, and ensure taxable value plus GST/cess components exactly equals the succeeded refund amount.');
       setActionBusy(''); return;
     }
     try {
