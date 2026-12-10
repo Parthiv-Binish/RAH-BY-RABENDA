@@ -5,7 +5,7 @@ import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
 import { requirePermission } from '../access/guards.js';
 import { createMediaUploadUrl, deleteMediaObject, inspectMediaObject, mediaStorageEnabled } from '../../infrastructure/storage/s3-media.js';
-import { mediaUploadIntentSchema } from './media-schemas.js';
+import { mediaUploadIntentSchema, mediaUpdateSchema } from './media-schemas.js';
 
 type Options = { database: Pool | null };
 const globalScope = () => ({ type: 'GLOBAL' as const });
@@ -154,6 +154,56 @@ export const productMediaAdminRoutes: FastifyPluginAsync<Options> = async (app, 
         await client.query('ROLLBACK').catch(() => undefined);
         request.log.error({ err: error }, 'Media upload confirmation failed');
         return reply.code(502).send({ error: { code: 'MEDIA_CONFIRMATION_FAILED', message: 'Could not verify the uploaded image' } });
+      } finally { client.release(); }
+    });
+
+  app.patch<{ Params: { mediaId: string } }>('/media/:mediaId',
+    { preHandler: requirePermission(database, 'catalogue.media.write', globalScope) },
+    async (request, reply) => {
+      if (!database || !request.identity) return reply.code(503).send({ error: { code: 'DATABASE_NOT_CONFIGURED', message: 'Media editing is unavailable' } });
+      const mediaId = z.string().uuid().safeParse(request.params.mediaId);
+      const parsed = mediaUpdateSchema.safeParse(request.body);
+      if (!mediaId.success || !parsed.success) return reply.code(400).send({ error: { code: 'VALIDATION_ERROR', message: 'Invalid media update' } });
+      const client = await database.connect();
+      try {
+        await client.query('BEGIN');
+        const actorId = await staffActor(client, request.identity);
+        if (!actorId) { await client.query('ROLLBACK'); return reply.code(403).send({ error: { code: 'ACTOR_NOT_PROVISIONED', message: 'Staff account is not provisioned' } }); }
+        const found = await client.query<{ id: string; product_id: string; alt_text: string; sort_order: number; focal_point: unknown; upload_status: string }>(
+          'SELECT id, product_id, alt_text, sort_order, focal_point, upload_status FROM public.product_media WHERE id = $1 AND deleted_at IS NULL FOR UPDATE',
+          [mediaId.data],
+        );
+        const media = found.rows[0];
+        if (!media) { await client.query('ROLLBACK'); return reply.code(404).send({ error: { code: 'MEDIA_NOT_FOUND', message: 'Media record not found' } }); }
+        if (media.upload_status !== 'UPLOADED') { await client.query('ROLLBACK'); return reply.code(409).send({ error: { code: 'MEDIA_NOT_EDITABLE', message: 'Only verified uploads can be reordered or edited' } }); }
+        const updated = await client.query(
+          `UPDATE public.product_media SET
+            alt_text = COALESCE($2,alt_text), sort_order = COALESCE($3,sort_order),
+            focal_point = CASE WHEN $4 THEN $5::jsonb ELSE focal_point END
+           WHERE id = $1
+           RETURNING id, alt_text AS "altText", sort_order AS "sortOrder", focal_point AS "focalPoint"`,
+          [media.id, parsed.data.altText ?? null, parsed.data.sortOrder ?? null,
+            Object.hasOwn(parsed.data,'focalPoint'), JSON.stringify(parsed.data.focalPoint ?? {})],
+        );
+        await client.query(
+          `UPDATE public.products SET updated_by = $2,
+            status = CASE WHEN status = 'ACTIVE' THEN 'IN_REVIEW' ELSE status END,
+            approved_by = NULL, approved_at = NULL, updated_at = now()
+           WHERE id = $1`,
+          [media.product_id, actorId],
+        );
+        await client.query(
+          `INSERT INTO public.audit_logs (actor_id, action, entity_type, entity_id, before_json, after_json, reason, correlation_id)
+           VALUES ($1,'PRODUCT_MEDIA_UPDATED','PRODUCT_MEDIA',$2,$3::jsonb,$4::jsonb,'Product media metadata updated',$5)`,
+          [actorId, media.id, JSON.stringify({ altText: media.alt_text, sortOrder: media.sort_order, focalPoint: media.focal_point }),
+            JSON.stringify(updated.rows[0]), request.id],
+        );
+        await client.query('COMMIT');
+        return reply.send({ data: updated.rows[0] });
+      } catch (error) {
+        await client.query('ROLLBACK').catch(() => undefined);
+        request.log.error({ err: error }, 'Media metadata update failed');
+        return reply.code(500).send({ error: { code: 'MEDIA_UPDATE_FAILED', message: 'Could not update product media' } });
       } finally { client.release(); }
     });
 
