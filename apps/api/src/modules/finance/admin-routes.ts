@@ -285,15 +285,15 @@ export const financeAdminRoutes: FastifyPluginAsync<Options> = async (app, { dat
       if (!item) { await client.query('ROLLBACK'); return reply.code(404).send({ error: { code: 'CREDIT_NOTE_DRAFT_NOT_FOUND', message: 'Credit note draft not found' } }); }
       if (item.status !== 'PENDING_APPROVAL') { await client.query('ROLLBACK'); return reply.code(409).send({ error: { code: 'CREDIT_NOTE_INVALID_STATE', message: 'Only submitted credit notes can be approved' } }); }
       if (item.created_by === reviewerId) { await client.query('ROLLBACK'); return reply.code(403).send({ error: { code: 'MAKER_CHECKER_REQUIRED', message: 'The credit note maker cannot approve their own credit note' } }); }
-      const invoice = await client.query<{ seller_snapshot: unknown; buyer_snapshot: unknown; place_of_supply: string | null; invoice_date: string }>(
-        "SELECT seller_snapshot,buyer_snapshot,place_of_supply,invoice_date::text FROM public.tax_invoices WHERE id=$1 AND status='ISSUED' FOR SHARE",
+      const invoice = await client.query<{ seller_snapshot: unknown; buyer_snapshot: unknown; place_of_supply: string | null; invoice_date: string; order_id: string }>(
+        "SELECT seller_snapshot,buyer_snapshot,place_of_supply,invoice_date::text,order_id FROM public.tax_invoices WHERE id=$1 AND status='ISSUED' FOR SHARE",
         [item.invoice_id],
       );
-      const refund = await client.query<{ amount_minor: string; return_request_id: string | null }>(
-        "SELECT amount_minor::text,return_request_id FROM public.refund_requests WHERE id=$1 AND status='SUCCEEDED' AND approved_by IS NOT NULL FOR SHARE",
+      const refund = await client.query<{ amount_minor: string; return_request_id: string | null; order_id: string }>(
+        "SELECT amount_minor::text,return_request_id,order_id FROM public.refund_requests WHERE id=$1 AND status='SUCCEEDED' AND approved_by IS NOT NULL FOR SHARE",
         [item.refund_request_id],
       );
-      if (!invoice.rows[0] || !refund.rows[0] || BigInt(refund.rows[0].amount_minor) !== BigInt(item.total_minor) || refund.rows[0].return_request_id !== item.return_request_id) {
+      if (!invoice.rows[0] || !refund.rows[0] || BigInt(refund.rows[0].amount_minor) !== BigInt(item.total_minor) || refund.rows[0].return_request_id !== item.return_request_id || refund.rows[0].order_id !== invoice.rows[0].order_id) {
         await client.query('ROLLBACK'); return reply.code(409).send({ error: { code: 'CREDIT_NOTE_SOURCE_CHANGED', message: 'Issued invoice and succeeded refund must still match the credit note total' } });
       }
       if (item.return_request_id) {
