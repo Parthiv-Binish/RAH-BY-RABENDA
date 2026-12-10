@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS public.credit_note_drafts (
   credit_note_number text NOT NULL UNIQUE,
   invoice_id uuid NOT NULL REFERENCES public.tax_invoices(id) ON DELETE RESTRICT,
   return_request_id uuid REFERENCES public.return_requests(id) ON DELETE RESTRICT,
-  refund_request_id uuid NOT NULL UNIQUE REFERENCES public.refund_requests(id) ON DELETE RESTRICT,
+  refund_request_id uuid NOT NULL REFERENCES public.refund_requests(id) ON DELETE RESTRICT,
   issue_date date NOT NULL,
   reason text NOT NULL,
   taxable_value_minor bigint NOT NULL CHECK (taxable_value_minor >= 0),
@@ -33,6 +33,9 @@ CREATE TABLE IF NOT EXISTS public.credit_note_drafts (
   submitted_at timestamptz,
   approved_by uuid REFERENCES public.app_users(id) ON DELETE RESTRICT,
   approved_at timestamptz,
+  rejected_by uuid REFERENCES public.app_users(id) ON DELETE RESTRICT,
+  rejected_at timestamptz,
+  rejection_reason text,
   issued_credit_note_id uuid REFERENCES public.credit_notes(id) ON DELETE RESTRICT,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
@@ -44,6 +47,23 @@ CREATE TABLE IF NOT EXISTS public.credit_note_drafts (
 
 CREATE INDEX IF NOT EXISTS credit_note_drafts_status_created_idx
   ON public.credit_note_drafts(status, created_at DESC);
+
+CREATE UNIQUE INDEX IF NOT EXISTS credit_note_drafts_active_refund_unique_idx
+  ON public.credit_note_drafts(refund_request_id)
+  WHERE status <> 'REJECTED';
+
+ALTER TABLE public.credit_note_drafts ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.credit_note_drafts FROM PUBLIC;
+DO $ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+    REVOKE ALL ON public.credit_note_drafts FROM anon;
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+    REVOKE ALL ON public.credit_note_drafts FROM authenticated;
+  END IF;
+END $;
+
+COMMENT ON TABLE public.credit_note_drafts IS 'Maker-checker credit note drafts; tax values are supplied by finance and issuance is immutable.';
 
 DROP TRIGGER IF EXISTS credit_note_drafts_updated_at ON public.credit_note_drafts;
 CREATE TRIGGER credit_note_drafts_updated_at
