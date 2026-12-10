@@ -43,6 +43,7 @@ The API readiness endpoint remains HTTP 503 until PostgreSQL and Redis/queue che
 - [Privacy, consent and cookie requirements](docs/legal/PRIVACY-CONSENT-COOKIES.md)
 - [India legal and regulatory compliance matrix](docs/legal/INDIA-COMPLIANCE-MATRIX.md)
 - [Privacy/security implementation checklist](docs/legal/PRIVACY-SECURITY-IMPLEMENTATION.md)
+- [Privacy and compliance release approval register](docs/legal/RELEASE-APPROVAL-REGISTER.md)
 
 ## Release and privacy principles
 
