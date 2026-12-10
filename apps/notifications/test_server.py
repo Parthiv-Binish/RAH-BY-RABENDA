@@ -8,16 +8,23 @@ import server
 class NotificationProviderTests(unittest.TestCase):
     def setUp(self):
         self.old_key = server.OPENWA_API_KEY
+        self.old_session_id = server._openwa_session_id
+        self.old_session_started = server._openwa_session_started
         server.OPENWA_API_KEY = "test-openwa-key"
+        server._openwa_session_id = None
+        server._openwa_session_started = False
 
     def tearDown(self):
         server.OPENWA_API_KEY = self.old_key
+        server._openwa_session_id = self.old_session_id
+        server._openwa_session_started = self.old_session_started
 
+    @patch("server.ensure_openwa_session", return_value="session-uuid")
     @patch("server.urlopen")
-    def test_openwa_send_uses_documented_easy_api_contract(self, urlopen):
+    def test_openwa_send_uses_rmyndharis_session_api(self, urlopen, ensure_session):
         response = MagicMock()
         response.__enter__.return_value.read.return_value = json.dumps(
-            {"success": True, "data": "message-id"}
+            {"messageId": "message-id", "timestamp": 1719400000}
         ).encode()
         urlopen.return_value = response
 
@@ -26,13 +33,41 @@ class NotificationProviderTests(unittest.TestCase):
         )
 
         self.assertTrue(result["accepted"])
+        self.assertEqual(result["messageId"], "message-id")
+        ensure_session.assert_called_once()
         request = urlopen.call_args.args[0]
-        self.assertTrue(request.full_url.endswith("/api/messages/sendText"))
+        self.assertTrue(
+            request.full_url.endswith(
+                "/api/sessions/session-uuid/messages/send-text"
+            )
+        )
         self.assertEqual(request.get_header("X-api-key"), "test-openwa-key")
         self.assertEqual(
             json.loads(request.data),
-            {"to": "919876543210@c.us", "content": "Order placed"},
+            {"chatId": "919876543210@c.us", "text": "Order placed"},
         )
+
+    @patch("server.urlopen")
+    def test_openwa_session_is_created_and_started_once(self, urlopen):
+        responses = []
+        for payload in (
+            [],
+            {"id": "session-uuid", "name": "rah-by-rabenda", "status": "STOPPED"},
+            {"id": "session-uuid", "status": "STARTING"},
+        ):
+            response = MagicMock()
+            response.__enter__.return_value.read.return_value = json.dumps(payload).encode()
+            responses.append(response)
+        urlopen.side_effect = responses
+
+        session_id = server.ensure_openwa_session()
+
+        self.assertEqual(session_id, "session-uuid")
+        self.assertEqual(urlopen.call_count, 3)
+        self.assertTrue(urlopen.call_args_list[0].args[0].full_url.endswith("/api/sessions?limit=100&offset=0"))
+        self.assertTrue(urlopen.call_args_list[1].args[0].full_url.endswith("/api/sessions"))
+        self.assertTrue(urlopen.call_args_list[2].args[0].full_url.endswith("/api/sessions/session-uuid/start"))
+        self.assertEqual(json.loads(urlopen.call_args_list[1].args[0].data), {"name": "rah-by-rabenda"})
 
     def test_openwa_rejects_local_or_malformed_numbers(self):
         with self.assertRaises(ValueError):
