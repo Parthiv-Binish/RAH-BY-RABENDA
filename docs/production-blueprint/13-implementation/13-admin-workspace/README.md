@@ -27,7 +27,7 @@
 
 - CI must pass migration, seed, lint, typecheck, unit/integration test and production build steps.
 - Add route-handler and UI tests for authenticated proxy behavior, invalid origins, invalid paths, oversized requests, upstream errors and price approval outcomes.
-- Admin UI changes have not yet been executed through the repository CI pipeline; verify lint, typecheck, unit/integration tests and production build before merge.
+- GitHub Actions CI run #714 completed migration, seed, lint, typecheck, test and production build steps successfully for the branch head.
 - Complete end-to-end tests with actual provider-issued MFA tokens and provisioned staff roles before release.
 
 ## Release limitations
