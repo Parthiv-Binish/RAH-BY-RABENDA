@@ -1,21 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getFreshAuthSession } from '@/lib/auth';
+import { isAllowedCustomerMutationOrigin, resolveCustomerApiPath } from '@/lib/customer-api-security';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 type RouteContext = { params: Promise<{ path: string[] }> };
-const apiPrefixes: Record<string, string> = {
-  cart: '/api/v1/cart',
-  locations: '/api/v1/master/postal-codes',
-  addresses: '/api/v1/customer/addresses',
-  checkout: '/api/v1/checkout',
-  orders: '/api/v1/orders',
-  support: '/api/v1/customer/support',
-  consent: '/api/v1/customer/consent',
-  privacy: '/api/v1/privacy/requests',
-};
-
 function apiBase(): string | null {
   const configured = process.env.API_BASE_URL;
   if (!configured) return process.env.NODE_ENV === 'production' ? null : 'http://localhost:4000';
@@ -30,16 +20,13 @@ async function proxy(request: NextRequest, context: RouteContext, method: string
   const session = await getFreshAuthSession();
   if (!session) return NextResponse.json({ error: { code: 'UNAUTHENTICATED', message: 'Sign in to continue' } }, { status: 401 });
   if (method !== 'GET' && method !== 'HEAD') {
-    const expectedOrigin = process.env.AUTH_OIDC_REDIRECT_URI
-      ? new URL(process.env.AUTH_OIDC_REDIRECT_URI).origin
-      : request.nextUrl.origin;
-    if (request.headers.get('origin') !== expectedOrigin) {
+    if (!isAllowedCustomerMutationOrigin(request.headers.get('origin'), process.env.AUTH_OIDC_REDIRECT_URI, request.nextUrl.origin)) {
       return NextResponse.json({ error: { code: 'INVALID_ORIGIN', message: 'Request origin is not allowed' } }, { status: 403 });
     }
   }
   const { path } = await context.params;
-  const prefix = path[0] ? apiPrefixes[path[0]] : undefined;
-  if (!prefix || path.some((segment) => !/^[a-zA-Z0-9._~-]{1,128}$/.test(segment) || segment === '.' || segment === '..')) {
+  const apiPath = resolveCustomerApiPath(path);
+  if (!apiPath) {
     return NextResponse.json({ error: { code: 'INVALID_PATH', message: 'Customer API path is invalid' } }, { status: 400 });
   }
   const base = apiBase();
@@ -51,8 +38,7 @@ async function proxy(request: NextRequest, context: RouteContext, method: string
       return NextResponse.json({ error: { code: 'PAYLOAD_TOO_LARGE', message: 'Request body exceeds the 1 MiB limit' } }, { status: 413 });
     }
   }
-  const suffix = path.slice(1).map(encodeURIComponent).join('/');
-  const target = new URL(suffix ? `${prefix}/${suffix}` : prefix, base);
+  const target = new URL(apiPath, base);
   target.search = request.nextUrl.search;
   try {
     const upstream = await fetch(target, {
