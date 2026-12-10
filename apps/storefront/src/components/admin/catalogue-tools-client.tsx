@@ -37,6 +37,8 @@ export function CatalogueToolsClient() {
   const [attributeTarget, setAttributeTarget] = useState('PRODUCT');
   const [attributeRequired, setAttributeRequired] = useState(false);
   const [enumOptions, setEnumOptions] = useState('');
+  const [productAttributesJson, setProductAttributesJson] = useState('[]');
+  const [variantAttributesJson, setVariantAttributesJson] = useState('[]');
   const [attributeFilterable, setAttributeFilterable] = useState(false);
   const [csvFile, setCsvFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
@@ -119,6 +121,18 @@ export function CatalogueToolsClient() {
       setNotice('Variant details saved. The price change is pending independent approval.');
       await loadSelected(selectedId);
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Variant update failed'); }
+    finally { setBusy(false); }
+  }
+
+  async function saveAttributeAssignments(path: string, value: string) {
+    setBusy(true); setError(''); setNotice('');
+    try {
+      const parsed = JSON.parse(value) as unknown;
+      if (!Array.isArray(parsed)) throw new Error('Attribute assignments must be a JSON array.');
+      const { response, payload } = await api(path, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(parsed) });
+      if (!response.ok) throw new Error(payload.error?.message ?? 'Attribute assignments could not be saved');
+      setNotice('Attribute assignments saved and audited.');
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Attribute assignments could not be saved'); }
     finally { setBusy(false); }
   }
 
@@ -214,6 +228,11 @@ export function CatalogueToolsClient() {
         <label>SEO description<textarea rows={2} maxLength={500} value={seoDescription} onChange={(event) => setSeoDescription(event.target.value)} /></label>
         <button className="admin-primary-button" disabled={busy}>Save product metadata</button>
       </form>
+      <h3>Product attribute assignments</h3>
+      <label>Assignments JSON · [{"attributeId":"UUID","value":"value"}]
+        <textarea rows={3} value={productAttributesJson} onChange={(event) => setProductAttributesJson(event.target.value)} />
+      </label>
+      <button className="admin-secondary-button" type="button" disabled={busy} onClick={() => void saveAttributeAssignments(`products/${selected.id}/attributes`, productAttributesJson)}>Save product attributes</button>
       <h3>Variants & pricing</h3>
       {variants.length === 0 ? <p>No variants found for this product.</p> : variants.map((variant) => <form className="admin-product-form" key={variant.id} onSubmit={(event) => { event.preventDefault(); void saveVariant(variant, event.currentTarget); }}>
         <strong>{variant.sku} <small>SKU is immutable</small></strong>
@@ -226,6 +245,10 @@ export function CatalogueToolsClient() {
           <label>New price (paise)<input name="priceMinor" type="number" min="1" step="1" defaultValue={variant.currentPrice?.priceMinor ?? ''} required /></label>
           <label>Compare-at (paise)<input name="compareAtMinor" type="number" min="1" step="1" defaultValue={variant.currentPrice?.compareAtMinor ?? ''} /></label>
         </div>
+        <label>Variant attribute assignments JSON · [{"attributeId":"UUID","value":"value"}]
+          <textarea rows={2} value={variantAttributesJson} onChange={(event) => setVariantAttributesJson(event.target.value)} />
+        </label>
+        <button className="admin-secondary-button" type="button" disabled={busy} onClick={() => void saveAttributeAssignments(`products/${selectedId}/variants/${variant.id}/attributes`, variantAttributesJson)}>Save variant attributes</button>
         <button className="admin-secondary-button" disabled={busy}>Save variant & submit price for approval</button>
       </form>)}
       <h3>Product media</h3>
