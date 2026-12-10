@@ -65,3 +65,7 @@ Do not clone production customer data into developer or preview branches unless 
 ## Release blockers
 
 This document is an implementation contract, not proof of production readiness. Production remains blocked until the business-controlled Neon project, separate roles, environment secrets, migrations, backup/restore, security testing and legal/operational sign-offs are completed.
+
+## Migration environment isolation
+
+The migration and seed runners load only database-specific configuration. Production requires both the pooled `DATABASE_URL` and direct `DATABASE_URL_UNPOOLED` endpoints plus `DATABASE_SSL=true`; they do not require Redis, staff OIDC or storefront-origin settings. API runtime startup continues to enforce its separate production provider requirements.
