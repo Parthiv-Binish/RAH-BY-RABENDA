@@ -9,6 +9,7 @@ type Metric = { label: string; count: number | null; detail: string };
 
 const workspaces = [
   { href: '/admin/crm', title: 'Customer CRM', description: 'Customer 360, order and support history, consent register and audited internal notes.', group: 'CUSTOMER CARE' },
+  { href: '/admin/staff', title: 'Staff & Roles', description: 'Manage provisioned staff accounts and scoped role assignments with audit history.', group: 'IDENTITY & ACCESS' },
   { href: '/admin/catalogue', title: 'Catalogue', description: 'Products, variants, pricing approvals, attributes, media and imports.', group: 'MERCHANDISING' },
   { href: '/admin/operations', title: 'Operations & inventory', description: 'Orders, stock, transfers, cycle counts, procurement, returns and fulfilment.', group: 'FULFILMENT' },
   { href: '/admin/pos', title: 'Point of sale', description: 'Store-scoped terminals, sessions and cash variance review.', group: 'RETAIL' },
