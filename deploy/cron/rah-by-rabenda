@@ -2,6 +2,6 @@
 # Replace /opt/rah-by-rabenda with the absolute checkout directory.
 SHELL=/bin/sh
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-*/5 * * * * cd /opt/rah-by-rabenda && docker compose --env-file .env.production exec -T api pnpm --filter @rah/api worker:expire-reservations >> /var/log/rah-reservation-expiry.log 2>&1
-15 * * * * cd /opt/rah-by-rabenda && docker compose --env-file .env.production exec -T api pnpm --filter @rah/api worker:cleanup-product-media >> /var/log/rah-media-cleanup.log 2>&1
-30 3 * * * cd /opt/rah-by-rabenda && docker compose --env-file .env.production exec -T api pnpm --filter @rah/api worker:cleanup-idempotency-records >> /var/log/rah-idempotency-cleanup.log 2>&1
+*/5 * * * * cd /opt/rah-by-rabenda && docker compose --env-file .env.production exec -T api sh -lc 'cd apps/api && node dist/workers/expire-reservations.js' >> /var/log/rah-reservation-expiry.log 2>&1
+15 * * * * cd /opt/rah-by-rabenda && docker compose --env-file .env.production exec -T api sh -lc 'cd apps/api && node dist/workers/cleanup-product-media.js' >> /var/log/rah-media-cleanup.log 2>&1
+30 3 * * * cd /opt/rah-by-rabenda && docker compose --env-file .env.production exec -T api sh -lc 'cd apps/api && node dist/workers/cleanup-idempotency-records.js' >> /var/log/rah-idempotency-cleanup.log 2>&1
