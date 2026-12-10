@@ -39,3 +39,13 @@ export function sendEmail(to: string, subject: string, text: string, idempotency
 export function sendWhatsAppText(to: string, text: string, idempotencyKey: string): Promise<NotificationResult> {
   return deliver('/v1/whatsapp/send', { to, text }, idempotencyKey);
 }
+
+export function sendOrderEmail(to: string, orderNumber: string, amountMinor: number): Promise<NotificationResult> {
+  const amount = (amountMinor / 100).toLocaleString('en-IN', { style: 'currency', currency: 'INR' });
+  return sendEmail(
+    to,
+    'Your RAH BY RABENDA order ' + orderNumber + ' is placed',
+    'Thank you for shopping with RAH BY RABENDA. Your order ' + orderNumber + ' has been placed. Order total: ' + amount + '. We will share further updates through your account.',
+    'order-email-' + orderNumber,
+  );
+}
