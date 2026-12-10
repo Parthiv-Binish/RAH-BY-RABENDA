@@ -25,7 +25,7 @@ describe('cookie consent receipt API', () => {
   });
 
   it('looks up the latest receipt using only a SHA-256 visitor reference', async () => {
-    const preference = { necessary: true, analytics: false, personalization: true, marketing: false, policyVersion: '2026-12-09' };
+    const preference = { necessary: true, analytics: false, personalization: true, marketing: false, policyVersion: '2026-12-10' };
     const query = vi.fn(async (_sql: string, _params?: unknown[]) => ({ rows: [preference] }));
     const { app } = build(query);
     const visitorId = '123e4567-e89b-12d3-a456-426614174000';
