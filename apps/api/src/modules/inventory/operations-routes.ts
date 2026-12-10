@@ -360,7 +360,7 @@ export const operationsAdminRoutes: FastifyPluginAsync<Options> = async (app, { 
         if(transfer.status!=='IN_TRANSIT'){await client.query('ROLLBACK');return reply.code(409).send({error:{code:'INVALID_TRANSFER_STATE',message:'Only in-transit transfers can be received'}});}
         const items=await client.query<{variant_id:string;quantity:number}>('SELECT variant_id,quantity FROM public.stock_transfer_items WHERE transfer_id=$1 ORDER BY variant_id',[id.data]);
         if(items.rows.length!==quantities.size||items.rows.some(x=>!quantities.has(x.variant_id)||(quantities.get(x.variant_id)??-1)!==Number(x.quantity))){
-          await client.query('ROLLBACK');return reply.code(400).send({error:{code:'INVALID_RECEIPT_QUANTITIES',message:'Receipt quantities must match transfer items and cannot exceed dispatched quantities'}});
+          await client.query('ROLLBACK');return reply.code(400).send({error:{code:'INVALID_RECEIPT_QUANTITIES',message:'Receipt quantities must match the complete dispatched quantities'}});
         }
         for(const item of items.rows){
           const received=quantities.get(item.variant_id)??0;
@@ -442,6 +442,7 @@ export const operationsAdminRoutes: FastifyPluginAsync<Options> = async (app, { 
         if(items.rows.some(x=>x.counted_qty===null)){await client.query('ROLLBACK');return reply.code(409).send({error:{code:'COUNT_INCOMPLETE',message:'All count lines must have a physical quantity'}});}
         for(const item of items.rows){
           const delta=Number(item.counted_qty)-Number(item.system_qty);if(delta===0)continue;
+          if(!item.reason_code){await client.query('ROLLBACK');return reply.code(409).send({error:{code:'COUNT_VARIANCE_REASON_REQUIRED',message:'Every stock variance requires an explicit reason before approval'}});}
           const balance=await client.query('SELECT on_hand_qty,reserved_qty,blocked_qty,version FROM public.stock_balances WHERE variant_id=$1 AND warehouse_id=$2 FOR UPDATE',[item.variant_id,count.rows[0].warehouse_id]);
           const current=balance.rows[0];
           if(!current||Number(current.version)!==Number(item.snapshot_version)||Number(current.on_hand_qty)+delta<Number(current.reserved_qty)+Number(current.blocked_qty)){await client.query('ROLLBACK');return reply.code(409).send({error:{code:'COUNT_VARIANCE_CONFLICT',message:'Count variance conflicts with reservations or blocked stock; reconcile before approval'}});}
