@@ -34,7 +34,10 @@ CI uses PostgreSQL 17 service, frozen pnpm lockfile, migrations and seeds before
 - The warehouse manager has distinct `inventory.count.create`, `inventory.count.submit` and `inventory.count.approve` grants. A follow-up authorization PR (#80) added regression tests preventing `inventory.read` alone from creating or submitting counts.
 - The production Vercel deployment `dpl_DHisx9AvGiF2wgGyx8EGUTPTS4jk` reached READY after running migrations and seeds. No public HTTP smoke test or production API runtime test has been verified.
 - The connected Render workspace has no RAH API/worker services. Its blueprint plan is blocked by missing payment information. Production Redis, OIDC, media-storage and API-origin settings remain outstanding.
-- The Neon project is on a low-retention configuration (6-hour history retention); production backup/restore objectives and a restore drill remain unapproved/unverified.
+- A separate Neon `staging` branch (`br-divine-sea-bi8iuwws`) was created from the production schema/seed baseline. Read-only verification confirmed 28 migrations, 15 seed batches and 107 public tables; no customer records were present. Vercel Preview/Development `DATABASE_URL` now uses the `rah_app_runtime` pooled role on staging, and `DATABASE_URL_UNPOOLED` uses the direct owner connection on staging. Production variables remain on the production branch.
+- The `rah_app_runtime` role has USAGE and DML access in `public`, no membership in `neondb_owner`, and no USAGE on `app_private`. Neon Auth's default email/password sign-up and localhost access are disabled; trusted origins remain empty pending an approved OIDC provider and production origin.
+- Production business/reference data is not ready: 0 states, districts, postal codes and post offices; 0 categories, products, tax categories and warehouses. The manual shipping fee is not configured. Tax and shipping must be approved and populated before checkout can be enabled.
+- The Neon project remains on a low-retention configuration (6-hour history retention); production backup/restore objectives and a restore drill remain unapproved/unverified.
 
 ## Findings
 
@@ -91,9 +94,9 @@ CI uses PostgreSQL 17 service, frozen pnpm lockfile, migrations and seeds before
 ## Not verified / blockers
 
 1. Original audit run 48493269448 identified 7 high, 3 moderate and 1 low advisory. PR #89 updates Fastify/Zod and the lockfile and adds a high-severity audit gate; final CI and residual moderate/low review remain pending.
-2. Read-only Neon verification confirmed migration/seed ledgers, aggregate schema/role counts and least-privilege role grants. Production Render API/worker services, Redis, OIDC tenant, S3 bucket and API-origin settings remain unconfigured or unverified.
+2. Read-only Neon verification confirmed migration/seed ledgers, aggregate schema/role counts and least-privilege role grants. Production Render API/worker services and Redis remain unprovisioned (blueprint plan blocked by missing payment information); external OIDC issuer/client credentials, S3-compatible media bucket, API_BASE_URL and manual shipping fee remain unconfigured. The Vercel project has a READY build but its live flag remains false and no public HTTP smoke test/custom domain is verified.
 3. No authenticated browser session or production-like UI was available for end-to-end, accessibility, performance or penetration testing.
-4. The verified production dependency snapshot returned no known advisories. This is not a permanent clean bill of health; weekly Dependabot and the CI audit gate must remain enabled.
+4. The full dependency graph and production dependency audit returned no known advisories in CI. This is a point-in-time result, not a permanent clean bill of health; weekly Dependabot and the CI audit gate must remain enabled.
 5. No production load test, backup/restore test, disaster-recovery test or live migration rollback test was performed.
 6. No legal, tax or privacy-counsel approval is inferred from this technical audit. Rate limiting, expanded OIDC lifecycle tests and runtime/browser checks remain deferred to coordinated implementation or deployment verification.
 
