@@ -120,7 +120,14 @@ def ensure_openwa_session():
     with _openwa_session_lock:
         if _openwa_session_id and _openwa_session_started:
             return _openwa_session_id
-        sessions = openwa_request("sessions?limit=100&offset=0")
+        try:
+            sessions = openwa_request("sessions?limit=100&offset=0")
+        except HTTPError as error:
+            if error.code in (429, 503):
+                raise RetryableDeliveryError("OpenWA service is temporarily unavailable") from error
+            raise RuntimeError("OpenWA session lookup failed") from error
+        except URLError as error:
+            raise RetryableDeliveryError("OpenWA service is temporarily unavailable") from error
         if isinstance(sessions, dict):
             sessions = sessions.get("sessions", sessions.get("data", []))
         if not isinstance(sessions, list):
@@ -129,7 +136,14 @@ def ensure_openwa_session():
         if session:
             session_id = session.get("id") or session.get("sessionId")
         else:
-            created = openwa_request("sessions", {"name": OPENWA_SESSION_NAME})
+            try:
+                created = openwa_request("sessions", {"name": OPENWA_SESSION_NAME})
+            except HTTPError as error:
+                if error.code in (429, 503):
+                    raise RetryableDeliveryError("OpenWA service is temporarily unavailable") from error
+                raise RuntimeError("OpenWA session creation failed") from error
+            except URLError as error:
+                raise RetryableDeliveryError("OpenWA service is temporarily unavailable") from error
             session_id = created.get("id") or created.get("sessionId") if isinstance(created, dict) else None
             session = created if isinstance(created, dict) else {}
         if not isinstance(session_id, str) or not session_id:
