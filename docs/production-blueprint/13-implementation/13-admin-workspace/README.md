@@ -17,17 +17,17 @@
 
 1. Category create/edit/archive screens: the current API exposes category reads for the storefront but no admin category mutation contract. Add a separately permissioned API/schema and audit events before exposing writes.
 2. Complete product editor hydration for existing description/SEO fields, brand and tax-category selectors, and category assignment. The current editor safely omits untouched optional fields rather than blanking them.
-3. Replace JSON attribute assignment controls with typed controls generated from attribute definitions; add enum option management to existing attributes.
-4. Add media ordering/focal-point editing and image previews; upload, server-side content inspection, completion and deletion are wired.
+3. Add enum option management to existing attribute definitions; current typed assignment controls are generated from active definitions and preserve text, number, boolean, date and enum values.
+4. Add media image previews; media ordering/focal-point editing, signed upload, server-side content inspection, completion and deletion are wired.
 5. Add route/UI automated tests and end-to-end tests with actual provider-issued MFA tokens and provisioned staff roles.
 6. Staff dashboard for order, return, shipment, grievance and privacy request queues.
-7. Audit history and role/permission-aware navigation.
+7. Add an audit-history interface and role/permission-aware navigation.
 
 ## Verification
 
 - CI must pass migration, seed, lint, typecheck, unit/integration test and production build steps.
 - Add route-handler and UI tests for authenticated proxy behavior, invalid origins, invalid paths, oversized requests, upstream errors and price approval outcomes.
-- GitHub Actions CI run #714 completed migration, seed, lint, typecheck, test and production build steps successfully for the branch head.
+- GitHub Actions CI run #714 passed an earlier branch revision. Later CI runs are authoritative for the current branch and must pass before merge.
 - Complete end-to-end tests with actual provider-issued MFA tokens and provisioned staff roles before release.
 
 ## Release limitations
