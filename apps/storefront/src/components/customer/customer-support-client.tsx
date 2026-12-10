@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import './customer.css';
 
 type Ticket = { id: string; ticketNumber: string; subject: string; category: string; priority: string; status: string; receivedAt: string; acknowledgementDueAt: string; resolutionDueAt: string };
@@ -22,11 +22,11 @@ export function CustomerSupportClient() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [signedOut, setSignedOut] = useState(false);
-  async function load() {
+  const load = useCallback(async () => {
     try { setItems(await api<Ticket[]>('support/tickets?limit=50')); }
     catch (cause) { if ((cause as Error & { status?: number }).status === 401) setSignedOut(true); else setError((cause as Error).message); }
-  }
-  useEffect(() => { void load(); }, []);
+  }, []);
+  useEffect(() => { void load(); }, [load]);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setBusy(true); setError(''); setNotice('');
     try {
