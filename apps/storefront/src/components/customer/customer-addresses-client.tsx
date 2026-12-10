@@ -98,7 +98,7 @@ export function CustomerAddressesClient() {
       <h2>Add a delivery address</h2>
       {error && <p className="checkout-error" role="alert">{error}</p>}{notice && <p className="checkout-notice" role="status">{notice}</p>}
       <label>Recipient name<input required minLength={2} maxLength={120} value={form.recipientName} onChange={(e) => setForm({ ...form, recipientName: e.target.value })} /></label>
-      <label>Mobile number<input required inputMode="tel" pattern="\\+?[1-9][0-9]{9,14}" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="10-digit mobile number" /></label>
+      <label>Mobile number<input required inputMode="tel" pattern="\+?[1-9][0-9]{9,14}" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="10-digit mobile number" /></label>
       <label>Address line 1<input required minLength={4} maxLength={240} value={form.line1} onChange={(e) => setForm({ ...form, line1: e.target.value })} /></label>
       <label>Address line 2<input maxLength={240} value={form.line2} onChange={(e) => setForm({ ...form, line2: e.target.value })} /></label>
       <label>Landmark<input maxLength={160} value={form.landmark} onChange={(e) => setForm({ ...form, landmark: e.target.value })} /></label>
