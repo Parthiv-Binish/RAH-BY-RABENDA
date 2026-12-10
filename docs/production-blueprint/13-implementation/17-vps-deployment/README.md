@@ -6,8 +6,10 @@ Prepare a repeatable self-hosted deployment without provisioning a server, purch
 ## Delivered
 - Root multi-target Dockerfile for the Fastify API and Next.js storefront.
 - Compose topology with private API/storefront/Redis network, persistent Redis volume, one-shot checksum-verified Neon migration and seed job, health-gated startup, and Caddy HTTPS ingress.
+- Least-privilege environment mapping: only the migration job receives the direct Neon URL; the API receives only the pooled runtime URL; the storefront receives only OIDC client/session secrets; Caddy receives only the domain.
 - API port is not published on the host; Caddy exposes only TCP 80/443 and optional UDP 443.
 - Production API-origin resolver allows HTTPS endpoints and the single private Docker service origin `http://api:4000`; arbitrary clear-text production HTTP origins fail closed.
+- Database environment validation no longer requires the direct migration credential in the long-running API process; migration connection selection still rejects a Neon pooler endpoint.
 - Secret-free `.env.vps.example`, worker crontab sample, and operator runbook covering host firewall, TLS, Neon pooled/direct URLs, OIDC, backups, restore, updates and rollback.
 - Container workflow builds both targets and validates Compose configuration.
 
