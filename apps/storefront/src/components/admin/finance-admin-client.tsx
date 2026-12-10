@@ -68,11 +68,17 @@ export function FinanceAdminClient() {
         fetch('/api/admin/finance/overview', { cache: 'no-store' }),
         fetch('/api/admin/finance/journals?limit=50', { cache: 'no-store' }),
         fetch('/api/admin/finance/reconciliation-runs?limit=50', { cache: 'no-store' }),
+        fetch('/api/admin/finance/credit-note-eligible-refunds', { cache: 'no-store' }),
+        fetch('/api/admin/finance/credit-note-drafts?limit=50', { cache: 'no-store' }),
+        fetch('/api/admin/finance/credit-notes', { cache: 'no-store' }),
       ]);
       const [o, j, r, eligible, drafts, issued] = await Promise.all([
         overviewResponse.json() as Promise<Envelope<Overview>>,
         journalResponse.json() as Promise<Envelope<Journal[]>>,
         runResponse.json() as Promise<Envelope<ReconciliationRun[]>>,
+        eligibleResponse.json() as Promise<Envelope<EligibleRefund[]>>,
+        draftResponse.json() as Promise<Envelope<CreditNoteDraft[]>>,
+        creditNoteResponse.json() as Promise<Envelope<CreditNote[]>>,
       ]);
       if ([overviewResponse, journalResponse, runResponse].some(response => response.status === 401)) {
         router.replace('/admin/login'); return;
