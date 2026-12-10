@@ -4,6 +4,7 @@
 - Customer tags and dynamic segment definitions/membership.
 - Support ticket, message, assignment and internal-note foundations.
 - Approved communication template versions and campaign lifecycle/approval schema.
+- Staff campaign workspace supports draft creation, approved channel-matched templates, active-segment validation, future schedules, maker submission, independent approval and pause with audit history. No delivery worker or outbound provider is enabled.
 - Campaign delivery records retain the exact consent event and policy version used for eligibility.
 - Append-only anonymous cookie preference evidence with necessary cookies always enabled and optional categories default false.
 - Customer consent history and append-only grant/deny/withdrawal API.
