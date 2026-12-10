@@ -3,7 +3,7 @@
 import './checkout.css';
 
 import Link from 'next/link';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import { readBag, writeBag, type BagItem } from '@/lib/storefront-storage';
 
 type Address = {
@@ -17,7 +17,7 @@ const money = (minor: number) => new Intl.NumberFormat('en-IN', { style: 'curren
 const checkoutIdempotencyStorageKey = 'rah.checkout.idempotency.v1';
 
 type StoredCheckoutKey = { signature: string; key: string };
-function getCheckoutIdempotencyKey(signature: string, cached: React.MutableRefObject<StoredCheckoutKey | null>): string {
+function getCheckoutIdempotencyKey(signature: string, cached: MutableRefObject<StoredCheckoutKey | null>): string {
   if (cached.current?.signature === signature) return cached.current.key;
   try {
     const stored = sessionStorage.getItem(checkoutIdempotencyStorageKey);
@@ -35,7 +35,7 @@ function getCheckoutIdempotencyKey(signature: string, cached: React.MutableRefOb
   return key;
 }
 
-function clearCheckoutIdempotencyKey(cached: React.MutableRefObject<StoredCheckoutKey | null>) {
+function clearCheckoutIdempotencyKey(cached: MutableRefObject<StoredCheckoutKey | null>) {
   cached.current = null;
   try { sessionStorage.removeItem(checkoutIdempotencyStorageKey); } catch { /* Ignore unavailable browser storage. */ }
 }
