@@ -8,6 +8,7 @@
 - Reconciliation run and variance item schema for payments, settlements, refunds, inventory, orders and POS cash.
 - Double-entry journal header/line schema with immutable journal lines.
 - POS cashier session open/close APIs and UI with store-scoped MFA access, opening cash movements, expected-vs-counted cash, mandatory variance reasons and independent manager review before closing a mismatched till.
+- Read-only finance dashboard with issued-invoice and credit-note totals, journal register, and reconciliation run history, each behind dedicated server-side permissions.
 - Journal posting helper validates integer minor units, debit/credit balance and idempotent payload hash before posting.
 - RLS enabled and browser table grants revoked.
 
@@ -24,4 +25,4 @@
 - Razorpay settlement import and payment/refund reconciliation adapters.
 - Return eligibility policy, customer request/approval/pickup APIs and exchange flow.
 - Accountant-reviewed GST rules, tax invoice numbering and accounting chart of accounts.
-- Finance dashboards and exception/variance resolution workflow.
+- Exception/variance resolution actions and finance dashboards beyond the read-only register remain pending. The dashboard does not post journals, issue invoices/credit notes, or execute settlement reconciliation.
