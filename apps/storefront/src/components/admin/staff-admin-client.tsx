@@ -1,6 +1,6 @@
 'use client';
 
-import {useCallback,useEffect,useState} from 'react';
+import {useCallback,useEffect,useState,type FormEvent} from 'react';
 import {useRouter} from 'next/navigation';
 
 type Assignment={assignmentId:string;roleId:string;roleCode:string;roleName:string;scopeType:'GLOBAL'|'STORE'|'WAREHOUSE';scopeId:string|null;expiresAt:string|null};
@@ -48,7 +48,7 @@ export function StaffAdminClient(){
   }catch(e){setError(e instanceof Error?e.message:'Status update failed.');}
   finally{setBusy('');}
  }
- async function grant(event:React.FormEvent<HTMLFormElement>){
+ async function grant(event:FormEvent<HTMLFormElement>){
   event.preventDefault();if(!selected||!selectedRole)return;
   if(selectedRole.scopeType!=='GLOBAL'&&!scopeId.trim()){setError('A store or warehouse scope ID is required.');return;}
   setBusy('grant');setError('');setMessage('');
