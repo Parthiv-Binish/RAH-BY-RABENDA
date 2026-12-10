@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import './customer.css';
 
 type Address = { id: string; recipientName: string; phone: string; line1: string; line2?: string | null; landmark?: string | null; postalCode: string; postOffice: string; city: string | null; district: string; state: string; isDefaultShipping: boolean; isDefaultBilling: boolean };
@@ -34,15 +34,15 @@ export function CustomerAddressesClient() {
   const [notice, setNotice] = useState('');
   const [signedOut, setSignedOut] = useState(false);
 
-  async function load() {
+  const load = useCallback(async () => {
     setLoading(true); setError('');
     try { setItems(await api<Address[]>('addresses')); }
     catch (cause) {
       if ((cause as Error & { status?: number }).status === 401) setSignedOut(true);
       else setError((cause as Error).message);
     } finally { setLoading(false); }
-  }
-  useEffect(() => { void load(); }, []);
+  }, []);
+  useEffect(() => { void load(); }, [load]);
 
   async function searchPins(value: string) {
     setPinQuery(value); setPinId(''); setOfficeId(''); setOffices([]);
