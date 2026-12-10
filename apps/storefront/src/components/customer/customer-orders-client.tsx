@@ -6,6 +6,7 @@ import './customer.css';
 
 type Order = { id: string; orderNumber: string; orderStatus: string; paymentStatus: string; grandTotalMinor: string; currency: string; createdAt: string; shipmentStatus?: string | null; trackingNumber?: string | null };
 type Detail = Order & { subtotalMinor: string; taxMinor: string; shippingMinor: string; shippingTaxMinor: string; items: Array<{ id: string; sku: string; productName: string; quantity: number; unitPriceMinor: string; lineTotalMinor: string; variantSnapshot: Record<string, unknown> }>; cancellation?: { status: string; reasonCode: string } | null; timeline: Array<{ type: string; fromStatus: string | null; toStatus: string | null; createdAt: string }>; addresses: Array<{ kind: string; address: Record<string, unknown> }>; returns: Array<{ returnNumber: string; status: string; reasonCode: string }> };
+type Invoice = { invoiceNumber: string; invoiceDate: string; issuedAt: string; seller: Record<string, unknown>; buyer: Record<string, unknown>; placeOfSupply: string | null; currency: string; taxableValueMinor: string; cgstMinor: string; sgstMinor: string; igstMinor: string; cessMinor: string; discountMinor: string; shippingMinor: string; totalMinor: string; items: Array<{ description: string; hsnSac: string | null; quantity: number; unitPriceMinor: string; taxableValueMinor: string; gstRate: string; cgstMinor: string; sgstMinor: string; igstMinor: string; cessMinor: string; lineTotalMinor: string }> };
 type Envelope<T> = { data?: T; nextCursor?: string | null; error?: { message?: string } };
 const money = (minor: string, currency = 'INR') => new Intl.NumberFormat('en-IN', { style: 'currency', currency }).format(Number(minor) / 100);
 
@@ -28,6 +29,8 @@ export function CustomerOrdersClient() {
   const [cancelReason, setCancelReason] = useState('CHANGE_OF_MIND');
   const [returnReason, setReturnReason] = useState('OTHER');
   const [notice, setNotice] = useState('');
+  const [invoice, setInvoice] = useState<Invoice | null>(null);
+  const [invoiceLoading, setInvoiceLoading] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -38,9 +41,17 @@ export function CustomerOrdersClient() {
   }, []);
 
   async function open(id: string) {
-    setError('');
+    setError(''); setInvoice(null);
     try { setSelected(await api<Detail>(`orders/${id}`)); }
     catch (cause) { setError((cause as Error).message); }
+  }
+
+  async function viewInvoice() {
+    if (!selected) return;
+    setInvoiceLoading(true); setError(''); setInvoice(null);
+    try { setInvoice(await api<Invoice>(`orders/${selected.id}/invoice`)); }
+    catch (cause) { setError((cause as Error).message === 'Issued invoice not found' ? 'A tax invoice has not been issued for this order yet.' : (cause as Error).message); }
+    finally { setInvoiceLoading(false); }
   }
 
   async function submitCancellation() {
@@ -72,10 +83,17 @@ export function CustomerOrdersClient() {
     {selected && <article className="customer-address-form"><h2>{selected.orderNumber}</h2><p>{selected.orderStatus} · {selected.paymentStatus}</p>
       <h3>Items</h3>{selected.items.map((item, index) => <p key={index}>{item.productName} ({item.sku}) × {item.quantity} <strong>{money(item.lineTotalMinor)}</strong></p>)}
       <p>Subtotal <strong>{money(selected.subtotalMinor)}</strong></p><p>Tax <strong>{money(selected.taxMinor)}</strong></p><p>Shipping <strong>{money(selected.shippingMinor)}</strong></p><p>Shipping tax <strong>{money(selected.shippingTaxMinor)}</strong></p><p>Total <strong>{money(selected.grandTotalMinor)}</strong></p>
+      <button type="button" className="admin-secondary-button" onClick={() => void viewInvoice()} disabled={invoiceLoading}>{invoiceLoading ? 'Loading invoice…' : 'View tax invoice'}</button>
       <h3>Order timeline</h3><ol>{selected.timeline.map((event, index) => <li key={index}>{event.type} · {new Date(event.createdAt).toLocaleString('en-IN')}</li>)}</ol>
       {selected.trackingNumber && <p>Tracking reference: {selected.trackingNumber}</p>}
       {selected.orderStatus !== 'CANCELLED' && selected.orderStatus !== 'CANCEL_REQUESTED' && !['DELIVERED','RETURNED'].includes(selected.orderStatus) && <div><label>Cancellation reason<select value={cancelReason} onChange={(e) => setCancelReason(e.target.value)}><option value="CHANGE_OF_MIND">Changed my mind</option><option value="WRONG_ITEM">Wrong item</option><option value="DUPLICATE_ORDER">Duplicate order</option><option value="DELIVERY_TIMELINE">Delivery timeline</option><option value="OTHER">Other</option></select></label><button type="button" className="admin-secondary-button" onClick={() => void submitCancellation()} disabled={busy}>Request cancellation</button></div>}
       {selected.orderStatus === 'DELIVERED' && ['CAPTURED','PARTIALLY_REFUNDED'].includes(selected.paymentStatus) && <div><label>Return reason<select value={returnReason} onChange={(e) => setReturnReason(e.target.value)}><option value="DAMAGED">Damaged</option><option value="DEFECTIVE">Defective</option><option value="WRONG_ITEM">Wrong item</option><option value="NOT_AS_DESCRIBED">Not as described</option><option value="SIZE_OR_FIT">Size or fit</option><option value="OTHER">Other</option></select></label><button type="button" className="admin-secondary-button" onClick={() => void submitReturn()} disabled={busy}>Request return (one of each item)</button></div>}
+      {invoice && <section className="customer-invoice" aria-label="Tax invoice"><div className="admin-title-row"><div><p className="eyebrow">TAX INVOICE</p><h3>{invoice.invoiceNumber}</h3><p>{invoice.invoiceDate} · Issued {new Date(invoice.issuedAt).toLocaleString('en-IN')}</p></div><button type="button" className="admin-secondary-button" onClick={() => window.print()}>Print invoice</button></div>
+        <div className="admin-grid"><div><h4>Seller</h4>{Object.entries(invoice.seller).map(([key, value]) => <p key={key}><strong>{key}:</strong> {String(value ?? '—')}</p>)}</div><div><h4>Buyer</h4>{Object.entries(invoice.buyer).map(([key, value]) => <p key={key}><strong>{key}:</strong> {String(value ?? '—')}</p>)}</div></div>
+        {invoice.placeOfSupply && <p>Place of supply: {invoice.placeOfSupply}</p>}
+        <div className="admin-table-wrap"><table><thead><tr><th>Description</th><th>HSN/SAC</th><th>Qty</th><th>Taxable</th><th>GST</th><th>Line total</th></tr></thead><tbody>{invoice.items.map((line, index) => <tr key={index}><td>{line.description}</td><td>{line.hsnSac ?? '—'}</td><td>{line.quantity}</td><td>{money(line.taxableValueMinor, invoice.currency)}</td><td>{line.gstRate}%</td><td>{money(line.lineTotalMinor, invoice.currency)}</td></tr>)}</tbody></table></div>
+        <p>Taxable value <strong>{money(invoice.taxableValueMinor, invoice.currency)}</strong></p><p>CGST <strong>{money(invoice.cgstMinor, invoice.currency)}</strong></p><p>SGST <strong>{money(invoice.sgstMinor, invoice.currency)}</strong></p><p>IGST <strong>{money(invoice.igstMinor, invoice.currency)}</strong></p><p>CESS <strong>{money(invoice.cessMinor, invoice.currency)}</strong></p><p>Discount <strong>{money(invoice.discountMinor, invoice.currency)}</strong></p><p>Shipping <strong>{money(invoice.shippingMinor, invoice.currency)}</strong></p><h3>Invoice total {money(invoice.totalMinor, invoice.currency)}</h3>
+      </section>}
       <button type="button" className="admin-secondary-button" onClick={() => window.print()}>Print order summary</button>
     </article>}
   </section>;
