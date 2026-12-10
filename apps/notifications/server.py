@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Private notification bridge for Gmail SMTP and OpenWA Easy API."""
+"""Private notification bridge for Gmail SMTP and rmyndharis/OpenWA."""
 import hmac
 import hashlib
 from contextlib import contextmanager
