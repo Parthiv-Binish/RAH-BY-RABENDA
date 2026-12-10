@@ -117,3 +117,14 @@ The following features have since been merged to GitHub main through separate pu
 - **India postal master data:** the official data.gov.in importer is still a draft PR. It requires a business-held `DATAGOVINDIA_API_KEY` and staging reconciliation of source state names. No postal dataset has been imported; the live India Post CEPT validation endpoint also requires server-IP whitelisting.
 
 These code additions improve workflow coverage but do not change the production NO-GO decision. Production still lacks verified API runtime/OIDC configuration, business-approved least-privilege database grants, approved catalogue data, a current-main production deployment and smoke tests, backup/restore evidence, independent security review, and legal/tax/vendor approvals.
+
+
+## 10. Further merged code additions
+
+- **Customer returns:** PR #132 added return-item quantity capture and validation against fulfilled quantities, with transactional reservation/release and audit handling.
+- **CRM audience controls:** PR #131 added campaign audience preview and segment-selection controls. This is still preview-only; no outbound message provider or delivery worker is enabled.
+- **Finance workspace:** PR #129 added read-only invoice, journal and reconciliation registers with permission checks.
+- **Credit notes:** PR #133 added a maker-checker workflow that can issue an aggregate credit note only after a succeeded refund and issued invoice are revalidated. Finance enters the taxable value and CGST/SGST/IGST/cess split manually; the total must equal the settled refund. Invoice party/place-of-supply snapshots are retained and issuance is immutable. The workflow does not calculate GST or provide line-level HSN/SAC credit-note items, so accountant/tax review remains mandatory.
+- **Latest repository schema:** migrations through `0032` and seeds through `0022` are present in main. These have passed disposable PostgreSQL CI; the connected Neon branches have not yet been updated from the last observed 28 migrations / 15 seed runs.
+
+These additions do not remove the production NO-GO conditions. No payment, courier, email/SMS/WhatsApp provider was enabled and no production database migration or deployment was executed.
