@@ -182,3 +182,14 @@ The package has passed the latest application CI and container build workflows, 
 ## CRM customer 360 workspace (feature branch)
 
 The staff CRM workspace is available at `/admin/crm` on `feat/admin-home-dashboard`. It provides a permission-gated customer reference directory and a customer 360 view containing order history, support-ticket history, active tags and latest purpose/channel consent decisions. Staff-only notes are written transactionally and audited. The CRM view intentionally omits direct contact details and full address lines. The new `0033_crm_customer_permissions.sql` migration adds separate read and note permissions; the API also requires staff identity, MFA and an active role grant. This branch still requires fresh CI/container validation and a merge/rebase against current `main` before the feature can be considered integrated.
+
+
+## Additional staff workspaces (feature branch)
+
+The current implementation branch also includes:
+
+- `/admin/staff`: platform-admin-only provisioning of existing OIDC subjects, staff suspension/reactivation, scoped role grants/revocation, expiry validation and last-platform-admin protection. New staff receive no role until a separate least-privilege grant is made.
+- `/admin/content`: versioned homepage content editor for announcement strip, hero copy and internal calls to action. Draft creation and publication are separated by permissions; the author cannot publish their own draft. The public homepage reads only the published revision and falls back to built-in content if the CMS is unavailable.
+- `/admin/reports`: aggregated sales, inventory and customer reports. Sales default to a 30-day window and subtract successful refunds from net captured order value. Inventory low-stock rows currently use a visible five-unit threshold; inventory valuation and audited profit reporting are not included.
+
+New database migrations `0034_staff_administration_permissions.sql`, `0035_storefront_content_cms.sql` and `0036_reporting_permissions.sql` introduce restricted permissions and versioned content tables. These changes are committed to `feat/admin-home-dashboard`; run the full CI, container build and migration/seed verification against the latest branch head before merging.
