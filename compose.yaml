@@ -1,0 +1,119 @@
+name: rah-by-rabenda
+
+services:
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    restart: unless-stopped
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+    networks: [private]
+
+  migrate:
+    build:
+      context: .
+      target: api
+    env_file: .env.production
+    environment:
+      NODE_ENV: production
+      DATABASE_SSL: "true"
+      REDIS_URL: redis://redis:6379
+    command: ["sh", "-lc", "pnpm db:migrate && pnpm db:seed"]
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: "no"
+    networks: [private]
+
+  api:
+    build:
+      context: .
+      target: api
+    env_file: .env.production
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: "4000"
+      DATABASE_SSL: "true"
+      REDIS_URL: redis://redis:6379
+    expose:
+      - "4000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:4000/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    stop_grace_period: 30s
+    networks: [private]
+
+  storefront:
+    build:
+      context: .
+      target: storefront
+    env_file: .env.production
+    environment:
+      NODE_ENV: production
+      HOSTNAME: 0.0.0.0
+      PORT: "3000"
+      API_BASE_URL: http://api:4000
+    expose:
+      - "3000"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 45s
+    stop_grace_period: 30s
+    networks: [private]
+
+  caddy:
+    image: caddy:2.10-alpine
+    env_file: .env.production
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      storefront:
+        condition: service_healthy
+    restart: unless-stopped
+    networks: [private]
+
+volumes:
+  redis_data:
+  caddy_data:
+  caddy_config:
+
+networks:
+  private:
+    driver: bridge
