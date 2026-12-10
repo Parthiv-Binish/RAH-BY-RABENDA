@@ -6,17 +6,6 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 type RouteContext = { params: Promise<{ path: string[] }> };
-const apiPrefixes: Record<string, string> = {
-  cart: '/api/v1/cart',
-  locations: '/api/v1/master/postal-codes',
-  addresses: '/api/v1/customer/addresses',
-  checkout: '/api/v1/checkout',
-  orders: '/api/v1/orders',
-  support: '/api/v1/customer/support',
-  consent: '/api/v1/customer/consent',
-  privacy: '/api/v1/privacy/requests',
-};
-
 function apiBase(): string | null {
   const configured = process.env.API_BASE_URL;
   if (!configured) return process.env.NODE_ENV === 'production' ? null : 'http://localhost:4000';
