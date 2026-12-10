@@ -389,6 +389,52 @@ export const operationsAdminRoutes: FastifyPluginAsync<Options> = async (app, { 
     return reply.send({data:result.rows});
   });
 
+
+  app.get('/suppliers', {preHandler:requirePermission(database,'procurement.purchase_order.write',globalScope)}, async(_request,reply)=>{
+    if(!database)return reply.code(503).send({error:{code:'PROCUREMENT_UNAVAILABLE',message:'Supplier directory is unavailable'}});
+    const result=await database.query(
+      "SELECT id, supplier_code AS \"supplierCode\", legal_name AS \"legalName\" FROM public.suppliers WHERE status='ACTIVE' ORDER BY supplier_code LIMIT 200",
+    );
+    return reply.send({data:result.rows});
+  });
+
+  app.get('/purchase-order-variants', {preHandler:requirePermission(database,'procurement.purchase_order.write',globalScope)}, async(_request,reply)=>{
+    if(!database)return reply.code(503).send({error:{code:'PROCUREMENT_UNAVAILABLE',message:'Purchase order catalogue is unavailable'}});
+    const result=await database.query(
+      `SELECT pv.id AS "variantId", pv.sku, pv.variant_name AS "variantName", p.name AS "productName"
+       FROM public.product_variants pv JOIN public.products p ON p.id=pv.product_id
+       WHERE pv.status='ACTIVE' AND p.status='ACTIVE'
+       ORDER BY p.name,pv.sku LIMIT 1000`,
+    );
+    return reply.send({data:result.rows});
+  });
+
+  app.get<{Params:{purchaseOrderId:string}}>('/purchase-orders/:purchaseOrderId', {preHandler:requirePermission(database,'procurement.purchase_order.read',globalScope)}, async(request,reply)=>{
+    if(!database)return reply.code(503).send({error:{code:'PROCUREMENT_UNAVAILABLE',message:'Purchase order detail is unavailable'}});
+    const id=z.string().uuid().safeParse(request.params.purchaseOrderId);
+    if(!id.success)return reply.code(400).send({error:{code:'VALIDATION_ERROR',message:'Invalid purchase order id'}});
+    const header=await database.query(
+      `SELECT po.id,po.po_number AS "poNumber",po.status,po.expected_at AS "expectedAt",
+        s.legal_name AS "supplierName",w.name AS "warehouseName"
+       FROM public.purchase_orders po JOIN public.suppliers s ON s.id=po.supplier_id
+       JOIN public.warehouses w ON w.id=po.warehouse_id WHERE po.id=$1`,
+      [id.data],
+    );
+    if(!header.rows[0])return reply.code(404).send({error:{code:'PURCHASE_ORDER_NOT_FOUND',message:'Purchase order not found'}});
+    const items=await database.query(
+      `SELECT poi.variant_id AS "variantId",pv.sku,p.name AS "productName",
+        poi.ordered_qty AS "orderedQuantity",poi.received_qty AS "receivedQuantity",
+        (poi.ordered_qty-poi.received_qty) AS "outstandingQuantity",
+        poi.unit_cost_minor::text AS "unitCostMinor",poi.tax_minor::text AS "taxMinor"
+       FROM public.purchase_order_items poi
+       JOIN public.product_variants pv ON pv.id=poi.variant_id
+       JOIN public.products p ON p.id=pv.product_id
+       WHERE poi.purchase_order_id=$1 ORDER BY pv.sku`,
+      [id.data],
+    );
+    return reply.send({data:{...header.rows[0],items:items.rows}});
+  });
+
   app.post('/purchase-orders', {preHandler:requirePermission(database,'procurement.purchase_order.write',globalScope)}, async(request,reply)=>{
     if(!database||!request.identity)return reply.code(503).send({error:{code:'PROCUREMENT_UNAVAILABLE',message:'Purchase orders are unavailable'}});
     const schema=z.strictObject({
@@ -455,7 +501,7 @@ export const operationsAdminRoutes: FastifyPluginAsync<Options> = async (app, { 
     {preHandler:requirePermission(database,'procurement.purchase_order.write',globalScope)},async(request,reply)=>{
       if(!database||!request.identity)return reply.code(503).send({error:{code:'PROCUREMENT_UNAVAILABLE',message:'Goods receipt is unavailable'}});
       const id=uuid.safeParse(request.params.purchaseOrderId);
-      const schema=z.strictObject({idempotencyKey:z.string().trim().min(16).max(160),items:z.array(z.strictObject({variantId:uuid,receivedQuantity:z.number().int().min(1).max(100000)})).min(1).max(200)});
+      const schema=z.strictObject({idempotencyKey:z.string().trim().min(16).max(160),items:z.array(z.strictObject({variantId:uuid,receivedQuantity:z.number().int().min(0).max(100000)})).min(1).max(200)});
       const parsed=schema.safeParse(request.body);
       if(!id.success||!parsed.success)return reply.code(400).send({error:{code:'VALIDATION_ERROR',message:'Invalid goods receipt'}});
       const actorId=await staffId(database,request.identity);if(!actorId)return reply.code(403).send({error:{code:'STAFF_NOT_PROVISIONED',message:'Staff account is not provisioned'}});
@@ -472,14 +518,16 @@ export const operationsAdminRoutes: FastifyPluginAsync<Options> = async (app, { 
         if(!po){await client.query('ROLLBACK');return reply.code(404).send({error:{code:'PURCHASE_ORDER_NOT_FOUND',message:'Purchase order not found'}});}
         if(!['APPROVED','SENT','PARTIALLY_RECEIVED'].includes(po.status)){await client.query('ROLLBACK');return reply.code(409).send({error:{code:'INVALID_PURCHASE_ORDER_STATE',message:'Purchase order is not approved for receiving'}});}
         const poItems=await client.query<{id:string;variant_id:string;ordered_qty:number;received_qty:number}>('SELECT id,variant_id,ordered_qty,received_qty FROM public.purchase_order_items WHERE purchase_order_id=$1 ORDER BY variant_id FOR UPDATE',[id.data]);
-        if(poItems.rows.length!==grouped.size||poItems.rows.some(line=>!grouped.has(line.variant_id)||Number(line.received_qty)+(grouped.get(line.variant_id)??0)>Number(line.ordered_qty))){
+        if(poItems.rows.length!==grouped.size||poItems.rows.some(line=>!grouped.has(line.variant_id)||Number(line.received_qty)+(grouped.get(line.variant_id)??0)>Number(line.ordered_qty))||![...grouped.values()].some(quantity=>quantity>0)){
           await client.query('ROLLBACK');return reply.code(409).send({error:{code:'RECEIPT_QUANTITY_EXCEEDED',message:'Receipt lines must match PO SKUs and cannot exceed outstanding quantities'}});}
         const receiptNumber=`GR-${new Date().toISOString().slice(0,10).replaceAll('-','')}-${randomUUID().slice(0,8).toUpperCase()}`;
         const receipt=await client.query<{id:string}>(`INSERT INTO public.goods_receipts (receipt_number,purchase_order_id,warehouse_id,received_by,status,idempotency_key,request_hash)
           VALUES ($1,$2,$3,$4,'QC_PENDING',$5,$6) RETURNING id`,[receiptNumber,id.data,po.warehouse_id,actorId,parsed.data.idempotencyKey,requestHash]);
         for(const line of poItems.rows){const received=grouped.get(line.variant_id)!;
-          await client.query('INSERT INTO public.goods_receipt_items (goods_receipt_id,purchase_order_item_id,received_qty,accepted_qty,rejected_qty) VALUES ($1,$2,$3,0,0)',[receipt.rows[0]?.id,line.id,received]);
-          await client.query('UPDATE public.purchase_order_items SET received_qty=received_qty+$1 WHERE id=$2',[received,line.id]);
+          if(received>0){
+            await client.query('INSERT INTO public.goods_receipt_items (goods_receipt_id,purchase_order_item_id,received_qty,accepted_qty,rejected_qty) VALUES ($1,$2,$3,0,0)',[receipt.rows[0]?.id,line.id,received]);
+            await client.query('UPDATE public.purchase_order_items SET received_qty=received_qty+$1 WHERE id=$2',[received,line.id]);
+          }
         }
         const remaining=poItems.rows.some(line=>Number(line.received_qty)+(grouped.get(line.variant_id)??0)<Number(line.ordered_qty));
         await client.query('UPDATE public.purchase_orders SET status=$2,updated_at=now() WHERE id=$1',[id.data,remaining?'PARTIALLY_RECEIVED':'RECEIVED']);
