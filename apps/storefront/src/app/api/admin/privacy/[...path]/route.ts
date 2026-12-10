@@ -15,21 +15,31 @@ function apiBase(): string | null {
   } catch { return null; }
 }
 
-async function proxy(request: NextRequest, context: RouteContext) {
+async function proxy(request: NextRequest, context: RouteContext, method: 'GET' | 'POST') {
   const session = await getFreshAuthSession();
   if (!session) return NextResponse.json({ error: { code: 'UNAUTHENTICATED', message: 'Sign in is required' } }, { status: 401 });
+  if (method !== 'GET') {
+    const expectedOrigin = process.env.AUTH_OIDC_REDIRECT_URI ? new URL(process.env.AUTH_OIDC_REDIRECT_URI).origin : request.nextUrl.origin;
+    if (request.headers.get('origin') !== expectedOrigin) return NextResponse.json({ error: { code: 'INVALID_ORIGIN', message: 'Request origin is not allowed' } }, { status: 403 });
+  }
   const base = apiBase();
   if (!base) return NextResponse.json({ error: { code: 'API_NOT_CONFIGURED', message: 'The private API origin is not configured securely' } }, { status: 503 });
   const { path } = await context.params;
   if (!path.length || path.some((segment) => !/^[a-zA-Z0-9._~-]{1,128}$/.test(segment) || segment === '.' || segment === '..')) {
     return NextResponse.json({ error: { code: 'INVALID_PATH', message: 'Privacy API path is invalid' } }, { status: 400 });
   }
+  let body: string | undefined;
+  if (method !== 'GET') {
+    body = await request.text();
+    if (new TextEncoder().encode(body).byteLength > 65_536) return NextResponse.json({ error: { code: 'PAYLOAD_TOO_LARGE', message: 'Privacy case updates are limited to 64 KiB' } }, { status: 413 });
+  }
   const target = new URL(`/api/v1/admin/privacy/${path.map(encodeURIComponent).join('/')}`, base);
   target.search = request.nextUrl.search;
   try {
     const upstream = await fetch(target, {
-      method: 'GET',
-      headers: { Authorization: `Bearer ${session.accessToken}` },
+      method,
+      headers: { Authorization: `Bearer ${session.accessToken}`, ...(body !== undefined ? { 'Content-Type': request.headers.get('content-type') ?? 'application/json' } : {}) },
+      ...(body !== undefined ? { body } : {}),
       cache: 'no-store',
       redirect: 'error',
     });
@@ -41,4 +51,5 @@ async function proxy(request: NextRequest, context: RouteContext) {
     return NextResponse.json({ error: { code: 'API_UNAVAILABLE', message: 'Privacy API is unavailable' } }, { status: 503 });
   }
 }
-export const GET = proxy;
+export const GET = (request: NextRequest, context: RouteContext) => proxy(request, context, 'GET');
+export const POST = (request: NextRequest, context: RouteContext) => proxy(request, context, 'POST');
