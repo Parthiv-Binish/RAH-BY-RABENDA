@@ -18,6 +18,27 @@ function getVisitorKey(cookieHeader: string | undefined): { raw: string; hash: s
 }
 
 export const cookieConsentRoutes: FastifyPluginAsync<Options> = async (app, { database }) => {
+  app.get('/', async (request, reply) => {
+    if (!database) return reply.code(503).send({ error: { code: 'CONSENT_UNAVAILABLE', message: 'Privacy preferences are temporarily unavailable' } });
+    const candidate = request.headers.cookie?.split(';').map((part) => part.trim()).find((part) => part.startsWith('rah_visitor_id='))?.slice('rah_visitor_id='.length);
+    if (!candidate || !/^[0-9a-f-]{36}$/i.test(candidate)) return reply.send({ data: null });
+    const visitorHash = createHash('sha256').update(candidate).digest('hex');
+    try {
+      const result = await database.query(
+        `SELECT necessary, analytics, personalization, marketing,
+          policy_version AS "policyVersion", created_at AS "updatedAt"
+         FROM public.cookie_consent_events
+         WHERE visitor_key_hash = $1
+         ORDER BY created_at DESC LIMIT 1`,
+        [visitorHash],
+      );
+      return reply.send({ data: result.rows[0] ?? null });
+    } catch (error) {
+      request.log.error({ err: error }, 'Failed to read cookie preferences');
+      return reply.code(503).send({ error: { code: 'CONSENT_UNAVAILABLE', message: 'Privacy preferences are temporarily unavailable' } });
+    }
+  });
+
   app.post('/', async (request, reply) => {
     if (!database) return reply.code(503).send({ error: { code: 'CONSENT_UNAVAILABLE', message: 'Privacy preferences are temporarily unavailable' } });
     const parsed = cookieConsentSchema.safeParse(request.body);

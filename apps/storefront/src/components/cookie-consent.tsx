@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 
 type Preferences = { necessary: true; analytics: boolean; personalization: boolean; marketing: boolean };
 const STORAGE_KEY = 'rah-cookie-preferences-v1';
-const POLICY_VERSION = '2026-12-09';
+const POLICY_VERSION = '2026-12-10';
 const emptyPreferences: Preferences = { necessary: true, analytics: false, personalization: false, marketing: false };
 
 export function CookieConsent() {
@@ -15,16 +15,39 @@ export function CookieConsent() {
   const [receipt, setReceipt] = useState('');
 
   useEffect(() => {
-    try {
-      const stored = localStorage.getItem(STORAGE_KEY);
-      if (stored) {
-        const parsed = JSON.parse(stored) as Partial<Preferences>;
-        const restored: Preferences = { necessary: true, analytics: parsed.analytics === true, personalization: parsed.personalization === true, marketing: parsed.marketing === true };
+    let active = true;
+    async function restore() {
+      let restored: Preferences | null = null;
+      try {
+        const stored = localStorage.getItem(STORAGE_KEY);
+        if (stored) {
+          const parsed = JSON.parse(stored) as Partial<Preferences> & { policyVersion?: string };
+          if (parsed.policyVersion === POLICY_VERSION) {
+            restored = { necessary: true, analytics: parsed.analytics === true, personalization: parsed.personalization === true, marketing: parsed.marketing === true };
+          }
+        }
+      } catch { /* Keep optional choices disabled if browser storage is unavailable. */ }
+      try {
+        const response = await fetch(`${process.env.NEXT_PUBLIC_API_BASE_URL ?? 'http://localhost:4000'}/api/v1/privacy/cookie-consent`, {
+          method: 'GET', credentials: 'include', cache: 'no-store',
+        });
+        if (response.ok) {
+          const payload = await response.json() as { data?: Partial<Preferences> & { policyVersion?: string } | null };
+          if (payload.data?.policyVersion === POLICY_VERSION) {
+            restored = { necessary: true, analytics: payload.data.analytics === true, personalization: payload.data.personalization === true, marketing: payload.data.marketing === true };
+            try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...restored, policyVersion: POLICY_VERSION })); } catch { /* Server remains source of the saved receipt. */ }
+          }
+        }
+      } catch { /* The local preference remains usable; optional trackers are not enabled by this component. */ }
+      if (!active) return;
+      if (restored) {
         setPreferences(restored);
         setDraft(restored);
       }
-    } catch { /* If storage is unavailable, keep optional choices disabled and show the banner. */ }
-    setReady(true);
+      setReady(true);
+    }
+    void restore();
+    return () => { active = false; };
   }, []);
 
   async function save(next: Preferences) {
