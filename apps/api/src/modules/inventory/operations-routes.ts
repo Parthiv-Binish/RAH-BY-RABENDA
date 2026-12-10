@@ -1,6 +1,6 @@
 import type { FastifyPluginAsync } from 'fastify';
 import type { Pool } from 'pg';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { requirePermission } from '../access/guards.js';
 
@@ -95,8 +95,9 @@ const warehouseScope = (request: { body?: unknown; params?: unknown }) => {
       try{
         await client.query('BEGIN');
         await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',[parsed.data.idempotencyKey]);
-        const prior=await client.query<{id:string;receipt_number:string}>('SELECT id,receipt_number FROM public.goods_receipts WHERE idempotency_key=$1',[parsed.data.idempotencyKey]);
-        if(prior.rows[0]){await client.query('COMMIT');return reply.send({data:{receiptId:prior.rows[0].id,receiptNumber:prior.rows[0].receipt_number,replayed:true}});}
+        const requestHash=createHash('sha256').update(JSON.stringify({purchaseOrderId:id.data,items:[...grouped].sort(([a],[b])=>a.localeCompare(b))})).digest('hex');
+        const prior=await client.query<{id:string;receipt_number:string;request_hash:string}>('SELECT id,receipt_number,request_hash FROM public.goods_receipts WHERE idempotency_key=$1',[parsed.data.idempotencyKey]);
+        if(prior.rows[0]){await client.query('COMMIT');if(prior.rows[0].request_hash!==requestHash)return reply.code(409).send({error:{code:'IDEMPOTENCY_CONFLICT',message:'Idempotency key was already used for a different receipt'}});return reply.send({data:{receiptId:prior.rows[0].id,receiptNumber:prior.rows[0].receipt_number,replayed:true}});}
         const poResult=await client.query<{id:string;status:string;warehouse_id:string;po_number:string}>('SELECT id,status,warehouse_id,po_number FROM public.purchase_orders WHERE id=$1 FOR UPDATE',[id.data]);
         const po=poResult.rows[0];
         if(!po){await client.query('ROLLBACK');return reply.code(404).send({error:{code:'PURCHASE_ORDER_NOT_FOUND',message:'Purchase order not found'}});}
@@ -106,8 +107,8 @@ const warehouseScope = (request: { body?: unknown; params?: unknown }) => {
           await client.query('ROLLBACK');return reply.code(409).send({error:{code:'RECEIPT_QUANTITY_EXCEEDED',message:'Receipt lines must match PO SKUs and cannot exceed outstanding quantities'});}
         }
         const receiptNumber=`GR-${new Date().toISOString().slice(0,10).replaceAll('-','')}-${randomUUID().slice(0,8).toUpperCase()}`;
-        const receipt=await client.query<{id:string}>(`INSERT INTO public.goods_receipts (receipt_number,purchase_order_id,warehouse_id,received_by,status,idempotency_key)
-          VALUES ($1,$2,$3,$4,'QC_PENDING',$5) RETURNING id`,[receiptNumber,id.data,po.warehouse_id,actorId,parsed.data.idempotencyKey]);
+        const receipt=await client.query<{id:string}>(`INSERT INTO public.goods_receipts (receipt_number,purchase_order_id,warehouse_id,received_by,status,idempotency_key,request_hash)
+          VALUES ($1,$2,$3,$4,'QC_PENDING',$5,$6) RETURNING id`,[receiptNumber,id.data,po.warehouse_id,actorId,parsed.data.idempotencyKey,requestHash]);
         for(const line of poItems.rows){const received=grouped.get(line.variant_id)!;
           await client.query('INSERT INTO public.goods_receipt_items (goods_receipt_id,purchase_order_item_id,received_qty,accepted_qty,rejected_qty) VALUES ($1,$2,$3,0,0)',[receipt.rows[0]?.id,line.id,received]);
           await client.query('UPDATE public.purchase_order_items SET received_qty=received_qty+$1 WHERE id=$2',[received,line.id]);
@@ -139,7 +140,7 @@ const warehouseScope = (request: { body?: unknown; params?: unknown }) => {
           `SELECT gri.id,poi.variant_id,gri.received_qty,gri.purchase_order_item_id FROM public.goods_receipt_items gri
            JOIN public.purchase_order_items poi ON poi.id=gri.purchase_order_item_id WHERE gri.goods_receipt_id=$1 ORDER BY poi.variant_id FOR UPDATE OF gri`,[id.data]);
         const supplied=new Map(parsed.data.items.map(line=>[line.variantId,line]));
-        if(lines.length===0||lines.rows.length!==supplied.size||lines.rows.some(line=>!supplied.has(line.variant_id))){await client.query('ROLLBACK');return reply.code(400).send({error:{code:'QC_ITEMS_MISMATCH',message:'Inspection must include every receipt SKU exactly once'}});}
+        if(lines.rows.length===0||lines.rows.length!==supplied.size||lines.rows.some(line=>!supplied.has(line.variant_id))){await client.query('ROLLBACK');return reply.code(400).send({error:{code:'QC_ITEMS_MISMATCH',message:'Inspection must include every receipt SKU exactly once'}});}
         let acceptedTotal=0;let rejectedTotal=0;
         for(const line of lines.rows){
           const decision=supplied.get(line.variant_id)!;
