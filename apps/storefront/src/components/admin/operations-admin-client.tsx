@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { OperationsActionsClient } from './operations-actions-client';
+import { OperationsWorkflowQueuesClient } from './operations-workflow-queues-client';
 
 type Envelope<T> = { data?: T; error?: { code?: string; message?: string } };
 type Order = { id: string; orderNumber: string; orderStatus: string; paymentStatus: string; fulfilmentStatus: string; grandTotalMinor: string; currency: string; createdAt: string; itemCount: number };
@@ -137,7 +138,7 @@ export function OperationsAdminClient() {
         </section>
       </div>
     )}
-    {warehouses.length > 0 && selectedWarehouseId && <OperationsActionsClient warehouses={warehouses} balances={stockBalances} selectedWarehouseId={selectedWarehouseId} onChanged={() => void load()} />}
+    {warehouses.length > 0 && selectedWarehouseId && <><OperationsActionsClient warehouses={warehouses} balances={stockBalances} selectedWarehouseId={selectedWarehouseId} onChanged={() => void load()} /><OperationsWorkflowQueuesClient warehouseId={selectedWarehouseId} onChanged={() => void load()} /></>}
     <p className="admin-hint">Order, payment, return and support transitions remain governed by their dedicated permission-checked APIs. No courier provider is connected.</p>
     <p><Link href="/admin/catalogue" className="admin-back-link">Back to catalogue workspace</Link></p>
   </div>;
