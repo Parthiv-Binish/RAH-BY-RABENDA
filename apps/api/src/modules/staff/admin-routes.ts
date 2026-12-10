@@ -7,6 +7,7 @@ type Options={database:Pool|null};
 const globalScope=()=>({type:'GLOBAL' as const});
 const uuid=z.string().uuid();
 const statusSchema=z.strictObject({status:z.enum(['ACTIVE','SUSPENDED'])});
+const provisionSchema=z.strictObject({authSubject:z.string().trim().min(2).max(255),employeeCode:z.string().trim().toUpperCase().regex(/^[A-Z0-9_-]{2,32}$/),department:z.string().trim().max(100).nullable().optional(),jobTitle:z.string().trim().max(120).nullable().optional()});
 const grantSchema=z.strictObject({
   roleId:uuid,
   scopeType:z.enum(['GLOBAL','STORE','WAREHOUSE']),
@@ -19,6 +20,33 @@ async function actorId(database:Pool,identity:{issuer:string;subject:string}) {
 }
 export const staffAdminRoutes:FastifyPluginAsync<Options>=async(app,{database})=>{
   const guard=requirePermission(database,'staff.manage',globalScope);
+  app.post('/staff',{preHandler:guard},async(request,reply)=>{
+    if(!database||!request.identity)return reply.code(503).send({error:{code:'STAFF_ADMIN_UNAVAILABLE',message:'Staff provisioning is unavailable'}});
+    const parsed=provisionSchema.safeParse(request.body);
+    if(!parsed.success)return reply.code(400).send({error:{code:'VALIDATION_ERROR',message:'Invalid staff provisioning details'}});
+    const client=await database.connect();
+    try{
+      await client.query('BEGIN');
+      const administrator=await actorId(database,request.identity);
+      if(!administrator){await client.query('ROLLBACK');return reply.code(403).send({error:{code:'STAFF_NOT_PROVISIONED',message:'Administrator is not provisioned'}});}
+      const inserted=await client.query<{id:string}>(
+        "INSERT INTO public.app_users(auth_issuer,auth_subject,user_type,status) VALUES($1,$2,'STAFF','ACTIVE') ON CONFLICT(auth_issuer,auth_subject) DO NOTHING RETURNING id",
+        [request.identity.issuer,parsed.data.authSubject]);
+      if(!inserted.rows[0]){await client.query('ROLLBACK');return reply.code(409).send({error:{code:'IDENTITY_ALREADY_EXISTS',message:'This identity is already registered; existing accounts are never converted into staff'}});}
+      const staffId=inserted.rows[0].id;
+      await client.query("INSERT INTO public.staff_profiles(user_id,employee_code,department,job_title,status) VALUES($1,$2,$3,$4,'ACTIVE')",
+        [staffId,parsed.data.employeeCode,parsed.data.department??null,parsed.data.jobTitle??null]);
+      await client.query("INSERT INTO public.audit_logs(actor_id,action,entity_type,entity_id,after_json,reason,correlation_id) VALUES($1,'STAFF_PROVISIONED','STAFF',$2,$3::jsonb,'Platform administrator provisioned an existing identity-provider subject',$4)",
+        [administrator,staffId,JSON.stringify({employeeCode:parsed.data.employeeCode,department:parsed.data.department??null,jobTitle:parsed.data.jobTitle??null,issuer:request.identity.issuer}),request.id]);
+      await client.query('COMMIT');
+      return reply.code(201).send({data:{staffId,employeeCode:parsed.data.employeeCode,accountStatus:'ACTIVE',roles:[]}});
+    }catch(error){
+      await client.query('ROLLBACK').catch(()=>undefined);
+      if(typeof error==='object'&&error!==null&&'code'in error&&(error as {code?:string}).code==='23505')return reply.code(409).send({error:{code:'EMPLOYEE_CODE_EXISTS',message:'Employee code is already in use'}});
+      request.log.error({err:error},'Staff provisioning failed');
+      return reply.code(500).send({error:{code:'STAFF_PROVISION_FAILED',message:'Could not provision staff identity'}});
+    }finally{client.release();}
+  });
   app.get('/staff',{preHandler:guard},async(request,reply)=>{
     if(!database)return reply.code(503).send({error:{code:'STAFF_ADMIN_UNAVAILABLE',message:'Staff directory is unavailable'}});
     const result=await database.query(
