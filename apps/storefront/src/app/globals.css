@@ -131,6 +131,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{ou
 .listing-tools label{display:grid;gap:7px;color:var(--muted);font-size:10px;letter-spacing:.08em;text-transform:uppercase}
 .listing-tools input,.listing-tools select{width:100%;min-height:42px;padding:10px;border:1px solid var(--line);border-radius:0;background:transparent;color:var(--foreground);font:12px Arial,sans-serif}
 .result-count{padding:0 5vw 14px;color:var(--muted);font-size:10px}
+.listing-pagination{display:flex;justify-content:center;padding:24px 5vw 56px}.listing-pagination .primary-link{min-width:180px;cursor:pointer}.listing-pagination .primary-link:disabled{opacity:.55;cursor:wait}
 .product-card-visual{position:relative}.product-card-visual>.product-placeholder{display:grid}
 .wishlist-button{position:absolute;right:12px;top:12px;width:38px;height:38px;border:1px solid #dedbd3;background:#f7f6f2;color:#24231f;border-radius:50%;font-size:20px;cursor:pointer}
 .wishlist-button[aria-pressed=true]{color:#8e3f36}
