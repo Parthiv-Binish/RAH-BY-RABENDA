@@ -5,12 +5,14 @@ import {useRouter} from 'next/navigation';
 
 type Assignment={assignmentId:string;roleId:string;roleCode:string;roleName:string;scopeType:'GLOBAL'|'STORE'|'WAREHOUSE';scopeId:string|null;expiresAt:string|null};
 type Staff={id:string;accountStatus:string;employeeCode:string;department:string|null;jobTitle:string|null;staffStatus:string;createdAt:string;roles:Assignment[]};
-type Role={id:string;code:string;name:string;description:string|null;scopeType:'GLOBAL'|'STORE'|'WAREHOUSE';isSystem:boolean;permissionCount:number};
+type Role={id:string;code:string;name:string;description:string|null;scopeType:'GLOBAL'|'STORE'|'WAREHOUSE';isSystem:boolean;permissionCount:number;permissionCodes:string[]};
+type Permission={code:string;module:string;action:string;description:string|null};
 type Envelope<T>={data?:T;error?:{message?:string;code?:string}};
 export function StaffAdminClient(){
  const router=useRouter();
  const [staff,setStaff]=useState<Staff[]>([]);
- const [roles,setRoles]=useState<Role[]>([]);
+ const [roles,setRoles]=useState<Role[]>([]);const [permissions,setPermissions]=useState<Permission[]>([]);
+ const [newRoleCode,setNewRoleCode]=useState('');const [newRoleName,setNewRoleName]=useState('');const [newRoleDescription,setNewRoleDescription]=useState('');const [newRoleScope,setNewRoleScope]=useState<'GLOBAL'|'STORE'|'WAREHOUSE'>('GLOBAL');const [newRolePermissions,setNewRolePermissions]=useState<string[]>([]);const [editingRole,setEditingRole]=useState<Role|null>(null);const [editPermissionCodes,setEditPermissionCodes]=useState<string[]>([]);
  const [selected,setSelected]=useState('');
  const [authSubject,setAuthSubject]=useState('');const [employeeCode,setEmployeeCode]=useState('');const [department,setDepartment]=useState('');const [jobTitle,setJobTitle]=useState('');
  const [roleId,setRoleId]=useState('');
@@ -26,12 +28,13 @@ export function StaffAdminClient(){
   try{
    const auth=await fetch('/api/auth/session',{cache:'no-store'});const authData=await auth.json() as {authenticated?:boolean};
    if(!authData.authenticated){router.replace('/admin/login');return;}
-   const [staffRes,rolesRes]=await Promise.all([fetch('/api/admin/staff/staff',{cache:'no-store'}),fetch('/api/admin/staff/roles',{cache:'no-store'})]);
-   const [s,r]=await Promise.all([staffRes.json() as Promise<Envelope<Staff[]>>,rolesRes.json() as Promise<Envelope<Role[]>>]);
-   if(staffRes.status===401||rolesRes.status===401){router.replace('/admin/login');return;}
+   const [staffRes,rolesRes,permissionsRes]=await Promise.all([fetch('/api/admin/staff/staff',{cache:'no-store'}),fetch('/api/admin/staff/roles',{cache:'no-store'}),fetch('/api/admin/staff/permissions',{cache:'no-store'})]);
+   const [s,r,p]=await Promise.all([staffRes.json() as Promise<Envelope<Staff[]>>,rolesRes.json() as Promise<Envelope<Role[]>>,permissionsRes.json() as Promise<Envelope<Permission[]>>]);
+   if([staffRes,rolesRes,permissionsRes].some(response=>response.status===401)){router.replace('/admin/login');return;}
    if(!staffRes.ok)throw new Error(s.error?.message??'Staff directory is unavailable.');
    if(!rolesRes.ok)throw new Error(r.error?.message??'Role directory is unavailable.');
-   setStaff(s.data??[]);setRoles(r.data??[]);
+   if(!permissionsRes.ok)throw new Error(p.error?.message??'Permission catalogue is unavailable.');
+   setStaff(s.data??[]);setRoles(r.data??[]);setPermissions(p.data??[]);
    if(!roleId&&r.data?.[0])setRoleId(r.data[0].id);
   }catch(e){setError(e instanceof Error?e.message:'Could not load staff administration.');}
   finally{setLoading(false);}
@@ -46,6 +49,21 @@ export function StaffAdminClient(){
    setAuthSubject('');setEmployeeCode('');setDepartment('');setJobTitle('');setMessage('Staff identity '+(data.data?.employeeCode??'')+' provisioned. Assign the least-privilege role next.');await load();
   }catch(e){setError(e instanceof Error?e.message:'Staff provisioning failed.');}finally{setBusy('');}
  }
+ async function createRole(event:FormEvent<HTMLFormElement>){
+  event.preventDefault();setBusy('create-role');setError('');setMessage('');
+  try{const res=await fetch('/api/admin/staff/roles',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:newRoleCode.trim().toUpperCase(),name:newRoleName.trim(),description:newRoleDescription.trim()||null,scopeType:newRoleScope,permissionCodes:newRolePermissions})});const data=await res.json() as Envelope<unknown>;
+   if(!res.ok)throw new Error(data.error?.message??'Custom role could not be created.');
+   setNewRoleCode('');setNewRoleName('');setNewRoleDescription('');setNewRoleScope('GLOBAL');setNewRolePermissions([]);setMessage('Custom role created and audited.');await load();
+  }catch(e){setError(e instanceof Error?e.message:'Custom role creation failed.');}finally{setBusy('');}
+ }
+ async function saveRolePermissions(event:FormEvent<HTMLFormElement>){
+  event.preventDefault();if(!editingRole)return;setBusy('edit-role');setError('');setMessage('');
+  try{const res=await fetch('/api/admin/staff/roles/'+editingRole.id+'/permissions',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({permissionCodes:editPermissionCodes})});const data=await res.json() as Envelope<unknown>;
+   if(!res.ok)throw new Error(data.error?.message??'Role permissions could not be updated.');
+   setEditingRole(null);setMessage('Custom role permissions updated and audited.');await load();
+  }catch(e){setError(e instanceof Error?e.message:'Role permission update failed.');}finally{setBusy('');}
+ }
+ function togglePermission(list:string[],setter:(value:string[])=>void,code:string,checked:boolean){setter(checked?[...list,code]:list.filter(value=>value!==code));}
  async function changeStatus(item:Staff){
   const next=item.accountStatus==='ACTIVE'?'SUSPENDED':'ACTIVE';
   if(!window.confirm((next==='SUSPENDED'?'Suspend':'Reactivate')+' '+item.employeeCode+'?'))return;
@@ -94,7 +112,20 @@ export function StaffAdminClient(){
    </form>
    <p className="admin-hint">Create the person in your trusted OIDC identity provider first, then enter its exact subject claim here. This action never converts an existing customer account into staff. New staff receive no roles until separately assigned.</p>
   </section>
-  <section className="admin-panel"><p className="eyebrow">ROLE CATALOGUE</p><h2>Available roles</h2><div className="admin-table-wrap"><table><thead><tr><th>Role</th><th>Scope</th><th>Permissions</th><th>Type</th></tr></thead><tbody>{roles.map(role=><tr key={role.id}><td><strong>{role.name}</strong><small>{role.code}</small></td><td>{role.scopeType}</td><td>{role.permissionCount}</td><td>{role.isSystem?'System role':'Custom role'}</td></tr>)}</tbody></table></div><p className="admin-hint">This screen assigns existing roles; it does not edit permission definitions or create new staff identities.</p></section>
+  <section className="admin-panel"><p className="eyebrow">ROLE CATALOGUE</p><h2>Available roles</h2><div className="admin-table-wrap"><table><thead><tr><th>Role</th><th>Scope</th><th>Permissions</th><th>Type</th><th></th></tr></thead><tbody>{roles.map(role=><tr key={role.id}><td><strong>{role.name}</strong><small>{role.code}</small></td><td>{role.scopeType}</td><td>{role.permissionCount}</td><td>{role.isSystem?'System role':'Custom role'}</td><td>{!role.isSystem&&<button className="admin-secondary-button" onClick={()=>{setEditingRole(role);setEditPermissionCodes(role.permissionCodes??[]);}}>Edit permissions</button>}</td></tr>)}</tbody></table></div>
+   <p className="admin-hint">System roles are immutable. Custom roles can be created and edited here. The API blocks delegation of the staff-management permission through custom roles.</p>
+  </section>
+  <section className="admin-panel"><p className="eyebrow">CUSTOM ROLE BUILDER</p><h2>Create role and permission set</h2><form className="admin-product-form" onSubmit={createRole}>
+   <label>Role code<input value={newRoleCode} onChange={e=>setNewRoleCode(e.target.value.toUpperCase())} maxLength={40} minLength={3} required placeholder="e.g. CATALOGUE_EDITOR"/></label>
+   <label>Role name<input value={newRoleName} onChange={e=>setNewRoleName(e.target.value)} maxLength={100} minLength={2} required/></label>
+   <label>Scope<select value={newRoleScope} onChange={e=>setNewRoleScope(e.target.value as 'GLOBAL'|'STORE'|'WAREHOUSE')}><option value="GLOBAL">Global</option><option value="STORE">Store</option><option value="WAREHOUSE">Warehouse</option></select></label>
+   <label>Description<input value={newRoleDescription} onChange={e=>setNewRoleDescription(e.target.value)} maxLength={500}/></label>
+   <div className="admin-permission-grid">{permissions.map(permission=><label key={permission.code} className="admin-checkbox-label"><input type="checkbox" checked={newRolePermissions.includes(permission.code)} disabled={permission.code==='staff.manage'} onChange={e=>togglePermission(newRolePermissions,setNewRolePermissions,permission.code,e.target.checked)}/><span><strong>{permission.code}</strong><small>{permission.description??permission.module+' · '+permission.action}</small></span></label>)}</div>
+   <button className="admin-primary-button" disabled={busy!==''||!newRoleCode.trim()||!newRoleName.trim()}>{busy==='create-role'?'Creating…':'Create custom role'}</button>
+  </form></section>
+  {editingRole&&<section className="admin-panel"><div className="admin-list-heading"><div><p className="eyebrow">CUSTOM ROLE PERMISSIONS</p><h2>{editingRole.name}</h2><p>{editingRole.code} · {editingRole.scopeType}</p></div><button className="admin-secondary-button" onClick={()=>setEditingRole(null)}>Close</button></div>
+   <form className="admin-product-form" onSubmit={saveRolePermissions}><div className="admin-permission-grid">{permissions.map(permission=><label key={permission.code} className="admin-checkbox-label"><input type="checkbox" checked={editPermissionCodes.includes(permission.code)} disabled={permission.code==='staff.manage'} onChange={e=>togglePermission(editPermissionCodes,setEditPermissionCodes,permission.code,e.target.checked)}/><span><strong>{permission.code}</strong><small>{permission.description??permission.module+' · '+permission.action}</small></span></label>)}</div><button className="admin-primary-button" disabled={busy!==''}>{busy==='edit-role'?'Saving…':'Save permission set'}</button></form>
+  </section>}
   <section className="admin-panel"><div className="admin-list-heading"><div><p className="eyebrow">STAFF DIRECTORY</p><h2>Provisioned staff</h2></div><span>{staff.length}</span></div>
    {loading?<p>Loading staff…</p>:staff.length===0?<p>No staff identities have been provisioned.</p>:<div className="admin-table-wrap"><table><thead><tr><th>Employee</th><th>Account</th><th>Roles & scopes</th><th>Actions</th></tr></thead><tbody>{staff.map(item=><tr key={item.id}><td><strong>{item.employeeCode}</strong><small>{item.jobTitle??item.department??'Staff'} · {new Date(item.createdAt).toLocaleDateString('en-IN')}</small></td><td>{item.accountStatus}</td><td>{item.roles.length?item.roles.map(role=><div key={role.assignmentId} className="admin-inline-actions"><span>{role.roleName} · {role.scopeType}{role.scopeId?' · '+role.scopeId:''}</span><button className="admin-text-button" disabled={busy!==''} onClick={()=>void revoke(item,role)}>Revoke</button></div>):'No active roles'}</td><td><button className="admin-secondary-button" disabled={busy!==''} onClick={()=>{setSelected(item.id);setMessage('Role assignment target: '+item.employeeCode);}}>{selected===item.id?'Selected':'Assign role'}</button><button className="admin-secondary-button" disabled={busy!==''} onClick={()=>void changeStatus(item)}>{item.accountStatus==='ACTIVE'?'Suspend':'Reactivate'}</button></td></tr>)}</tbody></table></div>}
   </section>
