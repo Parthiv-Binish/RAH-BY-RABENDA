@@ -10,7 +10,9 @@ type Office = { id: string; name: string; city: string; district: string; state:
 type Envelope<T> = { data?: T; error?: { message?: string } };
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch('/api/customer/' + path, { ...init, cache: 'no-store', headers: { ...(init?.body ? { 'Content-Type': 'application/json' } : {}), ...(init?.headers ?? {}) } });
+  const headers = new Headers(init?.headers);
+  if (init?.body) headers.set('Content-Type', 'application/json');
+  const response = await fetch('/api/customer/' + path, { ...init, headers, cache: 'no-store' });
   const payload = await response.json().catch(() => ({})) as Envelope<T>;
   if (!response.ok) {
     const error = new Error(payload.error?.message ?? 'Request failed');
