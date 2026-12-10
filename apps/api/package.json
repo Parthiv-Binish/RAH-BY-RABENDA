@@ -14,7 +14,8 @@
     "db:seed": "tsx src/infrastructure/database/seed.ts",
     "worker:expire-reservations": "tsx src/workers/expire-reservations.ts",
     "worker:cleanup-product-media": "tsx src/workers/cleanup-product-media.ts",
-    "worker:cleanup-idempotency-records": "tsx src/workers/cleanup-idempotency-records.ts"
+    "worker:cleanup-idempotency-records": "tsx src/workers/cleanup-idempotency-records.ts",
+    "db:import-india-postal-master": "tsx src/infrastructure/database/import-india-postal-master.ts"
   },
   "dependencies": {
     "@fastify/cors": "11.4.3",
