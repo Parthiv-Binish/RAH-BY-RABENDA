@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import type { FormEvent } from 'react';
 
 type Department = { id: string; code: string; name: string; sortOrder: number; active?: boolean };
 type Envelope<T> = { data?: T; error?: { message?: string; fieldErrors?: Record<string, string[]> } };
@@ -28,7 +29,7 @@ export function MasterDataAdminClient() {
   }, []);
   useEffect(() => { void load(); }, [load]);
 
-  async function create(event: React.FormEvent<HTMLFormElement>) {
+  async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setSaving(true); setError(''); setNotice('');
     try {
       const response = await fetch('/api/admin/master-data/departments', {
