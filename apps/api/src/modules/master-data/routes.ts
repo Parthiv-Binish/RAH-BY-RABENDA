@@ -1,5 +1,6 @@
 import type { FastifyPluginAsync } from 'fastify';
 import type { Pool } from 'pg';
+import { z } from 'zod';
 import { requireIdentity } from '../identity/oidc.js';
 import { requirePermission } from '../access/guards.js';
 import { departmentCreateSchema } from './schemas.js';
