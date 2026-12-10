@@ -6,12 +6,12 @@ import { resolveMigrationConnectionString } from '../infrastructure/database/con
 
 dotenv.config({ path: resolve(process.cwd(), '../../.env') });
 
-const RESOURCE_ID = process.env.OGD_PINCODE_RESOURCE_ID ?? '5c2f62fe-5afa-4119-a499-fec9d604d5bd';
+const RESOURCE_ID = process.env.OGD_PINCODE_RESOURCE_ID;
 const API_KEY = process.env.DATAGOVINDIA_API_KEY;
 const PAGE_SIZE = 1000;
 const API_BASE = 'https://api.data.gov.in/resource';
 
-if (!API_KEY) {
+if (!RESOURCE_ID) {\n  throw new Error('OGD_PINCODE_RESOURCE_ID is required. Confirm the current resource UUID on the official OGD resource page.');\n}\nif (!API_KEY) {
   throw new Error('DATAGOVINDIA_API_KEY is required. Obtain an API key from data.gov.in; never commit it.');
 }
 
