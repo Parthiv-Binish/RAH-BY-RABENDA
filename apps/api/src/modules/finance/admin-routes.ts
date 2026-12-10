@@ -318,4 +318,42 @@ export const financeAdminRoutes: FastifyPluginAsync<Options> = async (app, { dat
   });
 
 
+
+  app.post<{ Params: { draftId: string } }>('/credit-note-drafts/:draftId/reject', {
+    preHandler: requirePermission(database, 'finance.credit_note.approve', globalScope),
+  }, async (request, reply) => {
+    if (!database || !request.identity) return reply.code(503).send({ error: { code: 'FINANCE_UNAVAILABLE', message: 'Credit note rejection is unavailable' } });
+    const id = creditNoteIdSchema.safeParse(request.params.draftId);
+    const parsed = creditNoteActionSchema.safeParse(request.body);
+    if (!id.success || !parsed.success) return reply.code(400).send({ error: { code: 'VALIDATION_ERROR', message: 'Invalid credit note rejection' } });
+    const client = await database.connect();
+    try {
+      await client.query('BEGIN');
+      const reviewerId = await financeStaffActor(client, request.identity);
+      if (!reviewerId) { await client.query('ROLLBACK'); return reply.code(403).send({ error: { code: 'STAFF_NOT_PROVISIONED', message: 'Staff account is not provisioned' } }); }
+      const draft = await client.query<{ created_by: string; status: string }>(
+        'SELECT created_by,status FROM public.credit_note_drafts WHERE id=$1 FOR UPDATE', [id.data],
+      );
+      const item = draft.rows[0];
+      if (!item) { await client.query('ROLLBACK'); return reply.code(404).send({ error: { code: 'CREDIT_NOTE_DRAFT_NOT_FOUND', message: 'Credit note draft not found' } }); }
+      if (item.status !== 'PENDING_APPROVAL') { await client.query('ROLLBACK'); return reply.code(409).send({ error: { code: 'CREDIT_NOTE_INVALID_STATE', message: 'Only submitted credit notes can be rejected' } }); }
+      if (item.created_by === reviewerId) { await client.query('ROLLBACK'); return reply.code(403).send({ error: { code: 'MAKER_CHECKER_REQUIRED', message: 'The credit note maker cannot reject their own credit note' } }); }
+      await client.query(
+        "UPDATE public.credit_note_drafts SET status='REJECTED',rejected_by=$1,rejected_at=now(),rejection_reason=$2 WHERE id=$3",
+        [reviewerId, parsed.data.note, id.data],
+      );
+      await client.query(
+        "INSERT INTO public.audit_logs (actor_id,action,entity_type,entity_id,after_json,reason,correlation_id) VALUES ($1,'CREDIT_NOTE_DRAFT_REJECTED','CREDIT_NOTE_DRAFT',$2,$3::jsonb,$4,$5)",
+        [reviewerId, id.data, JSON.stringify({ status: 'REJECTED' }), parsed.data.note, request.id],
+      );
+      await client.query('COMMIT');
+      return reply.send({ data: { id: id.data, status: 'REJECTED' } });
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      request.log.error({ err: error }, 'Credit note rejection failed');
+      return reply.code(500).send({ error: { code: 'CREDIT_NOTE_REJECT_FAILED', message: 'Could not reject credit note' } });
+    } finally { client.release(); }
+  });
+
+
 };
