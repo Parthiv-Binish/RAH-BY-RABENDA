@@ -1,9 +1,9 @@
 # CI validation status
 
-**Latest verified main commit:** `7b2d18ba2fb793dbdea7267aee607c7ca0699963`.  
-**Result:** PASS — full PostgreSQL-backed GitHub Actions workflow `48522651061` completed successfully on 2026-12-10.
+**Latest verified main commit:** `dcd78e8f1b765097431d3e22503c67e09a241737`.  
+**Result:** PASS — full PostgreSQL-backed GitHub Actions workflow `48527075191` completed successfully on 2026-12-10.
 
-[View latest main CI run](https://github.com/Parthiv-Binish/RAH-BY-RABENDA/actions/runs/48522651061)
+[View latest main CI run](https://github.com/Parthiv-Binish/RAH-BY-RABENDA/actions/runs/48527075191)
 
 The workflow provisions PostgreSQL 17, applies all migrations and reference seeds, verifies migration/seed idempotency and concurrent runners, then runs lint, TypeScript, tests, production dependency audit and the production build.
 
@@ -15,10 +15,15 @@ The workflow provisions PostgreSQL 17, applies all migrations and reference seed
 - PR #122 — restricted audit history viewer: CI passed.
 - PR #126 — CRM campaign draft and maker-checker approval workflow: CI passed.
 - PR #127 — POS terminal/session controls and cash variance review: CI passed; merged as main commit `7b2d18ba`.
+- PR #129 — read-only finance dashboard, journal register and reconciliation history: full CI passed.
+- PR #130 — active customer segment selector for campaign authoring: full CI passed.
+- PR #131 — consent-aware aggregate campaign audience preview: full CI passed.
+- PR #132 — customer-selected partial return quantities with active-return accounting: full CI passed.
+- PR #133 — maker-checker credit-note draft, rejection and issuance workflow: full CI passed on the feature branch before merge.
 
 The India postal master-data importer (PR #123) also passes CI, but remains a draft because the data.gov.in API key and staging data reconciliation are unavailable. No postal dataset has been imported.
 
-Razorpay and courier integrations remain disabled. CRM provider delivery and POS tender processing are not enabled by these code changes.
+Razorpay and courier integrations remain disabled. CRM provider delivery and POS tender processing are not enabled by these code changes. Credit-note issuance requires finance-entered tax components and accountant review; line-level HSN/SAC allocation remains open.
 
 ## Operational note
 
