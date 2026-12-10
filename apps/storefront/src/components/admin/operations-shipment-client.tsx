@@ -99,8 +99,8 @@ export function OperationsShipmentClient() {
       <section className="admin-panel"><h3>Shipment status events</h3>
         {shipments.length === 0 ? <p>No shipment records are available.</p> : shipments.map((shipment) => <article key={shipment.id} className="admin-panel">
           <strong>{shipment.shipmentNumber} · {shipment.orderNumber}</strong><p>{shipment.courierCode} · {shipment.trackingNumber ?? 'No tracking reference'} · {shipment.status}</p><small>Created {date(shipment.createdAt)}</small>
-          {transitions[shipment.status]?.length > 0 && <div>
-            <label>Next verified status<select value={nextStatus[shipment.id] ?? ''} onChange={(event) => setNextStatus({ ...nextStatus, [shipment.id]: event.target.value })}><option value="">Choose event</option>{transitions[shipment.status].map((value) => <option key={value}>{value}</option>)}</select></label>
+          {(transitions[shipment.status] ?? []).length > 0 && <div>
+            <label>Next verified status<select value={nextStatus[shipment.id] ?? ''} onChange={(event) => setNextStatus({ ...nextStatus, [shipment.id]: event.target.value })}><option value="">Choose event</option>{(transitions[shipment.status] ?? []).map((value) => <option key={value}>{value}</option>)}</select></label>
             <label>Location (optional)<input maxLength={160} value={location} onChange={(event) => setLocation(event.target.value)} /></label>
             <label>Event note (optional)<input maxLength={500} value={description} onChange={(event) => setDescription(event.target.value)} /></label>
             <button className="admin-secondary-button" type="button" disabled={busy || !nextStatus[shipment.id]} onClick={() => void updateShipment(shipment)}>Record shipment event</button>
