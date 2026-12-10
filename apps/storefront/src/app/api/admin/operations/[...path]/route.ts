@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getFreshAuthSession } from '@/lib/auth';
+import { adminApiPath } from '@/lib/admin-api-path';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -47,12 +48,7 @@ async function proxy(request: NextRequest, context: RouteContext, method: string
     }
   }
 
-  // Shipment administration is mounted at /api/v1/admin/shipments in Fastify;
-  // the staff UI keeps it under the operations BFF namespace.
-  const upstreamPath = path[0] === 'shipments'
-    ? `/api/v1/admin/shipments/${path.slice(1).map(encodeURIComponent).join('/')}`
-    : `/api/v1/admin/${path.map(encodeURIComponent).join('/')}`;
-  const target = new URL(upstreamPath, base);
+  const target = new URL(adminApiPath(path), base);
   target.search = request.nextUrl.search;
   try {
     const upstream = await fetch(target, {
