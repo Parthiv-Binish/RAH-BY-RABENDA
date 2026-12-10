@@ -36,7 +36,12 @@ export function createRateLimitHook(redis: RedisClientType | null, production: b
       try {
         count = await redis.incr(key);
         if (count === 1) await redis.expire(key, policy.windowSeconds);
-        ttl = Math.max(1, await redis.ttl(key));
+        ttl = await redis.ttl(key);
+        if (ttl <= 0) {
+          await redis.expire(key, policy.windowSeconds);
+          ttl = policy.windowSeconds;
+        }
+        ttl = Math.max(1, ttl);
       } catch (error) {
         request.log.error({ err: error }, 'Rate-limit store unavailable');
         if (production) return reply.code(503).send({ error: { code: 'RATE_LIMIT_UNAVAILABLE', message: 'Request protection is temporarily unavailable' } });
