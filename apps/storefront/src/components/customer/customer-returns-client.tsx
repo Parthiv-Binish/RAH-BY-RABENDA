@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 type Order = { id: string; orderNumber: string; orderStatus: string; paymentStatus: string; grandTotalMinor: string; currency: string; createdAt: string };
 type OrderDetail = Order & { items: Array<{ id: string; sku: string; productName: string; quantity: number }>; returns: Array<{ returnNumber: string; status: string; reasonCode: string; items: Array<{ orderItemId: string; quantity: number }> }> };
@@ -40,6 +40,7 @@ export function CustomerReturnsClient() {
   const [signedOut, setSignedOut] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const idempotencyKey = useRef<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -65,11 +66,13 @@ export function CustomerReturnsClient() {
     if (!items.length) { setError('Select at least one item quantity.'); return; }
     setBusy(true); setError(''); setNotice('');
     try {
+      idempotencyKey.current ??= `return-${crypto.randomUUID()}`;
       const result = await api<{ returnNumber: string; status: string }>(`orders/${selected.id}/returns`, {
         method: 'POST',
-        headers: { 'Idempotency-Key': `return-${crypto.randomUUID()}` },
+        headers: { 'Idempotency-Key': idempotencyKey.current },
         body: JSON.stringify({ reason, note: note.trim() || undefined, items }),
       });
+      idempotencyKey.current = null;
       setNotice(`Return request ${result.returnNumber} has been submitted for review.`);
       await openOrder({ ...selected });
     } catch (cause) { setError((cause as Error).message); }
