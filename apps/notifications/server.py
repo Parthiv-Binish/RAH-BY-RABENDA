@@ -10,6 +10,8 @@ import smtplib
 import sqlite3
 import ssl
 import time
+import threading
+from urllib.parse import quote
 from email.message import EmailMessage
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.error import HTTPError, URLError
@@ -21,8 +23,12 @@ SMTP_PORT = int(os.environ.get("SMTP_PORT", "587"))
 SMTP_USER = os.environ.get("SMTP_USER", "")
 SMTP_PASSWORD = os.environ.get("SMTP_PASSWORD", "")
 MAIL_FROM = os.environ.get("MAIL_FROM", SMTP_USER)
-OPENWA_BASE_URL = os.environ.get("OPENWA_BASE_URL", "http://openwa:8080").rstrip("/")
+OPENWA_BASE_URL = os.environ.get("OPENWA_BASE_URL", "http://openwa:2785/api").rstrip("/")
 OPENWA_API_KEY = os.environ.get("OPENWA_API_KEY", "")
+OPENWA_SESSION_NAME = os.environ.get("OPENWA_SESSION_NAME", "rah-by-rabenda").strip()
+_openwa_session_id = None
+_openwa_session_started = False
+_openwa_session_lock = threading.Lock()
 IDEMPOTENCY_DB_PATH = os.environ.get("IDEMPOTENCY_DB_PATH", "/data/notifications.sqlite3")
 MAX_BODY = 16_384
 RATE_WINDOW_SECONDS = 60
@@ -87,35 +93,79 @@ def send_email(payload):
         client.send_message(message)
     return {"accepted": True}
 
-def send_whatsapp(payload):
+def openwa_request(path, payload=None):
     if not OPENWA_API_KEY:
         raise RetryableDeliveryError("OpenWA is not configured")
+    data = None if payload is None else json.dumps(payload).encode()
+    request = Request(
+        OPENWA_BASE_URL + "/" + path.lstrip("/"),
+        data=data,
+        headers={"X-API-Key": OPENWA_API_KEY, **({"Content-Type": "application/json"} if data is not None else {})},
+        method="POST" if data is not None else "GET",
+    )
+    with urlopen(request, timeout=25) as response:
+        raw = response.read(65536)
+        if not raw:
+            return {}
+        result = json.loads(raw)
+        if not isinstance(result, (dict, list)):
+            raise RuntimeError("OpenWA returned an invalid response")
+        return result
+
+
+def ensure_openwa_session():
+    global _openwa_session_id, _openwa_session_started
+    if not OPENWA_SESSION_NAME:
+        raise RetryableDeliveryError("OpenWA session name is not configured")
+    with _openwa_session_lock:
+        if _openwa_session_id and _openwa_session_started:
+            return _openwa_session_id
+        sessions = openwa_request("sessions?limit=100&offset=0")
+        if isinstance(sessions, dict):
+            sessions = sessions.get("sessions", sessions.get("data", []))
+        if not isinstance(sessions, list):
+            raise RetryableDeliveryError("OpenWA session directory is unavailable")
+        session = next((item for item in sessions if isinstance(item, dict) and item.get("name") == OPENWA_SESSION_NAME), None)
+        if session:
+            session_id = session.get("id") or session.get("sessionId")
+        else:
+            created = openwa_request("sessions", {"name": OPENWA_SESSION_NAME})
+            session_id = created.get("id") or created.get("sessionId") if isinstance(created, dict) else None
+            session = created if isinstance(created, dict) else {}
+        if not isinstance(session_id, str) or not session_id:
+            raise RetryableDeliveryError("OpenWA did not return a session ID")
+        status = str(session.get("status", "")).lower()
+        if status not in ("ready", "connected", "running", "starting", "connecting"):
+            openwa_request("sessions/" + quote(session_id, safe="") + "/start", {})
+        _openwa_session_id = session_id
+        _openwa_session_started = True
+        return session_id
+
+
+def send_whatsapp(payload):
     phone = payload.get("to")
     text = payload.get("text")
-    if not isinstance(phone, str) or not re.fullmatch(r"\+[1-9][0-9]{7,14}", phone):
+    if not isinstance(phone, str) or not re.fullmatch(r"\\+[1-9][0-9]{7,14}", phone):
         raise ValueError("Recipient must be an international phone number")
     if not isinstance(text, str) or not text.strip() or len(text) > 4096:
         raise ValueError("Invalid WhatsApp message")
+    session_id = ensure_openwa_session()
     chat_id = phone.lstrip("+") + "@c.us"
-    body = json.dumps({"to": chat_id, "content": text}).encode()
-    request = Request(
-        OPENWA_BASE_URL + "/api/messages/sendText",
-        data=body,
-        headers={"Content-Type": "application/json", "X-API-Key": OPENWA_API_KEY},
-        method="POST",
-    )
     try:
-        with urlopen(request, timeout=35) as response:
-            result = json.loads(response.read(65536))
-            if not isinstance(result, dict) or result.get("success") is not True:
-                raise RuntimeError("OpenWA did not accept the message")
-            return {"accepted": True, "messageId": str(result.get("data", ""))[:200]}
+        result = openwa_request(
+            "sessions/" + quote(session_id, safe="") + "/messages/send-text",
+            {"chatId": chat_id, "text": text},
+        )
     except HTTPError as error:
-        if error.code in (401, 403, 429, 503):
-            raise RetryableDeliveryError("OpenWA is temporarily unable to accept the message") from error
+        if error.code in (429, 503):
+            raise RetryableDeliveryError("OpenWA session is temporarily unavailable") from error
+        if error.code in (401, 403):
+            raise RuntimeError("OpenWA API key was rejected") from error
         raise RuntimeError("OpenWA rejected the message") from error
-    except (URLError, TimeoutError) as error:
-        raise RuntimeError("OpenWA service is unavailable") from error
+    message_id = result.get("messageId") or result.get("id") if isinstance(result, dict) else None
+    if not isinstance(message_id, str) or not message_id:
+        raise RuntimeError("OpenWA did not confirm message acceptance")
+    return {"accepted": True, "messageId": message_id[:200]}
 
 class RetryableDeliveryError(Exception):
     pass
@@ -131,7 +181,7 @@ class Handler(BaseHTTPRequestHandler):
             return json_response(self, 200, {"status": "ok"})
         if self.path == "/health/ready":
             smtp_ready = bool(SMTP_USER and SMTP_PASSWORD and MAIL_FROM)
-            wa_ready = bool(OPENWA_API_KEY)
+            wa_ready = bool(OPENWA_API_KEY and OPENWA_SESSION_NAME)
             return json_response(self, 200 if TOKEN and (smtp_ready or wa_ready) else 503,
                                  {"status": "ready" if TOKEN and (smtp_ready or wa_ready) else "not_ready",
                                   "smtpConfigured": smtp_ready, "openwaConfigured": wa_ready})
