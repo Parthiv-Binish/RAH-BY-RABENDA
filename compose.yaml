@@ -24,7 +24,7 @@ services:
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env.production}
       DATABASE_URL_UNPOOLED: ${DATABASE_URL_UNPOOLED:?Set DATABASE_URL_UNPOOLED in .env.production}
       DATABASE_SSL: "true"
-    command: ["sh", "-lc", "pnpm db:migrate && pnpm db:seed"]
+    command: ["sh", "-lc", "cd apps/api && node dist/infrastructure/database/migrate.js && node dist/infrastructure/database/seed.js"]
     restart: "no"
     networks: [private]
 
