@@ -1,10 +1,10 @@
 import { Pool } from 'pg';
-import { config } from '../../config.js';
+import { databaseEnvironment } from './environment.js';
 
 export function createDatabasePool(): Pool | null {
-  if (!config.DATABASE_URL) return null;
+  if (!databaseEnvironment.DATABASE_URL) return null;
   return new Pool({
-    connectionString: config.DATABASE_URL,
+    connectionString: databaseEnvironment.DATABASE_URL,
     // Keep the app pool conservative: Neon pooled URLs already use PgBouncer.
     max: 5,
     min: 0,
@@ -14,6 +14,6 @@ export function createDatabasePool(): Pool | null {
     query_timeout: 12_000,
     keepAlive: true,
     application_name: 'rah-by-rabenda-api',
-    ...(config.DATABASE_SSL ? { ssl: { rejectUnauthorized: true } } : {}),
+    ...(databaseEnvironment.DATABASE_SSL ? { ssl: { rejectUnauthorized: true } } : {}),
   });
 }
