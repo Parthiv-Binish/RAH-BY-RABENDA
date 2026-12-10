@@ -1,0 +1,34 @@
+name: Resolve security dependency lockfile
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'apps/api/package.json'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/resolve-security-lockfile.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  resolve-lockfile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.12.1
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Regenerate the workspace lockfile
+        run: pnpm install --lockfile-only --no-frozen-lockfile
+      - uses: actions/upload-artifact@v4
+        with:
+          name: security-remediation-lockfile
+          path: pnpm-lock.yaml
+          if-no-files-found: error
+          retention-days: 3
