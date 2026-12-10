@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import './customer.css';
 
-type Address = { id: string; recipientName: string; phone: string; line1: string; line2?: string | null; landmark?: string | null; postalCode: string; postOffice: string; city: string | null; district: string; state: string; isDefaultShipping: boolean; isDefaultBilling: boolean };
+type Address = { id: string; recipientName: string; phone: string; phoneVerifiedAt?: string | null; line1: string; line2?: string | null; landmark?: string | null; postalCode: string; postOffice: string; city: string | null; district: string; state: string; isDefaultShipping: boolean; isDefaultBilling: boolean };
 type Pin = { id: string; code: string; state: string; district: string };
 type Office = { id: string; name: string; city: string; district: string; state: string };
 type Envelope<T> = { data?: T; error?: { message?: string } };
@@ -35,6 +35,8 @@ export function CustomerAddressesClient() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [signedOut, setSignedOut] = useState(false);
+  const [otpAddressId, setOtpAddressId] = useState('');
+  const [otpCode, setOtpCode] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true); setError('');
@@ -65,6 +67,20 @@ export function CustomerAddressesClient() {
     } catch (cause) { setError((cause as Error).message); }
     finally { setBusy(false); }
   }
+  async function requestPhoneOtp(addressId: string) {
+    setBusy(true); setError(''); setNotice('');
+    try { await api('verification/phone/request', { method: 'POST', body: JSON.stringify({ addressId }) }); setOtpAddressId(addressId); setOtpCode(''); setNotice('A WhatsApp verification code was requested. It expires in 5 minutes.'); }
+    catch (cause) { setError((cause as Error).message); }
+    finally { setBusy(false); }
+  }
+  async function verifyPhoneOtp() {
+    if (!otpAddressId) return;
+    setBusy(true); setError(''); setNotice('');
+    try { await api('verification/phone/verify', { method: 'POST', body: JSON.stringify({ addressId: otpAddressId, code: otpCode }) }); setOtpAddressId(''); setOtpCode(''); setNotice('Phone number verified successfully.'); await load(); }
+    catch (cause) { setError((cause as Error).message); }
+    finally { setBusy(false); }
+  }
+
   async function remove(id: string) {
     setBusy(true); setError(''); setNotice('');
     try { await api(`addresses/${id}`, { method: 'DELETE' }); setNotice('Address removed from your active address book.'); await load(); }
@@ -75,7 +91,7 @@ export function CustomerAddressesClient() {
   if (signedOut) return <section className="empty-state"><h2>Sign in to manage addresses</h2><Link className="primary-link" href="/api/customer/auth/login?returnTo=%2Faccount%2Faddresses">CUSTOMER SIGN IN ↗</Link></section>;
   return <section className="customer-address-layout">
     <div className="customer-address-list"><h2>Saved addresses</h2>{loading ? <p>Loading addresses…</p> : items.length === 0 ? <p>No saved addresses yet.</p> : items.map((item) => <article className="customer-address-card" key={item.id}>
-      <div><strong>{item.recipientName}</strong><span>{item.isDefaultShipping ? ' · Default delivery' : ''}</span><p>{item.line1}{item.line2 ? `, ${item.line2}` : ''}{item.landmark ? `, ${item.landmark}` : ''}<br />{item.postOffice}, {item.city}, {item.district}, {item.state} — {item.postalCode}<br />{item.phone}</p></div>
+      <div><strong>{item.recipientName}</strong><span>{item.isDefaultShipping ? ' · Default delivery' : ''}</span><p>{item.line1}{item.line2 ? `, ${item.line2}` : ''}{item.landmark ? `, ${item.landmark}` : ''}<br />{item.postOffice}, {item.city}, {item.district}, {item.state} — {item.postalCode}<br />{item.phone}</p>{item.phoneVerifiedAt ? <span className="phone-verified">WhatsApp number verified</span> : <button type="button" className="text-button" onClick={() => void requestPhoneOtp(item.id)} disabled={busy}>Verify on WhatsApp</button>}{otpAddressId === item.id && <div className="phone-otp-entry"><label>6-digit WhatsApp code<input inputMode="numeric" autoComplete="one-time-code" maxLength={6} pattern="[0-9]{6}" value={otpCode} onChange={(event) => setOtpCode(event.target.value.replace(/[^0-9]/g, '').slice(0, 6))} /></label><button type="button" className="text-button" onClick={() => void verifyPhoneOtp()} disabled={busy || otpCode.length !== 6}>Verify code</button></div>}</div>
       <button type="button" className="text-button" onClick={() => void remove(item.id)} disabled={busy}>Remove</button>
     </article>)}</div>
     <form className="customer-address-form" onSubmit={save}>
