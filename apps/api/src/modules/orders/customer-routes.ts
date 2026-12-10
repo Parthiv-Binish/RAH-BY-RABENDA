@@ -282,10 +282,12 @@ export const customerOrderRoutes: FastifyPluginAsync<Options> = async (app, { da
         [orderId.data],
       ),
       database.query(
-        `SELECT return_number AS "returnNumber", status, reason_code AS "reasonCode",
-          requested_at AS "requestedAt", resolved_at AS "resolvedAt"
-         FROM public.return_requests WHERE order_id = $1
-         ORDER BY requested_at DESC`,
+        `SELECT rr.return_number AS "returnNumber", rr.status, rr.reason_code AS "reasonCode",
+          rr.requested_at AS "requestedAt", rr.resolved_at AS "resolvedAt",
+          COALESCE((SELECT jsonb_agg(jsonb_build_object('orderItemId', ri.order_item_id, 'quantity', ri.quantity)
+            ORDER BY ri.order_item_id) FROM public.return_items ri WHERE ri.return_request_id = rr.id), '[]'::jsonb) AS items
+         FROM public.return_requests rr WHERE rr.order_id = $1
+         ORDER BY rr.requested_at DESC`,
         [orderId.data],
       ),
       database.query(

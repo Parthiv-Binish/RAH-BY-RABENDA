@@ -3,7 +3,7 @@
 ## Endpoint
 `POST /api/v1/orders/:orderId/returns`
 
-Requires customer authentication and an `Idempotency-Key`. The customer selects order item IDs, quantities, a controlled reason and an optional note.
+Requires customer authentication and an `Idempotency-Key`. The customer order-history UI shows the remaining returnable quantity for each line, lets the customer select any quantity from zero up to that remaining amount, and submits selected order item IDs, quantities and a controlled reason. The detail API returns the item quantities on prior return requests so the UI can mirror the server's remaining-quantity calculation.
 
 - Only orders in DELIVERED state with CAPTURED or PARTIALLY_REFUNDED payment status are accepted.
 - Every item must belong to the order.
