@@ -65,7 +65,7 @@ export function CustomerOrdersClient() {
 
   if (signedOut) return <section className="empty-state"><h2>Sign in to view your orders</h2><Link className="primary-link" href="/api/customer/auth/login?returnTo=%2Faccount%2Forders">CUSTOMER SIGN IN ↗</Link></section>;
   return <section className="customer-address-layout">
-    <div className="customer-address-list"><h2>Order history</h2>{error && <p className="checkout-error" role="alert">{error}</p>}{loading ? <p>Loading your orders…</p> : items.length === 0 ? <div className="empty-state"><h3>No orders yet</h3><p>Your next everyday favourite is waiting to be discovered.</p><Link href="/collections/men">Explore the collection ↗</Link></div> : items.map((item) => <article className="customer-address-card" key={item.id}>
+    <div className="customer-address-list"><h2>Order history</h2>{error && <p className="checkout-error" role="alert">{error}</p>}{notice && <p className="checkout-notice" role="status">{notice}</p>}{loading ? <p>Loading your orders…</p> : items.length === 0 ? <div className="empty-state"><h3>No orders yet</h3><p>Your next everyday favourite is waiting to be discovered.</p><Link href="/collections/men">Explore the collection ↗</Link></div> : items.map((item) => <article className="customer-address-card" key={item.id}>
       <div><strong>{item.orderNumber}</strong><p>{new Date(item.createdAt).toLocaleDateString('en-IN')} · {money(item.grandTotalMinor, item.currency)}</p><small>{item.orderStatus} · {item.paymentStatus}{item.shipmentStatus ? ` · ${item.shipmentStatus}` : ''}</small></div>
       <button type="button" className="text-button" onClick={() => void open(item.id)}>View order</button>
     </article>)}</div>
