@@ -2,6 +2,72 @@
 
 Project documentation and implementation for the RAH BY RABENDA digital commerce platform.
 
+## Project progress dashboard
+
+> **Snapshot date:** 10 December 2026. This dashboard is a manually maintained snapshot of the implementation roadmap, not a live CI integration. Update it whenever a workstream changes status. Percentages below count explicitly completed phase milestones, not lines of code or total effort.
+
+### Overall snapshot
+
+| Measure | Current status | Meaning |
+|---|---:|---|
+| Documented implementation phases | 33 / 33 | Phases 0–32 have status notes in the implementation roadmap. |
+| Explicitly completed and CI-validated phase milestones | 9 / 33 (27%) | Phases 12, 13, 18–23 and 28 are described as implemented/verified in the roadmap. This is a phase-count metric, not a claim that 27% of all product work is finished. |
+| Partially implemented / awaiting verification | 24 / 33 | Remaining phases have open implementation, integration, evidence or validation work. |
+| Production release gates | 0 confirmed closed | The release checklist still records external and operational blockers; no production-readiness claim is made. |
+
+### Workstream progress
+
+| Workstream | Status | Completed evidence | Remaining work |
+|---|---|---|---|
+| Foundation and CI | 🟡 In progress | Workspace, API/storefront shells, shared contracts and CI workflow exist. | Verify current branch end-to-end; confirm frozen install, lint, typecheck, tests and production build on the same commit. |
+| Identity and access | 🟡 In progress | OIDC verifier, scoped authorization, RBAC schema and tests documented. | Configure real production IdP, staff MFA and run live authorization/session tests. |
+| Neon database | 🟡 In progress / externally blocked | Neon is the documented production target; pooled/direct connection strategy and operations guidance exist. | Business-owned Neon project, production roles/secrets, migration rehearsal and restore drill. |
+| Catalogue and admin | 🟡 In progress | Catalogue APIs, maker-checker pricing, variants, attributes, CSV and media API foundations documented. | Finish admin authoring UI, media provider/CDN setup, image processing and end-to-end UAT. |
+| Customer storefront | 🟡 In progress | Homepage, department/category listing and product detail foundations documented. | Search, wishlist, final brand assets, account integration and customer journey UAT. |
+| Commerce and payments | 🟡 In progress | Cart/address/order APIs, idempotency, checkout preflight and payment resilience foundations documented. | Customer-facing checkout completion, refunds and provider-free E2E/UAT. Razorpay remains intentionally disabled. |
+| Operations and inventory | 🟡 In progress | Stock ledger/reservations, worker and read-only staff queues/stock visibility documented. | Stock mutations, transfers, cycle counts, replenishment and operational write workflows. No courier integration. |
+| Privacy and compliance | 🟡 In progress | Consent/privacy APIs, cookie banner, grievance intake and India compliance readiness documentation exist. | Preference UI, staff privacy case workflows, retention evidence, counsel-approved notices and legal/tax sign-off. |
+| Finance | 🟡 In progress | Invoice/credit-note/returns/reconciliation schema and journal helper documented. | Accountant review, refunds/reconciliation workflows and finance UAT. |
+| Release and security | 🔴 Blocked for production | Release checklist and deployment configuration documented. | Business-owned infrastructure, IdP, storage/CDN, India log archive/incident PoC, restore drill, independent security test, legal/tax approvals and UAT. |
+
+### Phase completion chart
+
+Each `█` represents one phase milestone explicitly described as implemented and CI-validated in the roadmap; `░` represents a phase not yet recorded as fully complete.
+
+`Completed: 9 / 33 (27%)`
+
+`█████████░░░░░░░░░░░░░░░░░░░░`
+
+Completed phase milestones: **12, 13, 18, 19, 20, 21, 22, 23, 28**. See the [phase-by-phase implementation record](docs/production-blueprint/13-implementation/README.md) for the scope and caveats of every phase.
+
+### Build and release status
+
+| Gate | Status | Evidence / next action |
+|---|---|---|
+| Main-branch CI baseline | 🟡 Historical pass recorded | Re-run against the current integrated HEAD before release; a historical pass is not proof of current HEAD health. |
+| Phase 66 catalogue editor fix | 🟡 Verification pending at last recorded check | Commit `3b978eeaaea817099263b381480b3e7d122affc8` on `phase-66-catalogue-product-editor`; [workflow run](https://github.com/Parthiv-Binish/RAH-BY-RABENDA/actions/runs/48491243282). Do not mark green until the run concludes successfully. |
+| Full integrated lint/typecheck/tests/build | 🔴 Not yet evidenced on one current integrated commit | Run all required CI jobs after workstream integration. |
+| Production deployment | 🔴 Blocked | Do not deploy until all release gates have reviewed evidence. |
+
+### ETA and confidence
+
+| Milestone | ETA | Confidence / dependency |
+|---|---|---|
+| Next verified green production build | **Pending current CI result and integration scope** | Re-estimate after the Phase 66 workflow and parallel-agent branch reports are available. |
+| Full application implementation | **Not yet responsibly estimable** | Requires agent-by-agent scope/effort reports and integration findings; do not treat a 1–2 hour sprint target as a delivery commitment. |
+| Production launch | **Blocked; no reliable date** | Depends on business-owned Neon provisioning, production IdP/secrets, storage/CDN, restore/security evidence, legal/tax approvals and UAT. |
+
+**ETA update rule:** The lead must record the estimate date, remaining tasks, assumptions, external dependencies and confidence. Replace estimates with actual elapsed time as work completes. Never convert an unverified task into a completed percentage.
+
+### Status definitions
+
+- ✅ **Complete:** implementation exists and the stated tests/verification passed for the recorded commit.
+- 🟡 **In progress:** some implementation exists, but work, integration, configuration or verification remains.
+- 🔴 **Blocked:** cannot safely finish without an external decision, credential, approval or evidence.
+- ⚪ **Not started:** no implementation evidence recorded.
+
+---
+
 ## Workspace
 
 - `apps/storefront` — Next.js customer storefront.
