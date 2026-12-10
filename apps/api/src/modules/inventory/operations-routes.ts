@@ -245,7 +245,7 @@ export const operationsAdminRoutes: FastifyPluginAsync<Options> = async (app, { 
       finally{client.release();}
     });
 
-  app.post('/cycle-counts', {preHandler:requirePermission(database,'inventory.read',warehouseScope)}, async(request,reply)=>{
+  app.post('/cycle-counts', {preHandler:requirePermission(database,'inventory.count.create',warehouseScope)}, async(request,reply)=>{
     if(!database||!request.identity)return reply.code(503).send({error:{code:'INVENTORY_UNAVAILABLE',message:'Cycle counts are unavailable'}});
     const parsed=countCreateSchema.safeParse(request.body);if(!parsed.success)return reply.code(400).send({error:{code:'VALIDATION_ERROR',message:'Invalid cycle count'}});
     const actorId=await staffId(database,request.identity);if(!actorId)return reply.code(403).send({error:{code:'STAFF_NOT_PROVISIONED',message:'Staff account is not provisioned'}});
@@ -271,7 +271,7 @@ export const operationsAdminRoutes: FastifyPluginAsync<Options> = async (app, { 
   });
 
   app.post<{Params:{countId:string}}>('/cycle-counts/:countId/submit',
-    {preHandler:requirePermission(database,'inventory.read',warehouseScope)},async(request,reply)=>{
+    {preHandler:requirePermission(database,'inventory.count.submit',warehouseScope)},async(request,reply)=>{
       if(!database||!request.identity)return reply.code(503).send({error:{code:'INVENTORY_UNAVAILABLE',message:'Cycle counts are unavailable'}});
       const id=uuid.safeParse(request.params.countId);const parsed=countSubmitSchema.safeParse(request.body);
       if(!id.success||!parsed.success)return reply.code(400).send({error:{code:'VALIDATION_ERROR',message:'Invalid cycle count submission'}});
