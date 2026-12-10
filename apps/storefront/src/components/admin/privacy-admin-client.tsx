@@ -7,6 +7,7 @@ type CaseItem = { id: string; requestNumber: string; requestType: string; status
 type EventItem = { eventType: string; fromStatus: string | null; toStatus: string | null; note: string | null; createdAt: string };
 type Detail = CaseItem & { details: string | null; events: EventItem[] };
 type StaffOption = { id: string; employeeCode: string; department: string | null; jobTitle: string | null };
+type DeletionJob = { id: string; jobType: string; status: string; dryRun: boolean; resultSummary: Record<string, unknown>; createdAt: string; completedAt: string | null };
 type Envelope<T> = { data?: T; error?: { code?: string; message?: string } };
 
 function date(value: string) {
@@ -19,6 +20,9 @@ export function PrivacyAdminClient() {
   const [items, setItems] = useState<CaseItem[]>([]);
   const [selected, setSelected] = useState<Detail | null>(null);
   const [staff, setStaff] = useState<StaffOption[]>([]);
+  const [deletionJobs, setDeletionJobs] = useState<DeletionJob[]>([]);
+  const [deletionJobType, setDeletionJobType] = useState<'DELETE' | 'ANONYMIZE' | 'PROCESSOR_PROPAGATION'>('DELETE');
+  const [deletionNote, setDeletionNote] = useState('Preview requested for privacy case review; no records will be changed.');
   const [canManage, setCanManage] = useState(false);
   const [assignedTo, setAssignedTo] = useState('');
   const [assignmentNote, setAssignmentNote] = useState('Case ownership assigned by privacy administrator');
@@ -66,6 +70,9 @@ export function PrivacyAdminClient() {
       const payload = await response.json() as Envelope<Detail>;
       if (!response.ok || !payload.data) throw new Error(payload.error?.message ?? 'Privacy case could not be loaded.');
       setSelected(payload.data);
+      const jobsResponse = await fetch('/api/admin/privacy/requests/' + encodeURIComponent(requestNumber) + '/deletion-jobs', { cache: 'no-store' });
+      const jobsPayload = await jobsResponse.json() as Envelope<DeletionJob[]>;
+      setDeletionJobs(jobsResponse.ok ? jobsPayload.data ?? [] : []);
       setAssignedTo(payload.data.assignedTo ?? '');
       setNextStatus(payload.data.status === 'IN_PROGRESS' ? 'COMPLETED' : 'IN_PROGRESS');
     } catch (cause) {
@@ -90,6 +97,17 @@ export function PrivacyAdminClient() {
     } finally { setBusy(false); }
   }
 
+  async function createDeletionPreview(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); if (!selected) return;
+    setBusy(true); setError(''); setMessage('');
+    try {
+      const response = await fetch('/api/admin/privacy/requests/' + encodeURIComponent(selected.requestNumber) + '/deletion-jobs/preview', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ jobType: deletionJobType, note: deletionNote }), cache: 'no-store' });
+      const payload = await response.json() as Envelope<{ jobId: string }>;
+      if (!response.ok) throw new Error(payload.error?.message ?? 'Deletion preview could not be created.');
+      setMessage('Dry-run preview recorded. No customer data or processor records were deleted or changed.');
+      await openCase(selected.requestNumber);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Deletion preview failed.'); } finally { setBusy(false); }
+  }
   async function assign(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     await mutate('assign', { assignedTo: assignedTo || null, note: assignmentNote });
@@ -148,6 +166,16 @@ export function PrivacyAdminClient() {
               {selected.requestType === 'ERASURE' && <p className="admin-hint">Erasure cases cannot be completed until a non-dry-run deletion job is recorded as completed. No deletion is triggered by this screen.</p>}
             </form>
           </div>}
+          {selected.requestType === 'ERASURE' && canManage && !['COMPLETED','REJECTED','CANCELLED'].includes(selected.status) && <section className="admin-panel" aria-labelledby="deletion-preview-heading">
+            <p className="eyebrow">PRIVACY FULFILMENT · SAFE MODE</p><h3 id="deletion-preview-heading">Deletion / anonymisation preview</h3>
+            <p className="admin-hint">Creates an auditable dry-run record only. It does not delete or anonymise customer data, contact processors, or satisfy the erasure completion gate.</p>
+            <form className="admin-product-form" onSubmit={createDeletionPreview}>
+              <label>Preview operation<select value={deletionJobType} onChange={(event) => setDeletionJobType(event.target.value as typeof deletionJobType)}><option value="DELETE">Deletion assessment</option><option value="ANONYMIZE">Anonymisation assessment</option><option value="PROCESSOR_PROPAGATION">Processor propagation assessment</option></select></label>
+              <label>Audit note<textarea required minLength={10} maxLength={500} rows={3} value={deletionNote} onChange={(event) => setDeletionNote(event.target.value)} /></label>
+              <button className="admin-secondary-button" type="submit" disabled={busy || selected.status !== 'IN_PROGRESS' || selected.verificationStatus !== 'VERIFIED' || !selected.assignedTo}>Create dry-run preview</button>
+            </form>
+            {deletionJobs.length > 0 && <div><h4>Recorded deletion jobs</h4><ul>{deletionJobs.map((job) => <li key={job.id}><strong>{job.jobType}</strong> · {job.status} · {job.dryRun ? 'Dry run only' : 'Execution job'} · {date(job.createdAt)}</li>)}</ul></div>}
+          </section>}
           <h3>Recorded history</h3>
           {selected.events.length === 0 ? <p>No case events recorded.</p> : <ol>{selected.events.map((event, index) => <li key={index}><strong>{event.eventType}</strong> · {date(event.createdAt)}<p>{event.fromStatus ?? '—'} → {event.toStatus ?? '—'}</p>{event.note && <p>{event.note}</p>}</li>)}</ol>}
         </section>}
