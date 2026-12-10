@@ -27,7 +27,7 @@ This document is the release contract for the production-readiness workstream. A
 
 ### Abuse and request protection
 - [x] API-level Redis-backed request limits with stricter authentication and OTP buckets; production fails closed if shared limiter storage is unavailable.
-- [ ] Apply shared limits to storefront auth routes and Next.js proxy routes, not only the API.
+- [x] Apply shared Redis-backed IP limits to staff/customer OIDC login initiation and OIDC callback routes; production fails closed if trusted client IP or Redis is unavailable. Account/destination quotas and Next.js general proxy-route limits remain open.
 - [ ] Separate limits by IP, account/subject, destination phone/email and operation; avoid attacker-controlled forwarded headers.
 - [ ] Bot friction / CAPTCHA escalation for suspicious signup, login and OTP traffic.
 - [ ] Lockout/backoff policy that resists brute force without enabling trivial denial-of-service against victims.
