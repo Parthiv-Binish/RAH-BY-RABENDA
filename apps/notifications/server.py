@@ -38,7 +38,7 @@ def idempotency_db():
     connection.execute("""CREATE TABLE IF NOT EXISTS notification_sends (
         idempotency_key TEXT PRIMARY KEY,
         payload_hash TEXT NOT NULL,
-        state TEXT NOT NULL CHECK(state IN ('sending','sent','failed')),
+        state TEXT NOT NULL CHECK(state IN ('sending','sent','retryable','failed')),
         response_json TEXT,
         created_at INTEGER NOT NULL
     )""")
@@ -63,7 +63,7 @@ def json_response(handler, status, payload):
 
 def send_email(payload):
     if not all((SMTP_USER, SMTP_PASSWORD, MAIL_FROM)):
-        raise RuntimeError("SMTP is not configured")
+        raise RetryableDeliveryError("SMTP is not configured")
     recipient = payload.get("to")
     subject = payload.get("subject")
     text = payload.get("text")
@@ -90,7 +90,7 @@ def send_email(payload):
 
 def send_whatsapp(payload):
     if not OPENWA_API_KEY:
-        raise RuntimeError("OpenWA is not configured")
+        raise RetryableDeliveryError("OpenWA is not configured")
     phone = payload.get("to")
     text = payload.get("text")
     if not isinstance(phone, str) or not re.fullmatch(r"\+?[1-9][0-9]{7,14}", phone):
@@ -112,13 +112,14 @@ def send_whatsapp(payload):
                 raise RuntimeError("OpenWA did not accept the message")
             return {"accepted": True, "messageId": str(result.get("data", ""))[:200]}
     except HTTPError as error:
-        if error.code in (401, 403):
-            raise RuntimeError("OpenWA authentication failed") from error
-        if error.code == 503:
-            raise RuntimeError("OpenWA session is not ready") from error
+        if error.code in (401, 403, 429, 503):
+            raise RetryableDeliveryError("OpenWA is temporarily unable to accept the message") from error
         raise RuntimeError("OpenWA rejected the message") from error
     except (URLError, TimeoutError) as error:
         raise RuntimeError("OpenWA service is unavailable") from error
+
+class RetryableDeliveryError(Exception):
+    pass
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "RAHNotificationBridge/1.0"
@@ -167,14 +168,29 @@ class Handler(BaseHTTPRequestHandler):
                         return json_response(self, 409, {"error": "idempotency_key_reused"})
                     if row[1] == "sent" and row[2]:
                         return json_response(self, 200, json.loads(row[2]))
-                    return json_response(self, 409, {"error": "delivery_already_attempted"})
-                database.execute("INSERT INTO notification_sends (idempotency_key,payload_hash,state,created_at) VALUES (?,?, 'sending', ?)", (key, payload_hash, int(time.time())))
+                    if row[1] != "retryable":
+                        return json_response(self, 409, {"error": "delivery_already_attempted"})
+                    database.execute("UPDATE notification_sends SET state='sending' WHERE idempotency_key=?", (key,))
+                else:
+                    database.execute("INSERT INTO notification_sends (idempotency_key,payload_hash,state,created_at) VALUES (?,?, 'sending', ?)", (key, payload_hash, int(time.time())))
             try:
                 result = send_email(payload) if self.path == "/v1/email/send" else send_whatsapp(payload)
             except ValueError as error:
                 with idempotency_db() as database:
                     database.execute("UPDATE notification_sends SET state='failed' WHERE idempotency_key=?", (key,))
                 return json_response(self, 400, {"error": str(error)})
+            except RetryableDeliveryError:
+                with idempotency_db() as database:
+                    database.execute("UPDATE notification_sends SET state='retryable' WHERE idempotency_key=?", (key,))
+                return json_response(self, 503, {"error": "provider_temporarily_unavailable"})
+            except smtplib.SMTPAuthenticationError:
+                with idempotency_db() as database:
+                    database.execute("UPDATE notification_sends SET state='retryable' WHERE idempotency_key=?", (key,))
+                return json_response(self, 503, {"error": "provider_temporarily_unavailable"})
+            except smtplib.SMTPConnectError:
+                with idempotency_db() as database:
+                    database.execute("UPDATE notification_sends SET state='retryable' WHERE idempotency_key=?", (key,))
+                return json_response(self, 503, {"error": "provider_temporarily_unavailable"})
             except Exception:
                 # Unknown provider outcomes are terminal: never blindly retry and duplicate a customer message.
                 with idempotency_db() as database:
