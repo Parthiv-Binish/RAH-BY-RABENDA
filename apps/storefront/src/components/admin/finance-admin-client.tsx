@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 type Overview = {
   issuedInvoiceCount: number; issuedInvoiceTotalMinor: string;
   creditNoteCount: number; creditNoteTotalMinor: string;
-  draftJournalCount: number; postedJournalCount: number;
+  draftJournalCount: number; postedJournalCount: number; unbalancedPostedJournalCount: number;
   reconciliationAttentionCount: number; unresolvedReconciliationItemCount: number;
 };
 type Journal = {
@@ -81,6 +81,7 @@ export function FinanceAdminClient() {
       <article className="admin-panel"><p className="eyebrow">ISSUED INVOICES</p><h2>{overview.issuedInvoiceCount}</h2><p>{money(overview.issuedInvoiceTotalMinor)}</p></article>
       <article className="admin-panel"><p className="eyebrow">CREDIT NOTES</p><h2>{overview.creditNoteCount}</h2><p>{money(overview.creditNoteTotalMinor)}</p></article>
       <article className="admin-panel"><p className="eyebrow">JOURNALS</p><h2>{overview.postedJournalCount} posted</h2><p>{overview.draftJournalCount} drafts awaiting review</p></article>
+      <article className="admin-panel"><p className="eyebrow">POSTED JOURNAL BALANCE EXCEPTIONS</p><h2>{overview.unbalancedPostedJournalCount}</h2><p>Posted journals with unequal debit and credit totals</p></article>
       <article className="admin-panel"><p className="eyebrow">RECONCILIATION ATTENTION</p><h2>{overview.reconciliationAttentionCount}</h2><p>{overview.unresolvedReconciliationItemCount} unresolved items</p></article>
     </section>}
     <section className="admin-panel admin-product-list">
