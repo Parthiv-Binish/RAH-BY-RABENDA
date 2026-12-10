@@ -50,13 +50,7 @@ jobs:
           exit 1
       - name: Smoke test storefront production image
         run: |
-          docker run -d --rm --name rah-storefront-smoke -p 127.0.0.1:3000:3000 \\
-            -e NODE_ENV=production -e HOSTNAME=0.0.0.0 -e PORT=3000 \\
-            -e API_BASE_URL=http://api:4000 \\
-            -e AUTH_OIDC_ISSUER=https://identity.example.test \\
-            -e AUTH_OIDC_CLIENT_ID=ci-test-client -e AUTH_OIDC_CLIENT_SECRET=ci-test-secret \\
-            -e AUTH_OIDC_REDIRECT_URI=https://shop.example.test/api/auth/callback \\
-            -e AUTH_SESSION_SECRET=ci-only-session-secret-which-is-long-enough-123456 rah-storefront:ci
+          docker run -d --rm --name rah-storefront-smoke -p 127.0.0.1:3000:3000 -e NODE_ENV=production -e HOSTNAME=0.0.0.0 -e PORT=3000 -e API_BASE_URL=http://api:4000 -e AUTH_OIDC_ISSUER=https://identity.example.test -e AUTH_OIDC_CLIENT_ID=ci-test-client -e AUTH_OIDC_CLIENT_SECRET=ci-test-secret -e AUTH_OIDC_REDIRECT_URI=https://shop.example.test/api/auth/callback -e AUTH_SESSION_SECRET=ci-only-session-secret-which-is-long-enough-123456 rah-storefront:ci
           trap 'docker rm -f rah-storefront-smoke >/dev/null 2>&1 || true' EXIT
           for attempt in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:3000/ >/dev/null; then
