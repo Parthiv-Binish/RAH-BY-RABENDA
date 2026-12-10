@@ -702,7 +702,14 @@ export const adminCatalogueRoutes: FastifyPluginAsync<Options> = async (app, { d
           (SELECT pcm.category_id FROM public.product_category_map pcm
            WHERE pcm.product_id = p.id AND pcm.is_primary = true LIMIT 1) AS "categoryId",
           (SELECT c.name FROM public.product_category_map pcm JOIN public.categories c ON c.id = pcm.category_id
-           WHERE pcm.product_id = p.id AND pcm.is_primary = true LIMIT 1) AS "categoryName"
+           WHERE pcm.product_id = p.id AND pcm.is_primary = true LIMIT 1) AS "categoryName",
+          COALESCE((SELECT jsonb_agg(jsonb_build_object('attributeId', d.id, 'value',
+            COALESCE(pav.value_text, pav.value_number::text, pav.value_boolean::text, pav.value_date::text, av.id::text))
+            ORDER BY d.sort_order, d.label)
+            FROM public.product_attribute_values pav
+            JOIN public.attribute_definitions d ON d.id = pav.attribute_id
+            LEFT JOIN public.attribute_values av ON av.id = pav.attribute_value_id
+            WHERE pav.product_id = p.id), '[]'::jsonb) AS attributes
          FROM public.products p
          LEFT JOIN public.brands b ON b.id = p.brand_id
          LEFT JOIN public.tax_categories tc ON tc.id = p.tax_category_id
