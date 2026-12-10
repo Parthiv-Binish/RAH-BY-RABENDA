@@ -3,7 +3,7 @@
 import './checkout.css';
 
 import Link from 'next/link';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';\nimport { useRouter } from 'next/navigation';
 import { readBag, writeBag, type BagItem } from '@/lib/storefront-storage';
 
 type Address = {
@@ -221,10 +221,10 @@ export function CheckoutClient() {
             setError((cause as Error).message || 'Payment verification is pending. Please check your order history.');
           } finally { setBusy(false); }
         },
-        modal: { ondismiss: () => setNotice(`Payment window closed. Order ${payment.orderNumber} is still awaiting payment; continue from your order history.`) },
+        modal: { ondismiss: () => { setNotice(`Payment window closed. Order ${payment.orderNumber} is still awaiting payment; check its status before retrying.`); router.push(`/checkout/confirmation?orderId=${encodeURIComponent(payment.orderId)}`); } },
       });
       checkout.on('payment.failed', (response) => {
-        setError(response.error?.description ?? `Payment failed for order ${payment.orderNumber}. You can retry from your order history.`);
+        setError(response.error?.description ?? `Payment failed for order ${payment.orderNumber}. Check your order history before retrying.`);\n        router.push(`/checkout/confirmation?orderId=${encodeURIComponent(payment.orderId)}`);
       });
       checkout.open();
     } catch (cause) { setError((cause as Error).message); }
