@@ -83,11 +83,18 @@ jobs:
       - name: Tests
         run: pnpm test
       - name: Audit production dependencies
-        run: pnpm audit --audit-level=high
-      - name: Report residual production dependency advisories
-        run: |
-          pnpm audit --prod --json > /tmp/pnpm-audit.json || true
-          node -e "const r=JSON.parse(require('node:fs').readFileSync('/tmp/pnpm-audit.json','utf8')); const rows=r.advisories?Object.values(r.advisories):Object.entries(r.vulnerabilities??{}).map(([name,v])=>({name,...v})); console.log(JSON.stringify(rows.map(v=>({name:v.name??v.module_name,severity:v.severity,title:v.title??v.via?.map?.(x=>typeof x==='string'?x:x.title),range:v.range??v.range,fixAvailable:v.fixAvailable??v.fixAvailable})),null,2));"
+        run: pnpm audit --prod --audit-level=high
+      - name: Capture production dependency advisory details
+        if: always()
+        run: pnpm audit --prod --json > /tmp/pnpm-audit-prod.json || true
+      - name: Upload production dependency audit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: production-dependency-audit
+          path: /tmp/pnpm-audit-prod.json
+          if-no-files-found: error
+          retention-days: 7
       - name: Build
         run: pnpm build
 
