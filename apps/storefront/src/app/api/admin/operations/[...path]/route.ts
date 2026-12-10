@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getFreshAuthSession } from '@/lib/auth';
+import { adminApiPath } from '@/lib/admin-api-path';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -47,7 +48,7 @@ async function proxy(request: NextRequest, context: RouteContext, method: string
     }
   }
 
-  const target = new URL(`/api/v1/admin/${path.map(encodeURIComponent).join('/')}`, base);
+  const target = new URL(adminApiPath(path), base);
   target.search = request.nextUrl.search;
   try {
     const upstream = await fetch(target, {
