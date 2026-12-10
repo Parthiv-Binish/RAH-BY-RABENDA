@@ -1,5 +1,5 @@
 import Fastify from 'fastify';
-import type { Pool, QueryResult } from 'pg';
+import type { Pool } from 'pg';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../identity/oidc.js', () => ({
