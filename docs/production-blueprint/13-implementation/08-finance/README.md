@@ -4,7 +4,7 @@
 - Tax invoice and line-level HSN/GST snapshots; GST rates are not guessed or seeded.
 - Return request, return item and inspection workflow.
 - Credit note schema linked to invoice, return and refund records.
-- Maker-checker credit note draft and issue workflow for succeeded refunds and issued invoices, with manually reviewed CGST/SGST/IGST/cess totals, copied invoice snapshots, unique refund linkage and audit history. The workflow does not calculate GST or replace line-level tax/accountant validation.
+- Maker-checker credit note draft, rejection and issue workflow for succeeded refunds and issued invoices, with manually reviewed CGST/SGST/IGST/cess totals, copied invoice snapshots, unique active refund linkage and audit history. Rejected drafts retain their audit record and release the refund for a new draft. The workflow does not calculate GST or replace line-level tax/accountant validation.
 - Provider settlement batch and transaction matching schema.
 - Reconciliation run and variance item schema for payments, settlements, refunds, inventory, orders and POS cash.
 - Double-entry journal header/line schema with immutable journal lines.
