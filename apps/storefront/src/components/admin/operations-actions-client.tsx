@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 
 type Warehouse = { id: string; code: string; name: string };
 type Balance = { variantId?: string; id: string; productName: string; sku: string; warehouseCode: string; availableQty: number };
@@ -30,7 +30,7 @@ export function OperationsActionsClient({ warehouses, balances, selectedWarehous
     return payload.data ?? {};
   }
 
-  async function adjust(event: React.FormEvent<HTMLFormElement>) {
+  async function adjust(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setBusy('adjust'); setError(''); setMessage('');
     try {
       const result = await send('/api/admin/operations/stock-adjustments', {
@@ -43,7 +43,7 @@ export function OperationsActionsClient({ warehouses, balances, selectedWarehous
     finally { setBusy(''); }
   }
 
-  async function createTransfer(event: React.FormEvent<HTMLFormElement>) {
+  async function createTransfer(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setBusy('transfer'); setError(''); setMessage('');
     try {
       const result = await send('/api/admin/operations/transfers', {
@@ -67,7 +67,7 @@ export function OperationsActionsClient({ warehouses, balances, selectedWarehous
     finally { setBusy(''); }
   }
 
-  async function startCount(event: React.FormEvent<HTMLFormElement>) {
+  async function startCount(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setBusy('count'); setError(''); setMessage('');
     try {
       const created = await send('/api/admin/operations/cycle-counts', { warehouseId: selectedWarehouseId, variantIds: [variantId] });
@@ -88,7 +88,7 @@ export function OperationsActionsClient({ warehouses, balances, selectedWarehous
     <label>SKU / variant
       <select value={variantId} onChange={(event) => setVariantId(event.target.value)} required>
         <option value="">Select a SKU</option>
-        {balances.map((item) => <option key={item.variantId ?? item.id} value={item.variantId ?? ''}>{item.productName} · {item.sku} · available {item.availableQty}</option>)}
+        {balances.map((item) => <option key={item.variantId} value={item.variantId ?? ''}>{item.productName} · {item.sku} · available {item.availableQty}</option>)}
       </select>
     </label>
     {!selectedBalance && <p className="admin-hint">Choose a SKU with an existing balance in the selected warehouse.</p>}
