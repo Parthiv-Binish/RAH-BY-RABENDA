@@ -7,7 +7,7 @@ import { cookieConsentRoutes } from './cookie-consent.js';
 const apps: ReturnType<typeof Fastify>[] = [];
 afterEach(async () => { await Promise.all(apps.splice(0).map((app) => app.close())); });
 
-function build(query = vi.fn(async () => ({ rows: [] }))) {
+function build(query = vi.fn(async (_sql: string, _params?: unknown[]) => ({ rows: [] as Record<string, unknown>[] }))) {
   const app = Fastify();
   apps.push(app);
   const database = { query } as unknown as Pool;
@@ -26,7 +26,7 @@ describe('cookie consent receipt API', () => {
 
   it('looks up the latest receipt using only a SHA-256 visitor reference', async () => {
     const preference = { necessary: true, analytics: false, personalization: true, marketing: false, policyVersion: '2026-12-09' };
-    const query = vi.fn(async () => ({ rows: [preference] }));
+    const query = vi.fn(async (_sql: string, _params?: unknown[]) => ({ rows: [preference] }));
     const { app } = build(query);
     const visitorId = '123e4567-e89b-12d3-a456-426614174000';
     const response = await app.inject({
