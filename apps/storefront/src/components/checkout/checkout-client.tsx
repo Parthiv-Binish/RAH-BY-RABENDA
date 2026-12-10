@@ -161,7 +161,7 @@ export function CheckoutClient() {
   if (needsSignIn) return <section className="empty-state"><h2>Sign in to continue</h2><p>Your saved bag and delivery details are protected by your customer account.</p><Link className="primary-link" href="/api/customer/auth/login?returnTo=%2Fcheckout">CUSTOMER SIGN IN ↗</Link></section>;
 
   const blockers = Array.isArray((preflight as { blockers?: unknown[] } | null)?.blockers) ? (preflight as { blockers: { code?: string; message?: string }[] }).blockers : [];
-  const canPlaceOrder = Boolean(quote && preflight && blockers.length === 0 && typeof (preflight as { amountBeforeShippingMinor?: unknown }).amountBeforeShippingMinor === 'number');
+  const canPlaceOrder = Boolean(pendingCheckoutRef.current || (quote && preflight && blockers.length === 0 && typeof (preflight as { amountBeforeShippingMinor?: unknown }).amountBeforeShippingMinor === 'number'));
   return <section className="cart-content">
     {error && <p role="alert" className="checkout-error">{error}</p>}
     {notice && <p role="status" className="checkout-notice">{notice}</p>}
