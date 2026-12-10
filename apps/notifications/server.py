@@ -2,6 +2,7 @@
 """Private notification bridge for Gmail SMTP and OpenWA Easy API."""
 import hmac
 import hashlib
+from contextlib import contextmanager
 import json
 import os
 import re
@@ -28,7 +29,8 @@ RATE_WINDOW_SECONDS = 60
 RATE_MAX = 30
 _recent = {}
 
-def connect_idempotency_db():
+@contextmanager
+def idempotency_db():
     directory = os.path.dirname(IDEMPOTENCY_DB_PATH)
     if directory:
         os.makedirs(directory, exist_ok=True)
@@ -40,9 +42,7 @@ def connect_idempotency_db():
         response_json TEXT,
         created_at INTEGER NOT NULL
     )""")
-    return connection
-
-def json_response(handler, status, payload):
+    try:\n        yield connection\n        connection.commit()\n    except Exception:\n        connection.rollback()\n        raise\n    finally:\n        connection.close()\n\ndef json_response(handler, status, payload):
     body = json.dumps(payload, separators=(",", ":")).encode()
     handler.send_response(status)
     handler.send_header("Content-Type", "application/json")
@@ -59,7 +59,7 @@ def send_email(payload):
     text = payload.get("text")
     if not isinstance(recipient, str) or len(recipient) > 254 or not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", recipient):
         raise ValueError("Invalid email recipient")
-    if not isinstance(subject, str) or not subject.strip() or len(subject) > 180:
+    if not isinstance(subject, str) or not subject.strip() or len(subject) > 180 or "\\r" in subject or "\\n" in subject:
         raise ValueError("Invalid email subject")
     if not isinstance(text, str) or not text.strip() or len(text) > 10000:
         raise ValueError("Invalid email body")
@@ -149,7 +149,7 @@ class Handler(BaseHTTPRequestHandler):
             if not re.fullmatch(r"[A-Za-z0-9._:-]{8,200}", key):
                 return json_response(self, 400, {"error": "idempotency_key_required"})
             payload_hash = hashlib.sha256((self.path + json.dumps(payload, sort_keys=True, separators=(",", ":"))).encode()).hexdigest()
-            with connect_idempotency_db() as database:
+            with idempotency_db() as database:
                 row = database.execute("SELECT payload_hash, state, response_json FROM notification_sends WHERE idempotency_key = ?", (key,)).fetchone()
                 if row:
                     if row[0] != payload_hash:
@@ -161,15 +161,15 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 result = send_email(payload) if self.path == "/v1/email/send" else send_whatsapp(payload)
             except ValueError as error:
-                with connect_idempotency_db() as database:
+                with idempotency_db() as database:
                     database.execute("UPDATE notification_sends SET state='failed' WHERE idempotency_key=?", (key,))
                 return json_response(self, 400, {"error": str(error)})
             except Exception:
                 # Unknown provider outcomes are terminal: never blindly retry and duplicate a customer message.
-                with connect_idempotency_db() as database:
+                with idempotency_db() as database:
                     database.execute("UPDATE notification_sends SET state='failed' WHERE idempotency_key=?", (key,))
                 return json_response(self, 502, {"error": "delivery_failed"})
-            with connect_idempotency_db() as database:
+            with idempotency_db() as database:
                 database.execute("UPDATE notification_sends SET state='sent', response_json=? WHERE idempotency_key=?", (json.dumps(result), key))
             return json_response(self, 200, result)
         except ValueError:
