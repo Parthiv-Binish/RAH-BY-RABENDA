@@ -93,14 +93,14 @@ def send_email(payload):
         client.send_message(message)
     return {"accepted": True}
 
-def openwa_request(path, payload=None, method=None):
+def openwa_request(path, payload=None, method=None, extra_headers=None):
     if not OPENWA_API_KEY:
         raise RetryableDeliveryError("OpenWA is not configured")
     data = None if payload is None else json.dumps(payload).encode()
     request = Request(
         OPENWA_BASE_URL + "/" + path.lstrip("/"),
         data=data,
-        headers={"X-API-Key": OPENWA_API_KEY, **({"Content-Type": "application/json"} if data is not None else {})},
+        headers={"X-API-Key": OPENWA_API_KEY, **({"Content-Type": "application/json"} if data is not None else {}), **(extra_headers or {})},
         method=method or ("POST" if data is not None else "GET"),
     )
     with urlopen(request, timeout=25) as response:
@@ -163,7 +163,7 @@ def ensure_openwa_session():
         return session_id
 
 
-def send_whatsapp(payload):
+def send_whatsapp(payload, idempotency_key=None):
     phone = payload.get("to")
     text = payload.get("text")
     if not isinstance(phone, str) or not re.fullmatch(r"\+[1-9][0-9]{7,14}", phone):
@@ -176,10 +176,21 @@ def send_whatsapp(payload):
         result = openwa_request(
             "sessions/" + quote(session_id, safe="") + "/messages/send-text",
             {"chatId": chat_id, "text": text},
+            extra_headers={"Idempotency-Key": idempotency_key} if idempotency_key else None,
         )
     except HTTPError as error:
         if error.code in (429, 503):
+            # OpenWA may have accepted a 503 send; the same idempotency key is forwarded on every retry.
             raise RetryableDeliveryError("OpenWA session is temporarily unavailable") from error
+        if error.code == 409:
+            try:
+                detail = json.loads(error.read(8192))
+                message = str(detail.get("message") or detail.get("error") or "").lower() if isinstance(detail, dict) else ""
+            except Exception:
+                message = ""
+            if "session" in message and "not ready" in message:
+                raise RetryableDeliveryError("OpenWA session is not ready") from error
+            raise RuntimeError("OpenWA returned a send conflict; outcome requires operator review") from error
         if error.code in (401, 403):
             raise RuntimeError("OpenWA API key was rejected") from error
         raise RuntimeError("OpenWA rejected the message") from error
@@ -244,7 +255,7 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     database.execute("INSERT INTO notification_sends (idempotency_key,payload_hash,state,created_at) VALUES (?,?, 'sending', ?)", (key, payload_hash, int(time.time())))
             try:
-                result = send_email(payload) if self.path == "/v1/email/send" else send_whatsapp(payload)
+                result = send_email(payload) if self.path == "/v1/email/send" else send_whatsapp(payload, idempotency_key=key)
             except ValueError as error:
                 with idempotency_db() as database:
                     database.execute("UPDATE notification_sends SET state='failed' WHERE idempotency_key=?", (key,))
