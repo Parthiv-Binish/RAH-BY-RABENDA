@@ -47,7 +47,7 @@ export function OperationsActionsClient({ warehouses, balances, selectedWarehous
     event.preventDefault(); setBusy('transfer'); setError(''); setMessage('');
     try {
       const result = await send('/api/admin/operations/transfers', {
-        sourceWarehouseId: selectedWarehouseId, destinationWarehouseId, reason,
+        idempotencyKey: `transfer-${crypto.randomUUID()}`, sourceWarehouseId: selectedWarehouseId, destinationWarehouseId, reason,
         items: [{ variantId, quantity: Number(transferQuantity) }],
       });
       setTransferId(String(result.transferId ?? ''));
@@ -70,7 +70,7 @@ export function OperationsActionsClient({ warehouses, balances, selectedWarehous
   async function startCount(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setBusy('count'); setError(''); setMessage('');
     try {
-      const created = await send('/api/admin/operations/cycle-counts', { warehouseId: selectedWarehouseId, variantIds: [variantId] });
+      const created = await send('/api/admin/operations/cycle-counts', { idempotencyKey: `cycle-count-${crypto.randomUUID()}`, warehouseId: selectedWarehouseId, variantIds: [variantId] });
       const id = String(created.countId ?? ''); setCountId(id);
       await send(`/api/admin/operations/cycle-counts/${id}/submit`, {
         warehouseId: selectedWarehouseId, items: [{ variantId, countedQuantity: Number(physicalQuantity), reasonCode: 'CYCLE_COUNT_VARIANCE' }],
