@@ -4,7 +4,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
 import { requirePermission } from '../access/guards.js';
-import { createMediaUploadUrl, deleteMediaObject, inspectMediaObject, mediaStorageEnabled } from '../../infrastructure/storage/s3-media.js';
+import { createMediaUploadUrl, deleteMediaObject, inspectMediaObject, mediaStorageEnabled, publicMediaUrl } from '../../infrastructure/storage/s3-media.js';
 import { mediaUploadIntentSchema, mediaUpdateSchema } from './media-schemas.js';
 
 type Options = { database: Pool | null };
@@ -28,7 +28,12 @@ export const productMediaAdminRoutes: FastifyPluginAsync<Options> = async (app, 
       if (!database) return reply.code(503).send({ error: { code: 'DATABASE_NOT_CONFIGURED', message: 'Product media is unavailable' } });
       const productId = z.string().uuid().safeParse(request.params.productId);
       if (!productId.success) return reply.code(400).send({ error: { code: 'VALIDATION_ERROR', message: 'Invalid product id' } });
-      const result = await database.query(
+      const result = await database.query<{
+        id: string; variantId: string | null; mediaType: string; contentType: string;
+        byteSize: string; altText: string; visibility: string; uploadStatus: string;
+        focalPoint: unknown; sortOrder: number; createdAt: Date; uploadedAt: Date | null;
+        storageKey: string;
+      }>(
         `SELECT id, variant_id AS "variantId", storage_key AS "storageKey", media_type AS "mediaType",
           content_type AS "contentType", byte_size AS "byteSize", alt_text AS "altText",
           visibility, upload_status AS "uploadStatus", focal_point AS "focalPoint",
@@ -37,7 +42,16 @@ export const productMediaAdminRoutes: FastifyPluginAsync<Options> = async (app, 
          ORDER BY sort_order, created_at`,
         [productId.data],
       );
-      return reply.send({ data: result.rows });
+      const data = await Promise.all(result.rows.map(async ({ storageKey, ...media }) => {
+        // Only verified, explicitly public uploads may receive a browser preview URL.
+        if (media.uploadStatus !== 'UPLOADED' || media.visibility !== 'PUBLIC') return { ...media, previewUrl: null };
+        try { return { ...media, previewUrl: await publicMediaUrl(storageKey) }; }
+        catch (error) {
+          request.log.warn({ err: error, mediaId: media.id }, 'Could not create product media preview URL');
+          return { ...media, previewUrl: null };
+        }
+      }));
+      return reply.send({ data });
     });
 
   app.post<{ Params: { productId: string } }>('/products/:productId/media/upload-intents',
