@@ -25,7 +25,7 @@ export const auditAdminRoutes: FastifyPluginAsync<Options> = async (app, { datab
       const result = await database.query(
         `SELECT al.id, al.action, al.entity_type AS "entityType", al.entity_id AS "entityId",
           al.reason, al.correlation_id AS "correlationId", al.created_at AS "createdAt",
-          COALESCE(sp.employee_code, 'System') AS "actorEmployeeCode"
+          COALESCE(sp.employee_code, 'Non-staff / system') AS "actorEmployeeCode"
          FROM public.audit_logs al
          LEFT JOIN public.staff_profiles sp ON sp.user_id = al.actor_id
          WHERE ($1::text IS NULL OR al.action ILIKE '%' || $1 || '%')
