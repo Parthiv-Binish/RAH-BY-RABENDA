@@ -4,6 +4,7 @@ import helmet from '@fastify/helmet';
 import { config } from './config.js';
 import { createDatabasePool } from './infrastructure/database/pool.js';
 import { createRedisClient } from './infrastructure/redis/client.js';
+import { createRateLimitHook } from './infrastructure/security/rate-limit.js';
 import { masterDataRoutes } from './modules/master-data/routes.js';
 import { catalogueRoutes } from './modules/catalogue/routes.js';
 import { adminCatalogueRoutes } from './modules/admin-catalogue/routes.js';
@@ -43,7 +44,8 @@ export async function buildApp(): Promise<FastifyInstance> {
       level: config.LOG_LEVEL,
       redact: { paths: ['req.headers.authorization','req.headers.cookie','res.headers.set-cookie'], censor: '[REDACTED]' },
     },
-    trustProxy: false,
+    // The API is private to the Compose network; Caddy is its sole trusted reverse proxy.
+    trustProxy: 1,
     bodyLimit: 1_048_576,
   });
   const database = createDatabasePool();
@@ -56,6 +58,7 @@ export async function buildApp(): Promise<FastifyInstance> {
     try { await redis.connect(); }
     catch (error) { app.log.warn({ err: error }, 'Redis initial connection failed; readiness will remain blocked'); }
   }
+  app.addHook('preHandler', createRateLimitHook(redis, config.NODE_ENV === 'production'));
   app.addHook('onClose', async () => {
     await database?.end();
     if (redis?.isOpen) await redis.quit();
