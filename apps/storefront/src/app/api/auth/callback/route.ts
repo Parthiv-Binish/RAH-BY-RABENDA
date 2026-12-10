@@ -1,3 +1,4 @@
+import { checkStorefrontAuthRateLimit } from '@/lib/storefront-auth-rate-limit';
 import { NextRequest, NextResponse } from 'next/server';
 import {
   authIsConfigured, clearOidcTransaction, exchangeAuthorizationCode,
@@ -7,6 +8,11 @@ import {
 export const runtime = 'nodejs';
 
 export async function GET(request: NextRequest) {
+  const rate = await checkStorefrontAuthRateLimit(request, 'oidc-callback', 30, 60);
+  if (!rate.allowed) {
+    if (!rate.available) return NextResponse.json({ error: 'Authentication temporarily unavailable' }, { status: 503, headers: { 'Retry-After': '5', 'Cache-Control': 'no-store' } });
+    return NextResponse.json({ error: 'Too many authentication callbacks. Please try again later.' }, { status: 429, headers: { 'Retry-After': String(rate.retryAfterSeconds), 'Cache-Control': 'no-store' } });
+  }
   const transaction = await getOidcTransaction();
   const isCustomerReturn = transaction?.returnTo.startsWith('/checkout') || transaction?.returnTo.startsWith('/account/') || transaction?.returnTo.startsWith('/support');
   const failurePath = isCustomerReturn ? `${transaction?.returnTo ?? '/checkout'}?error=sign_in_failed` : '/admin/login?error=sign_in_failed';

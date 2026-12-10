@@ -86,6 +86,7 @@ services:
       HOSTNAME: 0.0.0.0
       PORT: "3000"
       API_BASE_URL: http://api:4000
+      REDIS_URL: redis://redis:6379
       AUTH_OIDC_ISSUER: ${AUTH_OIDC_ISSUER:?Set AUTH_OIDC_ISSUER in .env.production}
       AUTH_OIDC_CLIENT_ID: ${AUTH_OIDC_CLIENT_ID:?Set AUTH_OIDC_CLIENT_ID in .env.production}
       AUTH_OIDC_CLIENT_SECRET: ${AUTH_OIDC_CLIENT_SECRET:?Set AUTH_OIDC_CLIENT_SECRET in .env.production}

@@ -1,4 +1,6 @@
 {$DOMAIN} {
   encode zstd gzip
-  reverse_proxy storefront:3000
+  reverse_proxy storefront:3000 {
+    header_up X-Real-IP {remote_host}
+  }
 }
