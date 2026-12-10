@@ -96,6 +96,8 @@ export function CustomerOrdersClient() {
       <button type="button" className="admin-secondary-button" onClick={() => void viewInvoice()} disabled={invoiceLoading}>{invoiceLoading ? 'Loading invoice…' : 'View tax invoice'}</button>
       <h3>Order timeline</h3><ol>{selected.timeline.map((event, index) => <li key={index}>{event.type} · {new Date(event.createdAt).toLocaleString('en-IN')}</li>)}</ol>
       {selected.trackingNumber && <p>Tracking reference: {selected.trackingNumber}</p>}
+      {selected.returns.length > 0 && <section aria-labelledby="customer-return-history"><h3 id="customer-return-history">Return requests</h3>{selected.returns.map(request => <article className="customer-address-card" key={request.returnNumber}><strong>{request.returnNumber} · {request.status}</strong><p>{request.reasonCode} · {request.items.reduce((sum, item) => sum + item.quantity, 0)} units requested</p></article>)}</section>}
+
       {selected.orderStatus !== 'CANCELLED' && selected.orderStatus !== 'CANCEL_REQUESTED' && !['DELIVERED','RETURNED'].includes(selected.orderStatus) && <div><label>Cancellation reason<select value={cancelReason} onChange={(e) => setCancelReason(e.target.value)}><option value="CHANGE_OF_MIND">Changed my mind</option><option value="WRONG_ITEM">Wrong item</option><option value="DUPLICATE_ORDER">Duplicate order</option><option value="DELIVERY_TIMELINE">Delivery timeline</option><option value="OTHER">Other</option></select></label><button type="button" className="admin-secondary-button" onClick={() => void submitCancellation()} disabled={busy}>Request cancellation</button></div>}
       {selected.orderStatus === 'DELIVERED' && ['CAPTURED','PARTIALLY_REFUNDED'].includes(selected.paymentStatus) && <div>
         <h3>Request a return</h3>
