@@ -26,6 +26,7 @@ services:
       context: ./apps/notifications
     environment:
       PORT: "8090"
+      IDEMPOTENCY_DB_PATH: /data/notifications.sqlite3
       NOTIFICATION_SERVICE_TOKEN: ${NOTIFICATION_SERVICE_TOKEN:?Set NOTIFICATION_SERVICE_TOKEN in .env.production}
       SMTP_HOST: ${SMTP_HOST:-smtp.gmail.com}
       SMTP_PORT: ${SMTP_PORT:-587}
@@ -36,6 +37,8 @@ services:
       OPENWA_API_KEY: ${OPENWA_API_KEY:?Set OPENWA_API_KEY in .env.production}
     expose:
       - "8090"
+    volumes:
+      - notification_data:/data
     depends_on:
       openwa:
         condition: service_started
@@ -183,6 +186,7 @@ services:
 volumes:
   redis_data:
   openwa_sessions:
+  notification_data:
   caddy_data:
   caddy_config:
 
