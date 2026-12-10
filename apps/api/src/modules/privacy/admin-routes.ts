@@ -13,7 +13,7 @@ const querySchema = z.object({
 
 export const privacyAdminRoutes: FastifyPluginAsync<Options> = async (app, { database }) => {
   app.get('/requests', {
-    preHandler: requirePermission(database, 'support.ticket.read', globalScope),
+    preHandler: requirePermission(database, 'privacy.request.read', globalScope),
   }, async (request, reply) => {
     if (!database) return reply.code(503).send({ error: { code: 'PRIVACY_UNAVAILABLE', message: 'Privacy case queue is unavailable' } });
     const parsed = querySchema.safeParse(request.query);
@@ -39,7 +39,7 @@ export const privacyAdminRoutes: FastifyPluginAsync<Options> = async (app, { dat
   });
 
   app.get<{ Params: { requestNumber: string } }>('/requests/:requestNumber', {
-    preHandler: requirePermission(database, 'support.ticket.read', globalScope),
+    preHandler: requirePermission(database, 'privacy.request.read', globalScope),
   }, async (request, reply) => {
     if (!database) return reply.code(503).send({ error: { code: 'PRIVACY_UNAVAILABLE', message: 'Privacy case is unavailable' } });
     const number = z.string().regex(/^PRV-[0-9]{8}-[A-F0-9]{8}$/).safeParse(request.params.requestNumber);
