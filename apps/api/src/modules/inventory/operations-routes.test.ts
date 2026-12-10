@@ -50,18 +50,18 @@ describe('inventory operations request validation', () => {
 
   it('requires non-negative receipt quantities and a reason', () => {
     expect(receiveTransferSchema.safeParse({
-      items: [{ variantId: variantA, receivedQuantity: 2 }], reason: 'Received in full',
+      destinationWarehouseId: warehouseB, items: [{ variantId: variantA, receivedQuantity: 2 }], reason: 'Received in full',
     }).success).toBe(true);
     expect(receiveTransferSchema.safeParse({
-      items: [{ variantId: variantA, receivedQuantity: -1 }], reason: 'Received in full',
+      destinationWarehouseId: warehouseB, items: [{ variantId: variantA, receivedQuantity: -1 }], reason: 'Received in full',
     }).success).toBe(false);
   });
 
   it('requires cycle count lines and physical quantities', () => {
     expect(countCreateSchema.safeParse({ warehouseId: warehouseA, variantIds: [variantA] }).success).toBe(true);
     expect(countSubmitSchema.safeParse({
-      items: [{ variantId: variantA, countedQuantity: 0, reasonCode: 'ZERO_COUNT' }],
+      warehouseId: warehouseA, items: [{ variantId: variantA, countedQuantity: 0, reasonCode: 'ZERO_COUNT' }],
     }).success).toBe(true);
-    expect(countSubmitSchema.safeParse({ items: [] }).success).toBe(false);
+    expect(countSubmitSchema.safeParse({ warehouseId: warehouseA, items: [] }).success).toBe(false);
   });
 });
