@@ -411,7 +411,7 @@ export const operationsAdminRoutes: FastifyPluginAsync<Options> = async (app, { 
 
   app.get<{Params:{purchaseOrderId:string}}>('/purchase-orders/:purchaseOrderId', {preHandler:requirePermission(database,'procurement.purchase_order.read',globalScope)}, async(request,reply)=>{
     if(!database)return reply.code(503).send({error:{code:'PROCUREMENT_UNAVAILABLE',message:'Purchase order detail is unavailable'}});
-    const id=uuid.safeParse(request.params.purchaseOrderId);
+    const id=z.string().uuid().safeParse(request.params.purchaseOrderId);
     if(!id.success)return reply.code(400).send({error:{code:'VALIDATION_ERROR',message:'Invalid purchase order id'}});
     const header=await database.query(
       `SELECT po.id,po.po_number AS "poNumber",po.status,po.expected_at AS "expectedAt",
