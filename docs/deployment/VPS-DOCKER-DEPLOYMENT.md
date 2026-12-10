@@ -91,7 +91,7 @@ Install the sample schedule in `deploy/cron/rah-by-rabenda` after changing its w
 2. Back up Neon and confirm the latest restore point before schema changes.
 3. Pull the approved release and run `docker compose --env-file .env.production build`.
 4. Run `docker compose --env-file .env.production up -d`; Compose waits for the migration job and health checks.
-5. Verify `docker compose ps`, migration logs, API readiness, storefront pages, OIDC sign-in and a complete payment-disabled checkout preflight.
+5. Verify `docker compose --env-file .env.production ps`, migration logs, API readiness, storefront pages, OIDC sign-in and a complete payment-disabled checkout preflight.
 6. Keep the previous image/tag and documented rollback commit available. A database migration may not be reversible by simply rolling back application containers.
 
 ## Backups, monitoring and security
