@@ -9,7 +9,7 @@ import { calculateOrderTotals, createOrderFromValidatedCheckout, type OrderLineI
 import { InsufficientStockError } from '../inventory/reservations.js';
 import { requireIdentity } from '../identity/oidc.js';
 import { paymentProviderBlocker } from './payment-gate.js';
-import { sendOrderWhatsApp } from '../../infrastructure/notifications/client.js';
+import { sendOrderEmail, sendOrderWhatsApp } from '../../infrastructure/notifications/client.js';
 
 type Options = { database: Pool | null; paymentsEnabled: boolean };
 const placeOrderSchema = z.strictObject({
@@ -242,6 +242,10 @@ export const placeOrderRoutes: FastifyPluginAsync<Options> = async (app, { datab
       const responseBody = { data: { id: created.id, orderNumber: created.orderNumber, totals, paymentStatus: 'PENDING', orderStatus: 'PLACED' } };
       await completeIdempotency(client, idempotency.recordId, 201, responseBody);
       await client.query('COMMIT');
+      if (request.identity.emailVerified && request.identity.email) {
+        void sendOrderEmail(request.identity.email, created.orderNumber, totals.grandTotalMinor)
+          .catch((error: unknown) => request.log.warn({ err: error, orderNumber: created.orderNumber }, 'Order email notification was not accepted'));
+      }
       const recipientPhone = shippingAddress.snapshot.phone;
       if (typeof recipientPhone === 'string' && /^\+[1-9][0-9]{7,14}$/.test(recipientPhone)) {
         void sendOrderWhatsApp(recipientPhone, created.orderNumber, totals.grandTotalMinor)
