@@ -5,7 +5,7 @@ import { requirePermission } from '../access/guards.js';
 
 type Options = { database: Pool | null };
 const globalScope = () => ({ type: 'GLOBAL' as const });
-export const auditQuerySchema = z.object({
+export const auditQuerySchema = z.strictObject({
   action: z.string().trim().min(2).max(100).optional(),
   entityType: z.string().trim().min(2).max(80).optional(),
   entityId: z.string().trim().min(1).max(120).optional(),
