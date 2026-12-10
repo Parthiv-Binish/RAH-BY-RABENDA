@@ -112,7 +112,7 @@ export const financeAdminRoutes: FastifyPluginAsync<Options> = async (app, { dat
   }, async (_request, reply) => {
     if (!database) return reply.code(503).send({ error: { code: 'FINANCE_UNAVAILABLE', message: 'Eligible refunds are unavailable' } });
     const result = await database.query(
-      \`SELECT rr.id AS "refundRequestId", rr.return_request_id AS "returnRequestId", rr.amount_minor::text AS "amountMinor",
+      `SELECT rr.id AS "refundRequestId", rr.return_request_id AS "returnRequestId", rr.amount_minor::text AS "amountMinor",
         o.order_number AS "orderNumber", ti.id AS "invoiceId", ti.invoice_number AS "invoiceNumber",
         ti.invoice_date AS "invoiceDate"
        FROM public.refund_requests rr
@@ -121,7 +121,7 @@ export const financeAdminRoutes: FastifyPluginAsync<Options> = async (app, { dat
        WHERE rr.status='SUCCEEDED' AND rr.approved_by IS NOT NULL
          AND NOT EXISTS (SELECT 1 FROM public.credit_notes cn WHERE cn.refund_request_id=rr.id)
          AND NOT EXISTS (SELECT 1 FROM public.credit_note_drafts d WHERE d.refund_request_id=rr.id AND d.status <> 'REJECTED')
-       ORDER BY rr.updated_at DESC LIMIT 100\`,
+       ORDER BY rr.updated_at DESC LIMIT 100`,
     );
     return reply.send({ data: result.rows });
   });
@@ -133,14 +133,14 @@ export const financeAdminRoutes: FastifyPluginAsync<Options> = async (app, { dat
     const parsed = financeListQuerySchema.safeParse(request.query);
     if (!parsed.success) return reply.code(400).send({ error: { code: 'VALIDATION_ERROR', message: 'Invalid credit note filters' } });
     const result = await database.query(
-      \`SELECT d.id,d.credit_note_number AS "creditNoteNumber",d.invoice_id AS "invoiceId",
+      `SELECT d.id,d.credit_note_number AS "creditNoteNumber",d.invoice_id AS "invoiceId",
         ti.invoice_number AS "invoiceNumber",d.refund_request_id AS "refundRequestId",
         d.issue_date AS "issueDate",d.reason,d.taxable_value_minor::text AS "taxableValueMinor",
         d.tax_minor::text AS "taxMinor",d.total_minor::text AS "totalMinor",d.status,
         d.created_by AS "createdBy",d.approved_by AS "approvedBy",d.created_at AS "createdAt"
        FROM public.credit_note_drafts d JOIN public.tax_invoices ti ON ti.id=d.invoice_id
        WHERE ($1::text IS NULL OR d.status=$1)
-       ORDER BY d.created_at DESC LIMIT $2\`,
+       ORDER BY d.created_at DESC LIMIT $2`,
       [parsed.data.status ?? null,parsed.data.limit],
     );
     return reply.send({ data: result.rows });
@@ -151,13 +151,13 @@ export const financeAdminRoutes: FastifyPluginAsync<Options> = async (app, { dat
   }, async (_request, reply) => {
     if (!database) return reply.code(503).send({ error: { code: 'FINANCE_UNAVAILABLE', message: 'Credit notes are unavailable' } });
     const result = await database.query(
-      \`SELECT cn.id,cn.credit_note_number AS "creditNoteNumber",ti.invoice_number AS "invoiceNumber",
+      `SELECT cn.id,cn.credit_note_number AS "creditNoteNumber",ti.invoice_number AS "invoiceNumber",
         cn.issue_date AS "issueDate",cn.reason,cn.taxable_value_minor::text AS "taxableValueMinor",
         cn.tax_minor::text AS "taxMinor",cn.total_minor::text AS "totalMinor",
         cn.cgst_minor::text AS "cgstMinor",cn.sgst_minor::text AS "sgstMinor",
         cn.igst_minor::text AS "igstMinor",cn.cess_minor::text AS "cessMinor",cn.created_at AS "createdAt"
        FROM public.credit_notes cn JOIN public.tax_invoices ti ON ti.id=cn.invoice_id
-       ORDER BY cn.issue_date DESC,cn.created_at DESC LIMIT 100\`,
+       ORDER BY cn.issue_date DESC,cn.created_at DESC LIMIT 100`,
     );
     return reply.send({ data: result.rows });
   });
@@ -177,10 +177,10 @@ export const financeAdminRoutes: FastifyPluginAsync<Options> = async (app, { dat
       const actorId = await financeStaffActor(client, request.identity);
       if (!actorId) { await client.query('ROLLBACK'); return reply.code(403).send({ error: { code: 'STAFF_NOT_PROVISIONED', message: 'Staff account is not provisioned' } }); }
       const source = await client.query<{ refund_amount: string; order_id: string; return_request_id: string | null; invoice_date: string; invoice_status: string }>(
-        \`SELECT rr.amount_minor::text AS refund_amount,rr.order_id,rr.return_request_id,ti.invoice_date::text,ti.status AS invoice_status
+        `SELECT rr.amount_minor::text AS refund_amount,rr.order_id,rr.return_request_id,ti.invoice_date::text,ti.status AS invoice_status
          FROM public.refund_requests rr JOIN public.tax_invoices ti ON ti.order_id=rr.order_id
          WHERE rr.id=$1 AND ti.id=$2 AND rr.status='SUCCEEDED' AND rr.approved_by IS NOT NULL
-         FOR SHARE OF rr,ti\`,
+         FOR SHARE OF rr,ti`,
         [input.refundRequestId,input.invoiceId],
       );
       const item = source.rows[0];
@@ -194,18 +194,18 @@ export const financeAdminRoutes: FastifyPluginAsync<Options> = async (app, { dat
         if (!ret.rows[0]) { await client.query('ROLLBACK'); return reply.code(422).send({ error: { code: 'COMPLETED_RETURN_REQUIRED', message: 'Return request must belong to the same order and be completed' } }); }
       }
       const inserted = await client.query<{ id: string }>(
-        \`INSERT INTO public.credit_note_drafts
+        `INSERT INTO public.credit_note_drafts
          (credit_note_number,invoice_id,return_request_id,refund_request_id,issue_date,reason,
           taxable_value_minor,cgst_minor,sgst_minor,igst_minor,cess_minor,tax_minor,total_minor,created_by)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id\`,
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
         [input.creditNoteNumber,input.invoiceId,input.returnRequestId ?? null,input.refundRequestId,input.issueDate,input.reason,
           input.taxableValueMinor,input.cgstMinor,input.sgstMinor,input.igstMinor,input.cessMinor,taxMinor,totalMinor,actorId],
       );
       const draftId = inserted.rows[0]?.id;
       if (!draftId) throw new Error('Credit note draft insert returned no id');
       await client.query(
-        \`INSERT INTO public.audit_logs (actor_id,action,entity_type,entity_id,after_json,reason,correlation_id)
-         VALUES ($1,'CREDIT_NOTE_DRAFT_CREATED','CREDIT_NOTE_DRAFT',$2,$3::jsonb,$4,$5)\`,
+        `INSERT INTO public.audit_logs (actor_id,action,entity_type,entity_id,after_json,reason,correlation_id)
+         VALUES ($1,'CREDIT_NOTE_DRAFT_CREATED','CREDIT_NOTE_DRAFT',$2,$3::jsonb,$4,$5)`,
         [actorId,draftId,JSON.stringify({creditNoteNumber:input.creditNoteNumber,invoiceId:input.invoiceId,refundRequestId:input.refundRequestId,totalMinor}),input.reason,request.id],
       );
       await client.query('COMMIT');
@@ -266,10 +266,10 @@ export const financeAdminRoutes: FastifyPluginAsync<Options> = async (app, { dat
         issue_date: string; reason: string; taxable_value_minor: string; cgst_minor: string; sgst_minor: string;
         igst_minor: string; cess_minor: string; tax_minor: string; total_minor: string; created_by: string; status: string;
       }>(
-        \`SELECT credit_note_number,invoice_id,return_request_id,refund_request_id,issue_date::text,reason,
+        `SELECT credit_note_number,invoice_id,return_request_id,refund_request_id,issue_date::text,reason,
           taxable_value_minor::text,cgst_minor::text,sgst_minor::text,igst_minor::text,cess_minor::text,
           tax_minor::text,total_minor::text,created_by,status
-         FROM public.credit_note_drafts WHERE id=$1 FOR UPDATE\`,
+         FROM public.credit_note_drafts WHERE id=$1 FOR UPDATE`,
         [id.data],
       );
       const item = draft.rows[0];
@@ -292,12 +292,12 @@ export const financeAdminRoutes: FastifyPluginAsync<Options> = async (app, { dat
         if (!ret.rows[0]) { await client.query('ROLLBACK'); return reply.code(409).send({ error: { code: 'RETURN_NOT_COMPLETED', message: 'Return must remain completed before issuing the credit note' } }); }
       }
       const issued = await client.query<{ id: string }>(
-        \`INSERT INTO public.credit_notes
+        `INSERT INTO public.credit_notes
          (credit_note_number,invoice_id,return_request_id,refund_request_id,issue_date,reason,
           taxable_value_minor,tax_minor,total_minor,created_by,cgst_minor,sgst_minor,igst_minor,cess_minor,
           seller_snapshot,buyer_snapshot,place_of_supply)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15::jsonb,$16::jsonb,$17)
-         RETURNING id\`,
+         RETURNING id`,
         [item.credit_note_number,item.invoice_id,item.return_request_id,item.refund_request_id,item.issue_date,item.reason,
           item.taxable_value_minor,item.tax_minor,item.total_minor,item.created_by,item.cgst_minor,item.sgst_minor,item.igst_minor,item.cess_minor,
           JSON.stringify(invoice.rows[0].seller_snapshot),JSON.stringify(invoice.rows[0].buyer_snapshot),invoice.rows[0].place_of_supply],
