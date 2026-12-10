@@ -28,14 +28,14 @@ export const masterDataRoutes: FastifyPluginAsync<Options> = async (app, { datab
     if (!parsed.success) return reply.code(400).send({ error: { code: 'VALIDATION_ERROR', message: 'Enter at least three digits of a valid Indian PIN code' } });
     try {
       const result = await database.query(
-        `SELECT pc.id, pc.code, s.name AS state, d.name AS district
+        `SELECT pc.id, pc.code, min(s.name) AS state, string_agg(DISTINCT d.name, ', ') AS district
          FROM public.postal_codes pc
          JOIN public.post_offices po ON po.postal_code_id = pc.id AND po.active = true
          JOIN public.districts d ON d.id = po.district_id AND d.active = true
          JOIN public.states s ON s.id = d.state_id AND s.active = true
          JOIN public.countries c ON c.id = s.country_id AND c.iso2 = 'IN' AND c.active = true
          WHERE pc.active = true AND pc.code LIKE $1
-         GROUP BY pc.id, pc.code, s.name, d.name
+         GROUP BY pc.id, pc.code
          ORDER BY pc.code LIMIT 20`,
         [`${parsed.data.q}%`],
       );
