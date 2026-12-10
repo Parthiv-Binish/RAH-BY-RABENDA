@@ -47,6 +47,9 @@ export const environmentSchema = z.object({
   if (Boolean(value.NOTIFICATION_SERVICE_URL) !== Boolean(value.NOTIFICATION_SERVICE_TOKEN)) {
     context.addIssue({ code: 'custom', path: ['NOTIFICATION_SERVICE_URL'], message: 'Notification service URL and token must be configured together' });
   }
+  if (value.NOTIFICATION_SERVICE_URL && (value.NOTIFICATION_SERVICE_TOKEN?.length ?? 0) < 32) {
+    context.addIssue({ code: 'custom', path: ['NOTIFICATION_SERVICE_TOKEN'], message: 'Notification service token must contain at least 32 characters' });
+  }
   if (value.NODE_ENV === 'production' && (!value.CUSTOMER_OTP_HMAC_SECRET || value.CUSTOMER_OTP_HMAC_SECRET.length < 32)) {
     context.addIssue({ code: 'custom', path: ['CUSTOMER_OTP_HMAC_SECRET'], message: 'A 32-character OTP HMAC secret is required in production' });
   }
