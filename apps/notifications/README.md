@@ -1,0 +1,26 @@
+# Private notification bridge
+
+This internal-only service sends transactional email through Gmail SMTP and WhatsApp messages through the self-hosted OpenWA Easy API. It is not exposed through Caddy or a public host port.
+
+## Gmail SMTP
+
+Use a dedicated Gmail mailbox where possible, enable 2-Step Verification, and create a Google App Password. Store the App Password only in the VPS environment file. Do not use the normal Google account password.
+
+## OpenWA
+
+The Compose service uses the documented `openwa/wa-automate` Easy API image. It persists the linked session under `./data/openwa`, requires `OPENWA_API_KEY`, and publishes its port only to loopback on the VPS for QR/session administration. The notification bridge reaches it over the private Compose network.
+
+On first deployment, inspect the OpenWA container logs on the VPS and scan its QR code using WhatsApp > Linked devices. Wait until `/health` reports both `connected: true` and `session.ready: true`. The bridge health endpoint reports configuration only; it does not assert that the WhatsApp session is linked.
+
+OpenWA is unofficial WhatsApp Web automation. It may disconnect or be restricted by WhatsApp. Keep transactional email available as a separate channel and do not represent an accepted API send as a delivery/read receipt.
+
+## Internal endpoints
+
+- `GET /health/live`
+- `GET /health/ready`
+- `POST /v1/email/send` with `{to, subject, text}`
+- `POST /v1/whatsapp/send` with `{to, text}`
+
+All POST requests require `X-Notification-Token`. Recipients are validated, request bodies are size-limited, provider credentials are never returned, and response errors do not echo message contents or recipient PII.
+
+The API currently sends an order-placed WhatsApp message after the order transaction commits. A failed notification is logged without changing the order result. Email transport is ready for transactional templates once verified customer email addresses are made available by the configured identity provider/customer profile integration.
