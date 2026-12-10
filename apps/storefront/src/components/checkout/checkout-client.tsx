@@ -3,7 +3,7 @@
 import './checkout.css';
 
 import Link from 'next/link';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { readBag, writeBag, type BagItem } from '@/lib/storefront-storage';
 
 type Address = {
@@ -14,6 +14,31 @@ type Address = {
 type CartItem = { id: string; variantId: string; quantity: number; unitPriceMinor: number | string | null; productName: string; variantName: string };
 type ApiResult<T> = { data?: T; error?: { code?: string; message?: string } };
 const money = (minor: number) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(minor / 100);
+const checkoutIdempotencyStorageKey = 'rah.checkout.idempotency.v1';
+
+type StoredCheckoutKey = { signature: string; key: string };
+function getCheckoutIdempotencyKey(signature: string, cached: React.MutableRefObject<StoredCheckoutKey | null>): string {
+  if (cached.current?.signature === signature) return cached.current.key;
+  try {
+    const stored = sessionStorage.getItem(checkoutIdempotencyStorageKey);
+    if (stored) {
+      const parsed = JSON.parse(stored) as Partial<StoredCheckoutKey>;
+      if (parsed.signature === signature && typeof parsed.key === 'string') {
+        cached.current = { signature, key: parsed.key };
+        return parsed.key;
+      }
+    }
+  } catch { /* Storage may be unavailable; retain the in-memory key for retries. */ }
+  const key = `web-checkout-${crypto.randomUUID()}`;
+  cached.current = { signature, key };
+  try { sessionStorage.setItem(checkoutIdempotencyStorageKey, JSON.stringify(cached.current)); } catch { /* In-memory retry protection remains active. */ }
+  return key;
+}
+
+function clearCheckoutIdempotencyKey(cached: React.MutableRefObject<StoredCheckoutKey | null>) {
+  cached.current = null;
+  try { sessionStorage.removeItem(checkoutIdempotencyStorageKey); } catch { /* Ignore unavailable browser storage. */ }
+}
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
@@ -39,6 +64,7 @@ export function CheckoutClient() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [needsSignIn, setNeedsSignIn] = useState(false);
+  const checkoutKeyRef = useRef<StoredCheckoutKey | null>(null);
   const [notice, setNotice] = useState('');
 
   const subtotal = useMemo(() => cart?.items.reduce((sum, item) => sum + Number(item.unitPriceMinor ?? 0) * item.quantity, 0) ?? 0, [cart]);
@@ -96,13 +122,15 @@ export function CheckoutClient() {
     try {
       const quoteId = (quote as { id?: string }).id;
       if (!quoteId) throw new Error('Shipping quote did not return an identifier.');
-      const idempotencyKey = `web-checkout-${crypto.randomUUID()}`;
+      const signature = JSON.stringify({ cartId: cart?.id ?? null, items: cart?.items.map((item) => [item.variantId, item.quantity]) ?? [], subtotalMinor: cart?.subtotalMinor ?? 0, addressId, quoteId });
+      const idempotencyKey = getCheckoutIdempotencyKey(signature, checkoutKeyRef);
       const order = await request<{ orderNumber?: string; id?: string }>('checkout/place-order', {
         method: 'POST',
         headers: { 'Idempotency-Key': idempotencyKey },
         body: JSON.stringify({ shippingAddressId: addressId, shippingQuoteId: quoteId }),
       });
       writeBag([]);
+      clearCheckoutIdempotencyKey(checkoutKeyRef);
       setNotice(`Order placed successfully${order.orderNumber ? ` — ${order.orderNumber}` : ''}. Payment remains unavailable until the business enables a provider.`);
       setCart({ id: null, items: [], subtotalMinor: 0, currency: 'INR' });
       setQuote(null); setPreflight(null);
