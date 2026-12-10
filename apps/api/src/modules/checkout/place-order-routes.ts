@@ -243,7 +243,7 @@ export const placeOrderRoutes: FastifyPluginAsync<Options> = async (app, { datab
       await completeIdempotency(client, idempotency.recordId, 201, responseBody);
       await client.query('COMMIT');
       const recipientPhone = shippingAddress.snapshot.phone;
-      if (typeof recipientPhone === 'string' && /^\\+[1-9][0-9]{7,14}$/.test(recipientPhone)) {
+      if (typeof recipientPhone === 'string' && /^\+[1-9][0-9]{7,14}$/.test(recipientPhone)) {
         void sendOrderWhatsApp(recipientPhone, created.orderNumber, totals.grandTotalMinor)
           .catch((error: unknown) => request.log.warn({ err: error, orderNumber: created.orderNumber }, 'Order WhatsApp notification was not accepted'));
       }
