@@ -189,7 +189,7 @@ The staff CRM workspace is available at `/admin/crm` on `feat/admin-home-dashboa
 
 The current implementation branch also includes:
 
-- `/admin/staff`: platform-admin-only provisioning of existing OIDC subjects, staff suspension/reactivation, scoped role grants/revocation, expiry validation and last-platform-admin protection. New staff receive no role until a separate least-privilege grant is made.
+- `/admin/staff`: platform-admin-only provisioning of existing OIDC subjects, staff provisioning, suspension/reactivation, scoped role grants/revocation, custom role creation, granular permission editing, expiry validation and last-platform-admin protection. New staff receive no role until a separate least-privilege grant is made.
 - `/admin/content`: versioned homepage content editor for announcement strip, hero copy and internal calls to action. Draft creation and publication are separated by permissions; the author cannot publish their own draft. The public homepage reads only the published revision and falls back to built-in content if the CMS is unavailable.
 - `/admin/reports`: aggregated sales, inventory and customer reports. Sales default to a 30-day window and subtract successful refunds from net captured order value. Inventory low-stock rows currently use a visible five-unit threshold; inventory valuation and audited profit reporting are not included.
 
