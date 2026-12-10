@@ -9,6 +9,7 @@ VALUES
   ('pos.session.close', 'pos.session', 'close', 'Close and reconcile a POS cashier session'),
   ('pos.refund.request', 'pos.refund', 'request', 'Request POS refund'),
   ('pos.refund.approve', 'pos.refund', 'approve', 'Approve POS refund'),
+  ('inventory.adjust', 'inventory', 'adjust', 'Adjust warehouse stock with reason and ledger entry'),
   ('inventory.transfer', 'inventory', 'transfer', 'Transfer stock between warehouses'),
   ('inventory.count.approve', 'inventory.count', 'approve', 'Approve stock count variances'),
   ('supplier.invoice.approve', 'supplier.invoice', 'approve', 'Approve supplier invoices')
@@ -40,6 +41,6 @@ SELECT r.id, p.id FROM public.roles r JOIN public.permissions p ON p.code IN ('p
 WHERE r.code = 'POS_MANAGER'
 ON CONFLICT DO NOTHING;
 INSERT INTO public.role_permissions (role_id, permission_id)
-SELECT r.id, p.id FROM public.roles r JOIN public.permissions p ON p.code IN ('inventory.transfer','inventory.count.approve')
+SELECT r.id, p.id FROM public.roles r JOIN public.permissions p ON p.code IN ('inventory.adjust','inventory.transfer','inventory.count.approve')
 WHERE r.code = 'WAREHOUSE_MANAGER'
 ON CONFLICT DO NOTHING;
