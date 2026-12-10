@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Private notification bridge for Gmail SMTP and OpenWA Easy API."""
 import hmac
+import hashlib
 import json
 import os
 import re
 import smtplib
+import sqlite3
 import ssl
 import time
 from email.message import EmailMessage
@@ -20,10 +22,25 @@ SMTP_PASSWORD = os.environ.get("SMTP_PASSWORD", "")
 MAIL_FROM = os.environ.get("MAIL_FROM", SMTP_USER)
 OPENWA_BASE_URL = os.environ.get("OPENWA_BASE_URL", "http://openwa:8080").rstrip("/")
 OPENWA_API_KEY = os.environ.get("OPENWA_API_KEY", "")
+IDEMPOTENCY_DB_PATH = os.environ.get("IDEMPOTENCY_DB_PATH", "/data/notifications.sqlite3")
 MAX_BODY = 16_384
 RATE_WINDOW_SECONDS = 60
 RATE_MAX = 30
 _recent = {}
+
+def connect_idempotency_db():
+    directory = os.path.dirname(IDEMPOTENCY_DB_PATH)
+    if directory:
+        os.makedirs(directory, exist_ok=True)
+    connection = sqlite3.connect(IDEMPOTENCY_DB_PATH, timeout=10)
+    connection.execute("""CREATE TABLE IF NOT EXISTS notification_sends (
+        idempotency_key TEXT PRIMARY KEY,
+        payload_hash TEXT NOT NULL,
+        state TEXT NOT NULL CHECK(state IN ('sending','sent','failed')),
+        response_json TEXT,
+        created_at INTEGER NOT NULL
+    )""")
+    return connection
 
 def json_response(handler, status, payload):
     body = json.dumps(payload, separators=(",", ":")).encode()
@@ -128,13 +145,37 @@ class Handler(BaseHTTPRequestHandler):
             payload = json.loads(self.rfile.read(length))
             if not isinstance(payload, dict):
                 return json_response(self, 400, {"error": "invalid_payload"})
-            result = send_email(payload) if self.path == "/v1/email/send" else send_whatsapp(payload)
+            key = self.headers.get("Idempotency-Key", "")
+            if not re.fullmatch(r"[A-Za-z0-9._:-]{8,200}", key):
+                return json_response(self, 400, {"error": "idempotency_key_required"})
+            payload_hash = hashlib.sha256((self.path + json.dumps(payload, sort_keys=True, separators=(",", ":"))).encode()).hexdigest()
+            with connect_idempotency_db() as database:
+                row = database.execute("SELECT payload_hash, state, response_json FROM notification_sends WHERE idempotency_key = ?", (key,)).fetchone()
+                if row:
+                    if row[0] != payload_hash:
+                        return json_response(self, 409, {"error": "idempotency_key_reused"})
+                    if row[1] == "sent" and row[2]:
+                        return json_response(self, 200, json.loads(row[2]))
+                    return json_response(self, 409, {"error": "delivery_already_attempted"})
+                database.execute("INSERT INTO notification_sends (idempotency_key,payload_hash,state,created_at) VALUES (?,?, 'sending', ?)", (key, payload_hash, int(time.time())))
+            try:
+                result = send_email(payload) if self.path == "/v1/email/send" else send_whatsapp(payload)
+            except ValueError as error:
+                with connect_idempotency_db() as database:
+                    database.execute("UPDATE notification_sends SET state='failed' WHERE idempotency_key=?", (key,))
+                return json_response(self, 400, {"error": str(error)})
+            except Exception:
+                # Unknown provider outcomes are terminal: never blindly retry and duplicate a customer message.
+                with connect_idempotency_db() as database:
+                    database.execute("UPDATE notification_sends SET state='failed' WHERE idempotency_key=?", (key,))
+                return json_response(self, 502, {"error": "delivery_failed"})
+            with connect_idempotency_db() as database:
+                database.execute("UPDATE notification_sends SET state='sent', response_json=? WHERE idempotency_key=?", (json.dumps(result), key))
             return json_response(self, 200, result)
-        except ValueError as error:
-            return json_response(self, 400, {"error": str(error)})
+        except ValueError:
+            return json_response(self, 400, {"error": "invalid_request"})
         except Exception:
-            # Provider detail and message contents are intentionally not returned or logged.
-            return json_response(self, 502, {"error": "delivery_failed"})
+            return json_response(self, 500, {"error": "notification_service_error"})
 
 if __name__ == "__main__":
     if not TOKEN:
