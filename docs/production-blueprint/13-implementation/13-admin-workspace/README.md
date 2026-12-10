@@ -1,6 +1,6 @@
 # Phase 63 — staff workspace completion
 
-**Status:** In progress. Secure catalogue proxy, maker-checker queue, product editor, variant/price workflow, media lifecycle, attribute authoring/assignment and CSV import preview/commit UI are delivered on `feat/admin-workspace`. Category CRUD and end-to-end staff MFA UAT remain blocked by missing contracts/environment.
+**Status:** In progress. Secure catalogue proxy, maker-checker queue, product editor, variant/price workflow, media lifecycle, attribute authoring/assignment and CSV import preview/commit UI are delivered on `feat/admin-workspace`. Category CRUD and reference-data selectors are now implemented with the existing master-data permission; end-to-end staff MFA UAT remains dependent on configured identity-provider credentials and provisioned staff accounts.
 
 ## Delivered in this phase
 
