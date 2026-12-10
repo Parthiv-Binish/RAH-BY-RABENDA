@@ -30,7 +30,7 @@ async function getRedisClient(): Promise<ReturnType<typeof createClient>> {
     const client = createClient({ url, socket: { connectTimeout: 2_000 }, disableOfflineQueue: true });
     client.on('error', () => undefined);
     redisClient = client;
-    redisConnectPromise = client.connect().catch((error: unknown) => {
+    redisConnectPromise = client.connect().then(() => undefined).catch((error: unknown) => {
       redisClient = undefined;
       redisConnectPromise = undefined;
       throw error;
