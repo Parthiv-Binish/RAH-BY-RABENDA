@@ -171,6 +171,7 @@ export function CheckoutClient() {
   async function placeOrder() {
     if (!addressId || !quote || !preflight) return;
     setBusy(true); setError('');
+    let createdOrderId: string | null = null;
     try {
       const quoteId = (quote as { id?: string }).id;
       if (!quoteId) throw new Error('Shipping quote did not return an identifier.');
@@ -186,6 +187,7 @@ export function CheckoutClient() {
         body: JSON.stringify({ shippingAddressId: pending.addressId, shippingQuoteId: quoteId }),
       });
       if (!order.id) throw new Error('Order was created but the server did not return its identifier. Contact support before retrying.');
+      createdOrderId = order.id;
       pendingCheckoutRef.current = null;
       clearPendingCheckout();
       writeBag([]);
@@ -230,7 +232,10 @@ export function CheckoutClient() {
         router.push(`/checkout/confirmation?orderId=${encodeURIComponent(payment.orderId)}`);
       });
       checkout.open();
-    } catch (cause) { setError((cause as Error).message); }
+    } catch (cause) {
+      setError((cause as Error).message);
+      if (createdOrderId) router.push(`/checkout/confirmation?orderId=${encodeURIComponent(createdOrderId)}`);
+    }
     finally { setBusy(false); }
   }
 
