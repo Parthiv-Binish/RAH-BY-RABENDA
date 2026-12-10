@@ -7,9 +7,11 @@ import {
 export const runtime = 'nodejs';
 
 export async function GET(request: NextRequest) {
-  const loginUrl = new URL('/admin/login?error=sign_in_failed', request.url);
-  if (!authIsConfigured()) return NextResponse.redirect(new URL('/admin/login?error=auth_not_configured', request.url));
   const transaction = await getOidcTransaction();
+  const isCustomerReturn = transaction?.returnTo.startsWith('/checkout') || transaction?.returnTo.startsWith('/account/') || transaction?.returnTo.startsWith('/support');
+  const failurePath = isCustomerReturn ? `${transaction?.returnTo ?? '/checkout'}?error=sign_in_failed` : '/admin/login?error=sign_in_failed';
+  const loginUrl = new URL(failurePath, request.url);
+  if (!authIsConfigured()) return NextResponse.redirect(new URL(isCustomerReturn ? `${transaction?.returnTo ?? '/checkout'}?error=auth_not_configured` : '/admin/login?error=auth_not_configured', request.url));
   if (!transaction || request.nextUrl.searchParams.has('error')) {
     await clearOidcTransaction();
     return NextResponse.redirect(loginUrl);

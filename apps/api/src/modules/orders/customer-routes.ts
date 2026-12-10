@@ -241,7 +241,7 @@ export const customerOrderRoutes: FastifyPluginAsync<Options> = async (app, { da
     if (!order.rows[0]) return reply.code(404).send({ error: { code: 'ORDER_NOT_FOUND', message: 'Order not found' } });
     const [items, addresses, shipments, timeline, payments, returns, cancellation] = await Promise.all([
       database.query(
-        `SELECT sku_snapshot AS sku, product_name_snapshot AS "productName",
+        `SELECT id, sku_snapshot AS sku, product_name_snapshot AS "productName",
           variant_snapshot AS "variantSnapshot", quantity, unit_price_minor::text AS "unitPriceMinor",
           discount_minor::text AS "discountMinor", tax_minor::text AS "taxMinor",
           line_total_minor::text AS "lineTotalMinor"
