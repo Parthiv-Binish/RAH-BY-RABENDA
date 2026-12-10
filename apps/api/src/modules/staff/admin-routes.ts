@@ -12,7 +12,7 @@ const grantSchema=z.strictObject({
   scopeType:z.enum(['GLOBAL','STORE','WAREHOUSE']),
   scopeId:uuid.nullable().optional(),
   expiresAt:z.string().datetime({offset:true}).nullable().optional(),
-}).refine(v=>(v.scopeType==='GLOBAL'&&!v.scopeId)||(v.scopeType!=='GLOBAL'&&!!v.scopeId),{message:'Scope ID must match role scope'});
+}).refine(v=>(v.scopeType==='GLOBAL'&&!v.scopeId)||(v.scopeType!=='GLOBAL'&&!!v.scopeId),{message:'Scope ID must match role scope'}).refine(v=>!v.expiresAt||new Date(v.expiresAt).getTime()>Date.now(),{message:'Role expiry must be in the future'});
 async function actorId(database:Pool,identity:{issuer:string;subject:string}) {
   const result=await database.query<{id:string}>("SELECT id FROM public.app_users WHERE auth_issuer=$1 AND auth_subject=$2 AND user_type='STAFF' AND status='ACTIVE'",[identity.issuer,identity.subject]);
   return result.rows[0]?.id??null;
