@@ -236,10 +236,10 @@ export const financeAdminRoutes: FastifyPluginAsync<Options> = async (app, { dat
       if (!item) { await client.query('ROLLBACK'); return reply.code(404).send({ error: { code: 'CREDIT_NOTE_DRAFT_NOT_FOUND', message: 'Credit note draft not found' } }); }
       if (item.created_by !== actorId) { await client.query('ROLLBACK'); return reply.code(403).send({ error: { code: 'CREDIT_NOTE_MAKER_ONLY', message: 'Only the draft maker can submit it' } }); }
       if (item.status !== 'DRAFT') { await client.query('ROLLBACK'); return reply.code(409).send({ error: { code: 'CREDIT_NOTE_INVALID_STATE', message: 'Only draft credit notes can be submitted' } }); }
-      const refund = await client.query(\"SELECT id FROM public.refund_requests WHERE id=$1 AND status='SUCCEEDED' AND approved_by IS NOT NULL FOR SHARE\",[item.refund_request_id]);
+      const refund = await client.query("SELECT id FROM public.refund_requests WHERE id=$1 AND status='SUCCEEDED' AND approved_by IS NOT NULL FOR SHARE",[item.refund_request_id]);
       if (!refund.rows[0]) { await client.query('ROLLBACK'); return reply.code(409).send({ error: { code: 'REFUND_NOT_SUCCEEDED', message: 'Refund must remain succeeded before submission' } }); }
-      await client.query(\"UPDATE public.credit_note_drafts SET status='PENDING_APPROVAL',submitted_at=now() WHERE id=$1\",[id.data]);
-      await client.query(\"INSERT INTO public.audit_logs (actor_id,action,entity_type,entity_id,after_json,reason,correlation_id) VALUES ($1,'CREDIT_NOTE_DRAFT_SUBMITTED','CREDIT_NOTE_DRAFT',$2,$3::jsonb,$4,$5)\",
+      await client.query("UPDATE public.credit_note_drafts SET status='PENDING_APPROVAL',submitted_at=now() WHERE id=$1",[id.data]);
+      await client.query("INSERT INTO public.audit_logs (actor_id,action,entity_type,entity_id,after_json,reason,correlation_id) VALUES ($1,'CREDIT_NOTE_DRAFT_SUBMITTED','CREDIT_NOTE_DRAFT',$2,$3::jsonb,$4,$5)",
         [actorId,id.data,JSON.stringify({status:'PENDING_APPROVAL'}),parsed.data.note,request.id]);
       await client.query('COMMIT');
       return reply.send({ data: { id:id.data,status:'PENDING_APPROVAL' } });
@@ -277,18 +277,18 @@ export const financeAdminRoutes: FastifyPluginAsync<Options> = async (app, { dat
       if (item.status !== 'PENDING_APPROVAL') { await client.query('ROLLBACK'); return reply.code(409).send({ error: { code: 'CREDIT_NOTE_INVALID_STATE', message: 'Only submitted credit notes can be approved' } }); }
       if (item.created_by === reviewerId) { await client.query('ROLLBACK'); return reply.code(403).send({ error: { code: 'MAKER_CHECKER_REQUIRED', message: 'The credit note maker cannot approve their own credit note' } }); }
       const invoice = await client.query<{ seller_snapshot: unknown; buyer_snapshot: unknown; place_of_supply: string | null; invoice_date: string }>(
-        \"SELECT seller_snapshot,buyer_snapshot,place_of_supply,invoice_date::text FROM public.tax_invoices WHERE id=$1 AND status='ISSUED' FOR SHARE\",
+        "SELECT seller_snapshot,buyer_snapshot,place_of_supply,invoice_date::text FROM public.tax_invoices WHERE id=$1 AND status='ISSUED' FOR SHARE",
         [item.invoice_id],
       );
       const refund = await client.query<{ amount_minor: string; return_request_id: string | null }>(
-        \"SELECT amount_minor::text,return_request_id FROM public.refund_requests WHERE id=$1 AND status='SUCCEEDED' AND approved_by IS NOT NULL FOR SHARE\",
+        "SELECT amount_minor::text,return_request_id FROM public.refund_requests WHERE id=$1 AND status='SUCCEEDED' AND approved_by IS NOT NULL FOR SHARE",
         [item.refund_request_id],
       );
       if (!invoice.rows[0] || !refund.rows[0] || BigInt(refund.rows[0].amount_minor) !== BigInt(item.total_minor) || refund.rows[0].return_request_id !== item.return_request_id) {
         await client.query('ROLLBACK'); return reply.code(409).send({ error: { code: 'CREDIT_NOTE_SOURCE_CHANGED', message: 'Issued invoice and succeeded refund must still match the credit note total' } });
       }
       if (item.return_request_id) {
-        const ret = await client.query(\"SELECT id FROM public.return_requests WHERE id=$1 AND order_id=(SELECT order_id FROM public.tax_invoices WHERE id=$2) AND status='COMPLETED' FOR SHARE\",[item.return_request_id,item.invoice_id]);
+        const ret = await client.query("SELECT id FROM public.return_requests WHERE id=$1 AND order_id=(SELECT order_id FROM public.tax_invoices WHERE id=$2) AND status='COMPLETED' FOR SHARE",[item.return_request_id,item.invoice_id]);
         if (!ret.rows[0]) { await client.query('ROLLBACK'); return reply.code(409).send({ error: { code: 'RETURN_NOT_COMPLETED', message: 'Return must remain completed before issuing the credit note' } }); }
       }
       const issued = await client.query<{ id: string }>(
@@ -304,8 +304,8 @@ export const financeAdminRoutes: FastifyPluginAsync<Options> = async (app, { dat
       );
       const creditNoteId = issued.rows[0]?.id;
       if (!creditNoteId) throw new Error('Credit note insert returned no id');
-      await client.query(\"UPDATE public.credit_note_drafts SET status='ISSUED',approved_by=$1,approved_at=now(),issued_credit_note_id=$2 WHERE id=$3\",[reviewerId,creditNoteId,id.data]);
-      await client.query(\"INSERT INTO public.audit_logs (actor_id,action,entity_type,entity_id,after_json,reason,correlation_id) VALUES ($1,'CREDIT_NOTE_ISSUED','CREDIT_NOTE',$2,$3::jsonb,$4,$5)\",
+      await client.query("UPDATE public.credit_note_drafts SET status='ISSUED',approved_by=$1,approved_at=now(),issued_credit_note_id=$2 WHERE id=$3",[reviewerId,creditNoteId,id.data]);
+      await client.query("INSERT INTO public.audit_logs (actor_id,action,entity_type,entity_id,after_json,reason,correlation_id) VALUES ($1,'CREDIT_NOTE_ISSUED','CREDIT_NOTE',$2,$3::jsonb,$4,$5)",
         [reviewerId,creditNoteId,JSON.stringify({creditNoteNumber:item.credit_note_number,invoiceId:item.invoice_id,refundRequestId:item.refund_request_id,totalMinor:item.total_minor}),parsed.data.note,request.id]);
       await client.query('COMMIT');
       return reply.send({ data: { id:creditNoteId,creditNoteNumber:item.credit_note_number,status:'ISSUED',totalMinor:item.total_minor } });
