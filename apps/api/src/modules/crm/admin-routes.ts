@@ -20,13 +20,14 @@ export const crmAdminRoutes: FastifyPluginAsync<Options> = async (app, { databas
     const parsed = listSchema.safeParse(request.query);
     if (!parsed.success) return reply.code(400).send({ error: { code: 'VALIDATION_ERROR', message: 'Invalid customer filters' } });
     const result = await database.query(
-      `SELECT u.id,u.status,u.created_at AS "createdAt",count(DISTINCT o.id)::int AS "orderCount",
-       COALESCE(sum(DISTINCT o.grand_total_minor) FILTER (WHERE o.payment_status IN ('CAPTURED','PARTIALLY_REFUNDED','REFUNDED')),0)::text AS "capturedSpendMinor",
-       count(DISTINCT t.id)::int AS "ticketCount",count(DISTINCT n.id)::int AS "noteCount"
-       FROM public.app_users u LEFT JOIN public.orders o ON o.customer_id=u.id
-       LEFT JOIN public.support_tickets t ON t.customer_id=u.id LEFT JOIN public.crm_notes n ON n.customer_id=u.id
-       WHERE u.user_type='CUSTOMER' AND ($1::text IS NULL OR u.id::text ILIKE '%' || $1 || '%')
-       GROUP BY u.id ORDER BY u.created_at DESC,u.id LIMIT $2 OFFSET $3`,
+      `SELECT u.id,u.status,u.created_at AS "createdAt",
+       (SELECT count(*)::int FROM public.orders o WHERE o.customer_id=u.id) AS "orderCount",
+       (SELECT COALESCE(sum(o.grand_total_minor),0)::text FROM public.orders o WHERE o.customer_id=u.id AND o.payment_status IN ('CAPTURED','PARTIALLY_REFUNDED','REFUNDED')) AS "capturedSpendMinor",
+       (SELECT count(*)::int FROM public.support_tickets t WHERE t.customer_id=u.id) AS "ticketCount",
+       (SELECT count(*)::int FROM public.crm_notes n WHERE n.customer_id=u.id) AS "noteCount"
+       FROM public.app_users u WHERE u.user_type='CUSTOMER'
+       AND ($1::text IS NULL OR u.id::text ILIKE '%' || $1 || '%')
+       ORDER BY u.created_at DESC,u.id LIMIT $2 OFFSET $3`,
       [parsed.data.q || null, parsed.data.limit, parsed.data.offset],
     );
     return reply.send({ data: result.rows });
@@ -37,11 +38,11 @@ export const crmAdminRoutes: FastifyPluginAsync<Options> = async (app, { databas
     const id = uuidSchema.safeParse(request.params.customerId);
     if (!id.success) return reply.code(400).send({ error: { code: 'VALIDATION_ERROR', message: 'Invalid customer ID' } });
     const customer = await database.query(
-      `SELECT u.id,u.status,u.created_at AS "createdAt",count(DISTINCT o.id)::int AS "orderCount",
-       COALESCE(sum(DISTINCT o.grand_total_minor) FILTER (WHERE o.payment_status IN ('CAPTURED','PARTIALLY_REFUNDED','REFUNDED')),0)::text AS "capturedSpendMinor",
-       count(DISTINCT t.id)::int AS "ticketCount" FROM public.app_users u
-       LEFT JOIN public.orders o ON o.customer_id=u.id LEFT JOIN public.support_tickets t ON t.customer_id=u.id
-       WHERE u.id=$1 AND u.user_type='CUSTOMER' GROUP BY u.id`, [id.data]);
+      `SELECT u.id,u.status,u.created_at AS "createdAt",
+       (SELECT count(*)::int FROM public.orders o WHERE o.customer_id=u.id) AS "orderCount",
+       (SELECT COALESCE(sum(o.grand_total_minor),0)::text FROM public.orders o WHERE o.customer_id=u.id AND o.payment_status IN ('CAPTURED','PARTIALLY_REFUNDED','REFUNDED')) AS "capturedSpendMinor",
+       (SELECT count(*)::int FROM public.support_tickets t WHERE t.customer_id=u.id) AS "ticketCount"
+       FROM public.app_users u WHERE u.id=$1 AND u.user_type='CUSTOMER'`, [id.data]);
     if (!customer.rows[0]) return reply.code(404).send({ error: { code: 'CUSTOMER_NOT_FOUND', message: 'Customer not found' } });
     const [orders,tickets,tags,notes,consent] = await Promise.all([
       database.query(`SELECT id,order_number AS "orderNumber",order_status AS "orderStatus",payment_status AS "paymentStatus",grand_total_minor::text AS "totalMinor",created_at AS "createdAt" FROM public.orders WHERE customer_id=$1 ORDER BY created_at DESC LIMIT 20`,[id.data]),
