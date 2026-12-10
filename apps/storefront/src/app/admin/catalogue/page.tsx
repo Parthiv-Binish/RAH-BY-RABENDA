@@ -1,4 +1,5 @@
 import { CatalogueAdminClient } from '@/components/admin/catalogue-admin-client';
+import { CatalogueToolsClient } from '@/components/admin/catalogue-tools-client';
 export const metadata = { title: 'Catalogue administration | RAH BY RABENDA', robots: { index: false, follow: false } };
 export const dynamic = 'force-dynamic';
 
@@ -10,5 +11,6 @@ export default function AdminCataloguePage() {
       <form action="/api/auth/logout" method="post"><button className="admin-logout" type="submit">Sign out</button></form>
     </header>
     <CatalogueAdminClient />
+    <CatalogueToolsClient />
   </main>;
 }
