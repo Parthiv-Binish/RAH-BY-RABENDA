@@ -106,8 +106,8 @@ export const marketingAdminRoutes: FastifyPluginAsync<Options> = async (app, { d
       await client.query('BEGIN');
       const actorId = await staffActor(client, request.identity);
       if (!actorId) { await client.query('ROLLBACK'); return reply.code(403).send({ error: { code: 'STAFF_NOT_PROVISIONED', message: 'Staff account is not provisioned' } }); }
-      const campaign = await client.query<{ id: string; status: string; created_by: string; scheduled_at: Date; template_id: string; channel: string }>(
-        'SELECT id,status,created_by,scheduled_at,template_id,channel FROM public.marketing_campaigns WHERE id=$1 FOR UPDATE',[id.data]);
+      const campaign = await client.query<{ id: string; status: string; created_by: string; scheduled_at: Date; template_id: string; channel: string; segment_id: string | null }>(
+        'SELECT id,status,created_by,scheduled_at,template_id,channel,segment_id FROM public.marketing_campaigns WHERE id=$1 FOR UPDATE',[id.data]);
       const item = campaign.rows[0];
       if (!item) { await client.query('ROLLBACK'); return reply.code(404).send({ error: { code: 'CAMPAIGN_NOT_FOUND', message: 'Campaign not found' } }); }
       if (item.created_by !== actorId) { await client.query('ROLLBACK'); return reply.code(403).send({ error: { code: 'CAMPAIGN_MAKER_ONLY', message: 'Only the campaign maker can submit this draft' } }); }
@@ -115,6 +115,10 @@ export const marketingAdminRoutes: FastifyPluginAsync<Options> = async (app, { d
       if (new Date(item.scheduled_at).getTime() <= Date.now()) { await client.query('ROLLBACK'); return reply.code(422).send({ error: { code: 'SCHEDULE_MUST_BE_FUTURE', message: 'Campaign schedule must still be in the future' } }); }
       const template = await client.query("SELECT id FROM public.communication_templates WHERE id=$1 AND channel=$2 AND active=true AND approval_status='APPROVED' FOR SHARE",[item.template_id,item.channel]);
       if (!template.rows[0]) { await client.query('ROLLBACK'); return reply.code(409).send({ error: { code: 'TEMPLATE_NO_LONGER_APPROVED', message: 'Campaign template is no longer approved' } }); }
+      if (item.segment_id) {
+        const segment = await client.query("SELECT id FROM public.customer_segments WHERE id=$1 AND status='ACTIVE' FOR SHARE", [item.segment_id]);
+        if (!segment.rows[0]) { await client.query('ROLLBACK'); return reply.code(409).send({ error: { code: 'SEGMENT_NO_LONGER_ACTIVE', message: 'Campaign segment is no longer active' } }); }
+      }
       await client.query("UPDATE public.marketing_campaigns SET status='PENDING_APPROVAL', updated_at=now() WHERE id=$1",[id.data]);
       await client.query("INSERT INTO public.audit_logs (actor_id,action,entity_type,entity_id,after_json,reason,correlation_id) VALUES ($1,'MARKETING_CAMPAIGN_SUBMITTED','MARKETING_CAMPAIGN',$2,$3::jsonb,$4,$5)",
         [actorId,id.data,JSON.stringify({status:'PENDING_APPROVAL'}),parsed.data.note,request.id]);
@@ -138,13 +142,17 @@ export const marketingAdminRoutes: FastifyPluginAsync<Options> = async (app, { d
       await client.query('BEGIN');
       const reviewerId = await staffActor(client, request.identity);
       if (!reviewerId) { await client.query('ROLLBACK'); return reply.code(403).send({ error: { code: 'STAFF_NOT_PROVISIONED', message: 'Staff account is not provisioned' } }); }
-      const campaign = await client.query<{ id: string; status: string; created_by: string; scheduled_at: Date }>(
-        'SELECT id,status,created_by,scheduled_at FROM public.marketing_campaigns WHERE id=$1 FOR UPDATE',[id.data]);
+      const campaign = await client.query<{ id: string; status: string; created_by: string; scheduled_at: Date; segment_id: string | null }>(
+        'SELECT id,status,created_by,scheduled_at,segment_id FROM public.marketing_campaigns WHERE id=$1 FOR UPDATE',[id.data]);
       const item = campaign.rows[0];
       if (!item) { await client.query('ROLLBACK'); return reply.code(404).send({ error: { code: 'CAMPAIGN_NOT_FOUND', message: 'Campaign not found' } }); }
       if (item.status !== 'PENDING_APPROVAL') { await client.query('ROLLBACK'); return reply.code(409).send({ error: { code: 'CAMPAIGN_INVALID_STATE', message: 'Only submitted campaigns can be approved' } }); }
       if (item.created_by === reviewerId) { await client.query('ROLLBACK'); return reply.code(403).send({ error: { code: 'MAKER_CHECKER_REQUIRED', message: 'The campaign maker cannot approve their own campaign' } }); }
       if (new Date(item.scheduled_at).getTime() <= Date.now()) { await client.query('ROLLBACK'); return reply.code(409).send({ error: { code: 'CAMPAIGN_SCHEDULE_EXPIRED', message: 'The scheduled time has passed; create a new draft with a future schedule' } }); }
+      if (item.segment_id) {
+        const segment = await client.query("SELECT id FROM public.customer_segments WHERE id=$1 AND status='ACTIVE' FOR SHARE", [item.segment_id]);
+        if (!segment.rows[0]) { await client.query('ROLLBACK'); return reply.code(409).send({ error: { code: 'SEGMENT_NO_LONGER_ACTIVE', message: 'Campaign segment is no longer active' } }); }
+      }
       await client.query("INSERT INTO public.campaign_approvals (campaign_id,reviewer_id,decision,reason) VALUES ($1,$2,'APPROVED',$3)",[id.data,reviewerId,parsed.data.note]);
       await client.query("UPDATE public.marketing_campaigns SET status='SCHEDULED',approved_by=$2,approved_at=now(),updated_at=now() WHERE id=$1",[id.data,reviewerId]);
       await client.query("INSERT INTO public.audit_logs (actor_id,action,entity_type,entity_id,after_json,reason,correlation_id) VALUES ($1,'MARKETING_CAMPAIGN_APPROVED','MARKETING_CAMPAIGN',$2,$3::jsonb,$4,$5)",
