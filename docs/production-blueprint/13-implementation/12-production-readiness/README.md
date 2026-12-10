@@ -85,3 +85,16 @@ The release owner must attach:
 8. Rollback plan and explicit go/no-go decision.
 
 **Current known blockers:** no business-owned production Neon project or production database secrets; no configured production OIDC/IdP; no verified India log archive/incident PoC; no vendor storage/CDN credentials; no approved legal-entity, tax and shipping disclosures; no restore drill or independent security test. No production deployment is authorised while these remain open.
+
+## 8. Latest connected-environment evidence (2026-12-10)
+
+The following are observations from the connected GitHub, Vercel and Neon resources; they are not launch approval:
+
+- GitHub main contains the storefront, catalogue/admin, checkout, customer support, privacy, inventory, manual shipment and refund-approval code paths. The manual shipment workspace commit passed the full PostgreSQL-backed CI workflow.
+- The connected Neon project currently exposes a `main` branch and a `staging` branch. Read-only inspection of both returned 28 applied migrations and 15 seed-run records, but zero products, categories, orders and app users. The SQL session connected as `neondb_owner`; the application runtime role and grants have not been independently verified.
+- The connected Vercel project has production environment entries for `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `DATABASE_SSL`, `WEB_BASE_URL` and `PAYMENTS_ENABLED=false`. Environment-variable names and non-secret settings were inspected without decrypting secrets. The production database variable comments describe an owner connection; this must be replaced with a verified least-privilege runtime role before launch.
+- The inspected Vercel environment list did not contain the production API origin or OIDC issuer/JWKS/audience/client configuration. Confirm whether these are configured in another runtime service; otherwise customer/staff authentication and API connectivity remain blocked.
+- The latest observed READY Vercel production deployment was built from an earlier main commit and does not include the later manual-shipment/refund changes. Do not infer that merged main commits are live until a deployment for the exact main SHA reaches READY and passes smoke tests.
+- Product/category catalogue data is not present in the inspected Neon main/staging branches. Business-owned catalogue data and approved content are required before a meaningful storefront launch.
+
+These findings keep the production go/no-go decision **NO-GO** until the owner, least-privilege access, identity/API configuration, catalogue data, deployment SHA, backup/restore and legal/security evidence are resolved.
