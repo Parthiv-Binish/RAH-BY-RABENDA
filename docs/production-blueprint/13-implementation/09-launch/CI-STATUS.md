@@ -1,12 +1,27 @@
 # CI validation status
 
-**Last verified feature commit:** `6527b56728fa603201a0aa0eea4a96d069f626ec` — manual shipment workspace.  
-**Result:** successful full PostgreSQL-backed GitHub Actions run.
+**Latest verified main commit:** `7b2d18ba2fb793dbdea7267aee607c7ca0699963`.  
+**Result:** <badge>PASS</badge> Full PostgreSQL-backed GitHub Actions workflow `48522651061` completed successfully on 2026-12-10.
 
-The workflow provisions PostgreSQL 17, applies migrations and reference seeds, verifies migration/seed idempotency and concurrent runners, then runs lint, TypeScript, tests, production dependency audit and the production build.
+[View latest main CI run](https://github.com/Parthiv-Binish/RAH-BY-RABENDA/actions/runs/48522651061)
 
-The customer-care/returns, manual-shipment and controlled-refund-approval feature commits passed these gates. Refund approval and provider processing remain separate; payment-provider execution is guarded by `PAYMENTS_ENABLED` and remains disabled in the connected production Vercel environment. A later documentation-only commit is undergoing the same validation separately; its build step was still running at the last status check. Do not treat a running workflow as a completed pass.
+The workflow provisions PostgreSQL 17, applies all migrations and reference seeds, verifies migration/seed idempotency and concurrent runners, then runs lint, TypeScript, tests, production dependency audit and the production build.
+
+## Recent merged feature verification
+
+- PR #119 — admin product media upload, safe preview URLs and alt-text management: CI passed.
+- PR #120 — configurable inventory replenishment policies and alerts: CI passed.
+- PR #121 — privacy erasure dry-run previews: CI passed.
+- PR #122 — restricted audit history viewer: CI passed.
+- PR #126 — CRM campaign draft and maker-checker approval workflow: CI passed.
+- PR #127 — POS terminal/session controls and cash variance review: CI passed; merged as main commit `7b2d18ba`.
+
+The India postal master-data importer (PR #123) also passes CI, but remains a draft because the data.gov.in API key and staging data reconciliation are unavailable. No postal dataset has been imported.
+
+Razorpay and courier integrations remain disabled. CRM provider delivery and POS tender processing are not enabled by these code changes.
 
 ## Operational note
 
-The CI database is disposable PostgreSQL 17. It is not the production Neon database. Production database migrations and live data operations remain subject to the release gates in [production readiness](../12-production-readiness/README.md).
+The CI database is disposable PostgreSQL 17. It is not the production Neon database. A successful CI run proves the tested commit builds and passes the configured checks; it does not prove production deployment, production database privileges, identity configuration, live catalogue data, backups/restores, legal compliance or launch readiness.
+
+Production database migrations and live data operations remain subject to the release gates in [production readiness](../12-production-readiness/README.md).
