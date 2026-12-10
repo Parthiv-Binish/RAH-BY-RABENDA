@@ -19,6 +19,56 @@ export const masterDataRoutes: FastifyPluginAsync<Options> = async (app, { datab
     }
   });
 
+
+  // Public, read-only Indian postal reference data used to build customer address forms.
+  app.get('/postal-codes', async (request, reply) => {
+    if (!database) return reply.code(503).send({ error: { code: 'MASTER_DATA_UNAVAILABLE', message: 'Postal reference data is temporarily unavailable' } });
+    const parsed = z.object({ q: z.string().regex(/^[0-9]{3,6}$/) }).safeParse(request.query);
+    if (!parsed.success) return reply.code(400).send({ error: { code: 'VALIDATION_ERROR', message: 'Enter at least three digits of a valid Indian PIN code' } });
+    try {
+      const result = await database.query(
+        `SELECT pc.id, pc.code, s.name AS state, d.name AS district
+         FROM public.postal_codes pc
+         JOIN public.post_offices po ON po.postal_code_id = pc.id AND po.active = true
+         JOIN public.districts d ON d.id = po.district_id AND d.active = true
+         JOIN public.states s ON s.id = d.state_id AND s.active = true
+         JOIN public.countries c ON c.id = s.country_id AND c.iso2 = 'IN' AND c.active = true
+         WHERE pc.active = true AND pc.code LIKE $1
+         GROUP BY pc.id, pc.code, s.name, d.name
+         ORDER BY pc.code LIMIT 20`,
+        [`${parsed.data.q}%`],
+      );
+      return reply.send({ data: result.rows });
+    } catch (error) {
+      request.log.error({ err: error }, 'Postal code lookup failed');
+      return reply.code(503).send({ error: { code: 'POSTAL_LOOKUP_UNAVAILABLE', message: 'Postal reference data is unavailable' } });
+    }
+  });
+
+  app.get<{ Params: { postalCodeId: string } }>('/postal-codes/:postalCodeId/post-offices', async (request, reply) => {
+    if (!database) return reply.code(503).send({ error: { code: 'MASTER_DATA_UNAVAILABLE', message: 'Postal reference data is temporarily unavailable' } });
+    const id = z.string().uuid().safeParse(request.params.postalCodeId);
+    if (!id.success) return reply.code(400).send({ error: { code: 'VALIDATION_ERROR', message: 'Invalid postal code reference' } });
+    try {
+      const result = await database.query(
+        `SELECT po.id, po.name, COALESCE(ci.name, d.name) AS city, d.name AS district, s.name AS state
+         FROM public.post_offices po
+         JOIN public.postal_codes pc ON pc.id = po.postal_code_id AND pc.active = true
+         JOIN public.districts d ON d.id = po.district_id AND d.active = true
+         JOIN public.states s ON s.id = d.state_id AND s.active = true
+         JOIN public.countries c ON c.id = s.country_id AND c.iso2 = 'IN' AND c.active = true
+         LEFT JOIN public.cities ci ON ci.id = po.city_id
+         WHERE po.postal_code_id = $1 AND po.active = true
+         ORDER BY po.name LIMIT 100`,
+        [id.data],
+      );
+      return reply.send({ data: result.rows });
+    } catch (error) {
+      request.log.error({ err: error }, 'Post office lookup failed');
+      return reply.code(503).send({ error: { code: 'POST_OFFICE_LOOKUP_UNAVAILABLE', message: 'Post office reference data is unavailable' } });
+    }
+  });
+
   app.post('/departments', {
     preHandler: [requireIdentity, requirePermission(database, 'master_data.department.write', () => ({ type: 'GLOBAL' }))],
   }, async (request, reply) => {
