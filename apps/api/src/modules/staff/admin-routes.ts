@@ -8,6 +8,8 @@ const globalScope=()=>({type:'GLOBAL' as const});
 const uuid=z.string().uuid();
 const statusSchema=z.strictObject({status:z.enum(['ACTIVE','SUSPENDED'])});
 const provisionSchema=z.strictObject({authSubject:z.string().trim().min(2).max(255),employeeCode:z.string().trim().toUpperCase().regex(/^[A-Z0-9_-]{2,32}$/),department:z.string().trim().max(100).nullable().optional(),jobTitle:z.string().trim().max(120).nullable().optional()});
+const roleCreateSchema=z.strictObject({code:z.string().trim().toUpperCase().regex(/^[A-Z][A-Z0-9_]{2,39}$/),name:z.string().trim().min(2).max(100),description:z.string().trim().max(500).nullable().optional(),scopeType:z.enum(['GLOBAL','STORE','WAREHOUSE']),permissionCodes:z.array(z.string().regex(/^[a-z][a-z0-9_.-]{1,100}$/)).max(200)});
+const rolePermissionsSchema=z.strictObject({permissionCodes:z.array(z.string().regex(/^[a-z][a-z0-9_.-]{1,100}$/)).max(200)});
 const grantSchema=z.strictObject({
   roleId:uuid,
   scopeType:z.enum(['GLOBAL','STORE','WAREHOUSE']),
@@ -61,9 +63,60 @@ export const staffAdminRoutes:FastifyPluginAsync<Options>=async(app,{database})=
   });
   app.get('/roles',{preHandler:guard},async(_request,reply)=>{
     if(!database)return reply.code(503).send({error:{code:'STAFF_ADMIN_UNAVAILABLE',message:'Role directory is unavailable'}});
-    const result=await database.query(`SELECT r.id,r.code,r.name,r.description,r.scope_type AS "scopeType",r.is_system AS "isSystem",count(rp.permission_id)::int AS "permissionCount"
-      FROM public.roles r LEFT JOIN public.role_permissions rp ON rp.role_id=r.id GROUP BY r.id ORDER BY r.name`);
+    const result=await database.query(`SELECT r.id,r.code,r.name,r.description,r.scope_type AS "scopeType",r.is_system AS "isSystem",count(rp.permission_id)::int AS "permissionCount",
+      COALESCE(array_agg(p.code) FILTER(WHERE p.code IS NOT NULL),ARRAY[]::text[]) AS "permissionCodes"
+      FROM public.roles r LEFT JOIN public.role_permissions rp ON rp.role_id=r.id LEFT JOIN public.permissions p ON p.id=rp.permission_id
+      GROUP BY r.id ORDER BY r.name`);
     return reply.send({data:result.rows});
+  });
+  app.get('/permissions',{preHandler:guard},async(_request,reply)=>{
+    if(!database)return reply.code(503).send({error:{code:'STAFF_ADMIN_UNAVAILABLE',message:'Permission catalogue is unavailable'}});
+    const result=await database.query("SELECT code,module,action,description FROM public.permissions ORDER BY module,action,code");
+    return reply.send({data:result.rows});
+  });
+  app.post('/roles',{preHandler:guard},async(request,reply)=>{
+    if(!database||!request.identity)return reply.code(503).send({error:{code:'STAFF_ADMIN_UNAVAILABLE',message:'Role creation is unavailable'}});
+    const parsed=roleCreateSchema.safeParse(request.body);
+    if(!parsed.success)return reply.code(400).send({error:{code:'VALIDATION_ERROR',message:'Invalid custom role'}});
+    if(parsed.data.permissionCodes.includes('staff.manage'))return reply.code(422).send({error:{code:'PRIVILEGED_PERMISSION_BLOCKED',message:'Staff administration cannot be delegated through a custom role'}});
+    const client=await database.connect();
+    try{
+      await client.query('BEGIN');
+      const actor=await actorId(database,request.identity);
+      if(!actor){await client.query('ROLLBACK');return reply.code(403).send({error:{code:'STAFF_NOT_PROVISIONED',message:'Administrator is not provisioned'}});}
+      const permissions=await client.query("SELECT code FROM public.permissions WHERE code=ANY($1::text[])",[parsed.data.permissionCodes]);
+      if(permissions.rows.length!==new Set(parsed.data.permissionCodes).size){await client.query('ROLLBACK');return reply.code(422).send({error:{code:'UNKNOWN_PERMISSION',message:'One or more permission codes are unknown or duplicated'}});}
+      const inserted=await client.query<{id:string}>(`INSERT INTO public.roles(code,name,description,scope_type,is_system) VALUES($1,$2,$3,$4,false) RETURNING id`,[parsed.data.code,parsed.data.name,parsed.data.description??null,parsed.data.scopeType]);
+      const roleId=inserted.rows[0]?.id;
+      if(!roleId)throw new Error('Role insert returned no ID');
+      await client.query("INSERT INTO public.role_permissions(role_id,permission_id) SELECT $1,id FROM public.permissions WHERE code=ANY($2::text[]) ON CONFLICT DO NOTHING",[roleId,parsed.data.permissionCodes]);
+      await client.query("INSERT INTO public.audit_logs(actor_id,action,entity_type,entity_id,after_json,reason,correlation_id) VALUES($1,'CUSTOM_ROLE_CREATED','ROLE',$2,$3::jsonb,'Platform administrator created a custom role',$4)",[actor,roleId,JSON.stringify({code:parsed.data.code,scopeType:parsed.data.scopeType,permissionCodes:parsed.data.permissionCodes}),request.id]);
+      await client.query('COMMIT');return reply.code(201).send({data:{id:roleId}});
+    }catch(error){await client.query('ROLLBACK').catch(()=>undefined);if(typeof error==='object'&&error!==null&&'code'in error&&(error as {code?:string}).code==='23505')return reply.code(409).send({error:{code:'ROLE_CODE_EXISTS',message:'Role code already exists'}});request.log.error({err:error},'Custom role creation failed');return reply.code(500).send({error:{code:'ROLE_CREATE_FAILED',message:'Could not create custom role'}});}
+    finally{client.release();}
+  });
+  app.put<{Params:{roleId:string}}>('/roles/:roleId/permissions',{preHandler:guard},async(request,reply)=>{
+    if(!database||!request.identity)return reply.code(503).send({error:{code:'STAFF_ADMIN_UNAVAILABLE',message:'Role permissions are unavailable'}});
+    const id=uuid.safeParse(request.params.roleId),parsed=rolePermissionsSchema.safeParse(request.body);
+    if(!id.success||!parsed.success)return reply.code(400).send({error:{code:'VALIDATION_ERROR',message:'Invalid role permission set'}});
+    if(parsed.data.permissionCodes.includes('staff.manage'))return reply.code(422).send({error:{code:'PRIVILEGED_PERMISSION_BLOCKED',message:'Staff administration cannot be delegated through a custom role'}});
+    const client=await database.connect();
+    try{
+      await client.query('BEGIN');
+      const actor=await actorId(database,request.identity);
+      if(!actor){await client.query('ROLLBACK');return reply.code(403).send({error:{code:'STAFF_NOT_PROVISIONED',message:'Administrator is not provisioned'}});}
+      const role=await client.query<{id:string;code:string;is_system:boolean}>("SELECT id,code,is_system FROM public.roles WHERE id=$1 FOR UPDATE",[id.data]);
+      if(!role.rows[0]){await client.query('ROLLBACK');return reply.code(404).send({error:{code:'ROLE_NOT_FOUND',message:'Role not found'}});}
+      if(role.rows[0].is_system){await client.query('ROLLBACK');return reply.code(409).send({error:{code:'SYSTEM_ROLE_IMMUTABLE',message:'System role permissions cannot be edited'}});}
+      const before=await client.query("SELECT p.code FROM public.role_permissions rp JOIN public.permissions p ON p.id=rp.permission_id WHERE rp.role_id=$1 ORDER BY p.code",[id.data]);
+      const permissions=await client.query("SELECT code FROM public.permissions WHERE code=ANY($1::text[])",[parsed.data.permissionCodes]);
+      if(permissions.rows.length!==new Set(parsed.data.permissionCodes).size){await client.query('ROLLBACK');return reply.code(422).send({error:{code:'UNKNOWN_PERMISSION',message:'One or more permission codes are unknown or duplicated'}});}
+      await client.query("DELETE FROM public.role_permissions WHERE role_id=$1",[id.data]);
+      await client.query("INSERT INTO public.role_permissions(role_id,permission_id) SELECT $1,id FROM public.permissions WHERE code=ANY($2::text[]) ON CONFLICT DO NOTHING",[id.data,parsed.data.permissionCodes]);
+      await client.query("INSERT INTO public.audit_logs(actor_id,action,entity_type,entity_id,before_json,after_json,reason,correlation_id) VALUES($1,'CUSTOM_ROLE_PERMISSIONS_UPDATED','ROLE',$2,$3::jsonb,$4::jsonb,'Platform administrator updated custom role permissions',$5)",[actor,id.data,JSON.stringify({permissionCodes:before.rows.map(row=>row.code)}),JSON.stringify({permissionCodes:parsed.data.permissionCodes}),request.id]);
+      await client.query('COMMIT');return reply.send({data:{roleId:id.data,permissionCodes:parsed.data.permissionCodes}});
+    }catch(error){await client.query('ROLLBACK').catch(()=>undefined);request.log.error({err:error},'Custom role permission update failed');return reply.code(500).send({error:{code:'ROLE_PERMISSION_UPDATE_FAILED',message:'Could not update role permissions'}});}
+    finally{client.release();}
   });
   app.patch<{Params:{staffId:string}}>('/staff/:staffId/status',{preHandler:guard},async(request,reply)=>{
     if(!database||!request.identity)return reply.code(503).send({error:{code:'STAFF_ADMIN_UNAVAILABLE',message:'Staff administration is unavailable'}});
