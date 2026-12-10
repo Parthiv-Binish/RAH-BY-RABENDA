@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { RedisClientType } from 'redis';
 
 type BucketPolicy = { limit: number; windowSeconds: number };
@@ -25,7 +25,7 @@ function clientKey(request: FastifyRequest): string {
 }
 
 export function createRateLimitHook(redis: RedisClientType | null, production: boolean) {
-  return async (request: FastifyRequest, reply: Parameters<NonNullable<FastifyInstance['addHook']>>[1] extends never ? never : any) => {
+  return async (request: FastifyRequest, reply: FastifyReply) => {
     const path = request.url.split('?', 1)[0] ?? '/';
     if (path === '/health/live' || path === '/health/ready') return;
     const policy = policyFor(request);
