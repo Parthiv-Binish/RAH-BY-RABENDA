@@ -44,7 +44,6 @@ export function CatalogueToolsClient() {
   const [attributeTarget, setAttributeTarget] = useState('PRODUCT');
   const [attributeRequired, setAttributeRequired] = useState(false);
   const [enumOptions, setEnumOptions] = useState('');
-  const [productAttributesJson, setProductAttributesJson] = useState('[]');
   const [attributeFilterable, setAttributeFilterable] = useState(false);
   const [csvFile, setCsvFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
