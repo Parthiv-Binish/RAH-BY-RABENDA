@@ -12,163 +12,6 @@ const warehouseScope = (request: { body?: unknown; params?: unknown }) => {
   const id = body?.warehouseId ?? body?.sourceWarehouseId ?? body?.destinationWarehouseId ?? params?.warehouseId;
   return id ? { type: 'WAREHOUSE' as const, id } : globalScope();
 
-  app.get('/purchase-orders', {preHandler:requirePermission(database,'procurement.purchase_order.read',globalScope)}, async(request,reply)=>{
-    if(!database)return reply.code(503).send({error:{code:'PROCUREMENT_UNAVAILABLE',message:'Purchase orders are unavailable'}});
-    const result=await database.query(
-      `SELECT po.id,po.po_number AS "poNumber",po.status,po.currency,po.subtotal_minor::text AS "subtotalMinor",
-        po.tax_minor::text AS "taxMinor",po.total_minor::text AS "totalMinor",po.expected_at AS "expectedAt",
-        po.created_at AS "createdAt",s.supplier_code AS "supplierCode",s.legal_name AS "supplierName",
-        w.code AS "warehouseCode",w.name AS "warehouseName"
-       FROM public.purchase_orders po JOIN public.suppliers s ON s.id=po.supplier_id
-       JOIN public.warehouses w ON w.id=po.warehouse_id ORDER BY po.created_at DESC LIMIT 100`);
-    return reply.send({data:result.rows});
-  });
-
-  app.post('/purchase-orders', {preHandler:requirePermission(database,'procurement.purchase_order.write',globalScope)}, async(request,reply)=>{
-    if(!database||!request.identity)return reply.code(503).send({error:{code:'PROCUREMENT_UNAVAILABLE',message:'Purchase orders are unavailable'}});
-    const schema=z.strictObject({
-      supplierId:uuid,warehouseId:uuid,expectedAt:z.string().datetime().optional(),
-      items:z.array(z.strictObject({variantId:uuid,quantity:z.number().int().min(1).max(100000),unitCostMinor:z.number().int().min(0).max(1000000000),taxMinor:z.number().int().min(0).max(1000000000)})).min(1).max(200),
-    });
-    const parsed=schema.safeParse(request.body);
-    if(!parsed.success)return reply.code(400).send({error:{code:'VALIDATION_ERROR',message:'Invalid purchase order'}});
-    const actorId=await staffId(database,request.identity);if(!actorId)return reply.code(403).send({error:{code:'STAFF_NOT_PROVISIONED',message:'Staff account is not provisioned'}});
-    const grouped=new Map<string,{quantity:number;unitCostMinor:number;taxMinor:number}>();
-    for(const line of parsed.data.items){
-      const existing=grouped.get(line.variantId);
-      if(existing&&(existing.unitCostMinor!==line.unitCostMinor||existing.taxMinor!==line.taxMinor))return reply.code(400).send({error:{code:'DUPLICATE_VARIANT',message:'Duplicate SKU lines must use the same unit cost and tax'}});
-      grouped.set(line.variantId,{quantity:(existing?.quantity??0)+line.quantity,unitCostMinor:line.unitCostMinor,taxMinor:line.taxMinor});
-    }
-    const subtotal=[...grouped.values()].reduce((sum,line)=>sum+line.quantity*line.unitCostMinor,0);
-    const tax=[...grouped.values()].reduce((sum,line)=>sum+line.taxMinor,0);
-    if(!Number.isSafeInteger(subtotal)||!Number.isSafeInteger(tax)||!Number.isSafeInteger(subtotal+tax))return reply.code(400).send({error:{code:'AMOUNT_OUT_OF_RANGE',message:'Purchase order amount exceeds supported range'}});
-    const client=await database.connect();
-    try{
-      await client.query('BEGIN');
-      const supplier=await client.query("SELECT id FROM public.suppliers WHERE id=$1 AND status='ACTIVE' FOR SHARE",[parsed.data.supplierId]);
-      const warehouse=await client.query("SELECT id FROM public.warehouses WHERE id=$1 AND active=true FOR SHARE",[parsed.data.warehouseId]);
-      if(!supplier.rows[0]||!warehouse.rows[0]){await client.query('ROLLBACK');return reply.code(400).send({error:{code:'INVALID_SUPPLIER_OR_WAREHOUSE',message:'Select an active supplier and warehouse'}});}
-      const poNumber=`PO-${new Date().toISOString().slice(0,10).replaceAll('-','')}-${randomUUID().slice(0,8).toUpperCase()}`;
-      const po=await client.query<{id:string}>(`INSERT INTO public.purchase_orders
-        (po_number,supplier_id,warehouse_id,status,expected_at,created_by,subtotal_minor,tax_minor,total_minor)
-        VALUES ($1,$2,$3,'PENDING_APPROVAL',$4,$5,$6,$7,$8) RETURNING id`,
-        [poNumber,parsed.data.supplierId,parsed.data.warehouseId,parsed.data.expectedAt??null,actorId,subtotal,tax,subtotal+tax]);
-      for(const [variantId,line] of grouped)await client.query(
-        'INSERT INTO public.purchase_order_items (purchase_order_id,variant_id,ordered_qty,unit_cost_minor,tax_minor) VALUES ($1,$2,$3,$4,$5)',
-        [po.rows[0]?.id,variantId,line.quantity,line.unitCostMinor,line.taxMinor]);
-      await audit(client,actorId,'PURCHASE_ORDER_CREATED','PURCHASE_ORDER',po.rows[0]!.id,null,{poNumber,status:'PENDING_APPROVAL',subtotalMinor:subtotal,taxMinor:tax,totalMinor:subtotal+tax,itemCount:grouped.size},'Purchase order submitted for approval',request.id);
-      await client.query('COMMIT');return reply.code(201).send({data:{purchaseOrderId:po.rows[0]?.id,poNumber,status:'PENDING_APPROVAL',totalMinor:subtotal+tax}});
-    }catch(error){await client.query('ROLLBACK').catch(()=>undefined);request.log.error({err:error},'Purchase order creation failed');return reply.code(500).send({error:{code:'PURCHASE_ORDER_CREATE_FAILED',message:'Could not create purchase order'}});}
-    finally{client.release();}
-  });
-
-  app.post<{Params:{purchaseOrderId:string}}>('/purchase-orders/:purchaseOrderId/approve',
-    {preHandler:requirePermission(database,'procurement.purchase_order.approve',globalScope)},async(request,reply)=>{
-      if(!database||!request.identity)return reply.code(503).send({error:{code:'PROCUREMENT_UNAVAILABLE',message:'Purchase order approval is unavailable'}});
-      const id=uuid.safeParse(request.params.purchaseOrderId);if(!id.success)return reply.code(400).send({error:{code:'VALIDATION_ERROR',message:'Invalid purchase order id'}});
-      const actorId=await staffId(database,request.identity);if(!actorId)return reply.code(403).send({error:{code:'STAFF_NOT_PROVISIONED',message:'Staff account is not provisioned'}});
-      const client=await database.connect();
-      try{
-        await client.query('BEGIN');
-        const result=await client.query<{id:string;status:string;created_by:string|null;po_number:string}>('SELECT id,status,created_by,po_number FROM public.purchase_orders WHERE id=$1 FOR UPDATE',[id.data]);
-        const po=result.rows[0];
-        if(!po){await client.query('ROLLBACK');return reply.code(404).send({error:{code:'PURCHASE_ORDER_NOT_FOUND',message:'Purchase order not found'}});}
-        if(po.status!=='PENDING_APPROVAL'){await client.query('ROLLBACK');return reply.code(409).send({error:{code:'INVALID_PURCHASE_ORDER_STATE',message:'Only pending purchase orders can be approved'}});}
-        if(po.created_by===actorId){await client.query('ROLLBACK');return reply.code(403).send({error:{code:'MAKER_CHECKER_REQUIRED',message:'A different staff member must approve this purchase order'}});}
-        await client.query("UPDATE public.purchase_orders SET status='APPROVED',approved_by=$2,ordered_at=now(),updated_at=now() WHERE id=$1",[id.data,actorId]);
-        await audit(client,actorId,'PURCHASE_ORDER_APPROVED','PURCHASE_ORDER',id.data,{status:po.status},{status:'APPROVED',poNumber:po.po_number},'Purchase order approved',request.id);
-        await client.query('COMMIT');return reply.send({data:{purchaseOrderId:id.data,status:'APPROVED'}});
-      }catch(error){await client.query('ROLLBACK').catch(()=>undefined);request.log.error({err:error},'Purchase order approval failed');return reply.code(500).send({error:{code:'PURCHASE_ORDER_APPROVE_FAILED',message:'Could not approve purchase order'}});}
-      finally{client.release();}
-    });
-
-  app.post<{Params:{purchaseOrderId:string}}>('/purchase-orders/:purchaseOrderId/receipts',
-    {preHandler:requirePermission(database,'procurement.purchase_order.write',globalScope)},async(request,reply)=>{
-      if(!database||!request.identity)return reply.code(503).send({error:{code:'PROCUREMENT_UNAVAILABLE',message:'Goods receipt is unavailable'}});
-      const id=uuid.safeParse(request.params.purchaseOrderId);
-      const schema=z.strictObject({idempotencyKey:z.string().trim().min(16).max(160),items:z.array(z.strictObject({variantId:uuid,receivedQuantity:z.number().int().min(1).max(100000)})).min(1).max(200)});
-      const parsed=schema.safeParse(request.body);
-      if(!id.success||!parsed.success)return reply.code(400).send({error:{code:'VALIDATION_ERROR',message:'Invalid goods receipt'}});
-      const actorId=await staffId(database,request.identity);if(!actorId)return reply.code(403).send({error:{code:'STAFF_NOT_PROVISIONED',message:'Staff account is not provisioned'}});
-      const grouped=new Map<string,number>();for(const line of parsed.data.items)grouped.set(line.variantId,(grouped.get(line.variantId)??0)+line.receivedQuantity);
-      const client=await database.connect();
-      try{
-        await client.query('BEGIN');
-        await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',[parsed.data.idempotencyKey]);
-        const requestHash=createHash('sha256').update(JSON.stringify({purchaseOrderId:id.data,items:[...grouped].sort(([a],[b])=>a.localeCompare(b))})).digest('hex');
-        const prior=await client.query<{id:string;receipt_number:string;request_hash:string}>('SELECT id,receipt_number,request_hash FROM public.goods_receipts WHERE idempotency_key=$1',[parsed.data.idempotencyKey]);
-        if(prior.rows[0]){await client.query('COMMIT');if(prior.rows[0].request_hash!==requestHash)return reply.code(409).send({error:{code:'IDEMPOTENCY_CONFLICT',message:'Idempotency key was already used for a different receipt'}});return reply.send({data:{receiptId:prior.rows[0].id,receiptNumber:prior.rows[0].receipt_number,replayed:true}});}
-        const poResult=await client.query<{id:string;status:string;warehouse_id:string;po_number:string}>('SELECT id,status,warehouse_id,po_number FROM public.purchase_orders WHERE id=$1 FOR UPDATE',[id.data]);
-        const po=poResult.rows[0];
-        if(!po){await client.query('ROLLBACK');return reply.code(404).send({error:{code:'PURCHASE_ORDER_NOT_FOUND',message:'Purchase order not found'}});}
-        if(!['APPROVED','SENT','PARTIALLY_RECEIVED'].includes(po.status)){await client.query('ROLLBACK');return reply.code(409).send({error:{code:'INVALID_PURCHASE_ORDER_STATE',message:'Purchase order is not approved for receiving'}});}
-        const poItems=await client.query<{id:string;variant_id:string;ordered_qty:number;received_qty:number}>('SELECT id,variant_id,ordered_qty,received_qty FROM public.purchase_order_items WHERE purchase_order_id=$1 ORDER BY variant_id FOR UPDATE',[id.data]);
-        if(poItems.rows.length!==grouped.size||poItems.rows.some(line=>!grouped.has(line.variant_id)||Number(line.received_qty)+(grouped.get(line.variant_id)??0)>Number(line.ordered_qty))){
-          await client.query('ROLLBACK');return reply.code(409).send({error:{code:'RECEIPT_QUANTITY_EXCEEDED',message:'Receipt lines must match PO SKUs and cannot exceed outstanding quantities'});}
-        }
-        const receiptNumber=`GR-${new Date().toISOString().slice(0,10).replaceAll('-','')}-${randomUUID().slice(0,8).toUpperCase()}`;
-        const receipt=await client.query<{id:string}>(`INSERT INTO public.goods_receipts (receipt_number,purchase_order_id,warehouse_id,received_by,status,idempotency_key,request_hash)
-          VALUES ($1,$2,$3,$4,'QC_PENDING',$5,$6) RETURNING id`,[receiptNumber,id.data,po.warehouse_id,actorId,parsed.data.idempotencyKey,requestHash]);
-        for(const line of poItems.rows){const received=grouped.get(line.variant_id)!;
-          await client.query('INSERT INTO public.goods_receipt_items (goods_receipt_id,purchase_order_item_id,received_qty,accepted_qty,rejected_qty) VALUES ($1,$2,$3,0,0)',[receipt.rows[0]?.id,line.id,received]);
-          await client.query('UPDATE public.purchase_order_items SET received_qty=received_qty+$1 WHERE id=$2',[received,line.id]);
-        }
-        const remaining=poItems.rows.some(line=>Number(line.received_qty)+(grouped.get(line.variant_id)??0)<Number(line.ordered_qty));
-        await client.query('UPDATE public.purchase_orders SET status=$2,updated_at=now() WHERE id=$1',[id.data,remaining?'PARTIALLY_RECEIVED':'RECEIVED']);
-        await audit(client,actorId,'GOODS_RECEIPT_RECORDED','GOODS_RECEIPT',receipt.rows[0]!.id,null,{receiptNumber,purchaseOrderId:id.data,status:'QC_PENDING',items:parsed.data.items},'Goods received pending quality inspection',request.id);
-        await client.query('COMMIT');return reply.code(201).send({data:{receiptId:receipt.rows[0]?.id,receiptNumber,status:'QC_PENDING'}});
-      }catch(error){await client.query('ROLLBACK').catch(()=>undefined);request.log.error({err:error},'Goods receipt creation failed');return reply.code(500).send({error:{code:'GOODS_RECEIPT_FAILED',message:'Could not record goods receipt'}});}
-      finally{client.release();}
-    });
-
-  app.post<{Params:{receiptId:string}}>('/goods-receipts/:receiptId/quality-check',
-    {preHandler:requirePermission(database,'production.order.manage',globalScope)},async(request,reply)=>{
-      if(!database||!request.identity)return reply.code(503).send({error:{code:'QUALITY_CONTROL_UNAVAILABLE',message:'Goods receipt quality control is unavailable'}});
-      const id=uuid.safeParse(request.params.receiptId);
-      const schema=z.strictObject({notes:z.string().trim().min(3).max(1000),items:z.array(z.strictObject({variantId:uuid,acceptedQuantity:z.number().int().min(0).max(100000),rejectedQuantity:z.number().int().min(0).max(100000),rejectionReason:z.string().trim().min(3).max(300).optional()})).min(1).max(200)});
-      const parsed=schema.safeParse(request.body);
-      if(!id.success||!parsed.success)return reply.code(400).send({error:{code:'VALIDATION_ERROR',message:'Invalid quality inspection'}});
-      const actorId=await staffId(database,request.identity);if(!actorId)return reply.code(403).send({error:{code:'STAFF_NOT_PROVISIONED',message:'Staff account is not provisioned'}});
-      const client=await database.connect();
-      try{
-        await client.query('BEGIN');
-        const receiptResult=await client.query<{id:string;status:string;warehouse_id:string}>('SELECT id,status,warehouse_id FROM public.goods_receipts WHERE id=$1 FOR UPDATE',[id.data]);
-        const receipt=receiptResult.rows[0];
-        if(!receipt){await client.query('ROLLBACK');return reply.code(404).send({error:{code:'GOODS_RECEIPT_NOT_FOUND',message:'Goods receipt not found'}});}
-        if(receipt.status!=='QC_PENDING'){await client.query('ROLLBACK');return reply.code(409).send({error:{code:'INVALID_RECEIPT_STATE',message:'Only receipts pending quality inspection can be inspected'}});}
-        const lines=await client.query<{id:string;variant_id:string;received_qty:number;purchase_order_item_id:string}>(
-          `SELECT gri.id,poi.variant_id,gri.received_qty,gri.purchase_order_item_id FROM public.goods_receipt_items gri
-           JOIN public.purchase_order_items poi ON poi.id=gri.purchase_order_item_id WHERE gri.goods_receipt_id=$1 ORDER BY poi.variant_id FOR UPDATE OF gri`,[id.data]);
-        const supplied=new Map(parsed.data.items.map(line=>[line.variantId,line]));
-        if(lines.rows.length===0||lines.rows.length!==supplied.size||lines.rows.some(line=>!supplied.has(line.variant_id))){await client.query('ROLLBACK');return reply.code(400).send({error:{code:'QC_ITEMS_MISMATCH',message:'Inspection must include every receipt SKU exactly once'}});}
-        let acceptedTotal=0;let rejectedTotal=0;
-        for(const line of lines.rows){
-          const decision=supplied.get(line.variant_id)!;
-          if(decision.acceptedQuantity+decision.rejectedQuantity!==Number(line.received_qty)){await client.query('ROLLBACK');return reply.code(400).send({error:{code:'QC_QUANTITY_MISMATCH',message:'Accepted and rejected quantities must equal received quantity'}});}
-          if(decision.rejectedQuantity>0&&!decision.rejectionReason){await client.query('ROLLBACK');return reply.code(400).send({error:{code:'REJECTION_REASON_REQUIRED',message:'Rejected goods require a reason'}});}
-          acceptedTotal+=decision.acceptedQuantity;rejectedTotal+=decision.rejectedQuantity;
-          await client.query('UPDATE public.goods_receipt_items SET accepted_qty=$1,rejected_qty=$2,rejection_reason=$3 WHERE id=$4',[decision.acceptedQuantity,decision.rejectedQuantity,decision.rejectionReason??null,line.id]);
-          if(decision.acceptedQuantity>0){
-            await client.query('INSERT INTO public.stock_balances (variant_id,warehouse_id) VALUES ($1,$2) ON CONFLICT DO NOTHING',[line.variant_id,receipt.warehouse_id]);
-            await client.query('UPDATE public.stock_balances SET on_hand_qty=on_hand_qty+$1,version=version+1,updated_at=now() WHERE variant_id=$2 AND warehouse_id=$3',[decision.acceptedQuantity,line.variant_id,receipt.warehouse_id]);
-            await client.query(
-              `INSERT INTO public.stock_ledger (variant_id,warehouse_id,movement_type,quantity_delta,reference_type,reference_id,idempotency_key,reason_code,actor_id)
-               VALUES ($1,$2,'RECEIPT',$3,'GOODS_RECEIPT',$4,$5,$6,$7)`,
-              [line.variant_id,receipt.warehouse_id,decision.acceptedQuantity,id.data,`goods-receipt:${id.data}:${line.variant_id}`,'QC_ACCEPTED',actorId]);
-          }
-        }
-        const status=acceptedTotal>0?'ACCEPTED':'REJECTED';
-        await client.query('UPDATE public.goods_receipts SET status=$2 WHERE id=$1',[id.data,status]);
-        await client.query(
-          `INSERT INTO public.quality_checks (reference_type,reference_id,inspector_id,result,measurements,notes)
-           VALUES ('GOODS_RECEIPT',$1,$2,$3,$4::jsonb,$5)`,
-          [id.data,actorId,rejectedTotal===0?'PASS':acceptedTotal===0?'FAIL':'CONDITIONAL',JSON.stringify({acceptedQuantity:acceptedTotal,rejectedQuantity:rejectedTotal}),parsed.data.notes]);
-        await audit(client,actorId,'GOODS_RECEIPT_INSPECTED','GOODS_RECEIPT',id.data,{status:'QC_PENDING'},{status,acceptedQuantity:acceptedTotal,rejectedQuantity:rejectedTotal},parsed.data.notes,request.id);
-        await client.query('COMMIT');return reply.send({data:{receiptId:id.data,status,acceptedQuantity:acceptedTotal,rejectedQuantity:rejectedTotal}});
-      }catch(error){await client.query('ROLLBACK').catch(()=>undefined);request.log.error({err:error},'Goods receipt quality inspection failed');return reply.code(500).send({error:{code:'GOODS_RECEIPT_QC_FAILED',message:'Could not complete quality inspection'}});}
-      finally{client.release();}
-    });
-
 };
 export const adjustmentSchema = z.strictObject({
   warehouseId: z.string().uuid(),
@@ -458,4 +301,161 @@ export const operationsAdminRoutes: FastifyPluginAsync<Options> = async (app, { 
       }catch(error){await client.query('ROLLBACK').catch(()=>undefined);request.log.error({err:error},'Cycle count approval failed');return reply.code(500).send({error:{code:'CYCLE_COUNT_APPROVE_FAILED',message:'Could not approve cycle count'}});}
       finally{client.release();}
     });
+  app.get('/purchase-orders', {preHandler:requirePermission(database,'procurement.purchase_order.read',globalScope)}, async(request,reply)=>{
+    if(!database)return reply.code(503).send({error:{code:'PROCUREMENT_UNAVAILABLE',message:'Purchase orders are unavailable'}});
+    const result=await database.query(
+      `SELECT po.id,po.po_number AS "poNumber",po.status,po.currency,po.subtotal_minor::text AS "subtotalMinor",
+        po.tax_minor::text AS "taxMinor",po.total_minor::text AS "totalMinor",po.expected_at AS "expectedAt",
+        po.created_at AS "createdAt",s.supplier_code AS "supplierCode",s.legal_name AS "supplierName",
+        w.code AS "warehouseCode",w.name AS "warehouseName"
+       FROM public.purchase_orders po JOIN public.suppliers s ON s.id=po.supplier_id
+       JOIN public.warehouses w ON w.id=po.warehouse_id ORDER BY po.created_at DESC LIMIT 100`);
+    return reply.send({data:result.rows});
+  });
+
+  app.post('/purchase-orders', {preHandler:requirePermission(database,'procurement.purchase_order.write',globalScope)}, async(request,reply)=>{
+    if(!database||!request.identity)return reply.code(503).send({error:{code:'PROCUREMENT_UNAVAILABLE',message:'Purchase orders are unavailable'}});
+    const schema=z.strictObject({
+      supplierId:uuid,warehouseId:uuid,expectedAt:z.string().datetime().optional(),
+      items:z.array(z.strictObject({variantId:uuid,quantity:z.number().int().min(1).max(100000),unitCostMinor:z.number().int().min(0).max(1000000000),taxMinor:z.number().int().min(0).max(1000000000)})).min(1).max(200),
+    });
+    const parsed=schema.safeParse(request.body);
+    if(!parsed.success)return reply.code(400).send({error:{code:'VALIDATION_ERROR',message:'Invalid purchase order'}});
+    const actorId=await staffId(database,request.identity);if(!actorId)return reply.code(403).send({error:{code:'STAFF_NOT_PROVISIONED',message:'Staff account is not provisioned'}});
+    const grouped=new Map<string,{quantity:number;unitCostMinor:number;taxMinor:number}>();
+    for(const line of parsed.data.items){
+      const existing=grouped.get(line.variantId);
+      if(existing&&(existing.unitCostMinor!==line.unitCostMinor||existing.taxMinor!==line.taxMinor))return reply.code(400).send({error:{code:'DUPLICATE_VARIANT',message:'Duplicate SKU lines must use the same unit cost and tax'}});
+      grouped.set(line.variantId,{quantity:(existing?.quantity??0)+line.quantity,unitCostMinor:line.unitCostMinor,taxMinor:line.taxMinor});
+    }
+    const subtotal=[...grouped.values()].reduce((sum,line)=>sum+line.quantity*line.unitCostMinor,0);
+    const tax=[...grouped.values()].reduce((sum,line)=>sum+line.taxMinor,0);
+    if(!Number.isSafeInteger(subtotal)||!Number.isSafeInteger(tax)||!Number.isSafeInteger(subtotal+tax))return reply.code(400).send({error:{code:'AMOUNT_OUT_OF_RANGE',message:'Purchase order amount exceeds supported range'}});
+    const client=await database.connect();
+    try{
+      await client.query('BEGIN');
+      const supplier=await client.query("SELECT id FROM public.suppliers WHERE id=$1 AND status='ACTIVE' FOR SHARE",[parsed.data.supplierId]);
+      const warehouse=await client.query("SELECT id FROM public.warehouses WHERE id=$1 AND active=true FOR SHARE",[parsed.data.warehouseId]);
+      if(!supplier.rows[0]||!warehouse.rows[0]){await client.query('ROLLBACK');return reply.code(400).send({error:{code:'INVALID_SUPPLIER_OR_WAREHOUSE',message:'Select an active supplier and warehouse'}});}
+      const poNumber=`PO-${new Date().toISOString().slice(0,10).replaceAll('-','')}-${randomUUID().slice(0,8).toUpperCase()}`;
+      const po=await client.query<{id:string}>(`INSERT INTO public.purchase_orders
+        (po_number,supplier_id,warehouse_id,status,expected_at,created_by,subtotal_minor,tax_minor,total_minor)
+        VALUES ($1,$2,$3,'PENDING_APPROVAL',$4,$5,$6,$7,$8) RETURNING id`,
+        [poNumber,parsed.data.supplierId,parsed.data.warehouseId,parsed.data.expectedAt??null,actorId,subtotal,tax,subtotal+tax]);
+      for(const [variantId,line] of grouped)await client.query(
+        'INSERT INTO public.purchase_order_items (purchase_order_id,variant_id,ordered_qty,unit_cost_minor,tax_minor) VALUES ($1,$2,$3,$4,$5)',
+        [po.rows[0]?.id,variantId,line.quantity,line.unitCostMinor,line.taxMinor]);
+      await audit(client,actorId,'PURCHASE_ORDER_CREATED','PURCHASE_ORDER',po.rows[0]!.id,null,{poNumber,status:'PENDING_APPROVAL',subtotalMinor:subtotal,taxMinor:tax,totalMinor:subtotal+tax,itemCount:grouped.size},'Purchase order submitted for approval',request.id);
+      await client.query('COMMIT');return reply.code(201).send({data:{purchaseOrderId:po.rows[0]?.id,poNumber,status:'PENDING_APPROVAL',totalMinor:subtotal+tax}});
+    }catch(error){await client.query('ROLLBACK').catch(()=>undefined);request.log.error({err:error},'Purchase order creation failed');return reply.code(500).send({error:{code:'PURCHASE_ORDER_CREATE_FAILED',message:'Could not create purchase order'}});}
+    finally{client.release();}
+  });
+
+  app.post<{Params:{purchaseOrderId:string}}>('/purchase-orders/:purchaseOrderId/approve',
+    {preHandler:requirePermission(database,'procurement.purchase_order.approve',globalScope)},async(request,reply)=>{
+      if(!database||!request.identity)return reply.code(503).send({error:{code:'PROCUREMENT_UNAVAILABLE',message:'Purchase order approval is unavailable'}});
+      const id=uuid.safeParse(request.params.purchaseOrderId);if(!id.success)return reply.code(400).send({error:{code:'VALIDATION_ERROR',message:'Invalid purchase order id'}});
+      const actorId=await staffId(database,request.identity);if(!actorId)return reply.code(403).send({error:{code:'STAFF_NOT_PROVISIONED',message:'Staff account is not provisioned'}});
+      const client=await database.connect();
+      try{
+        await client.query('BEGIN');
+        const result=await client.query<{id:string;status:string;created_by:string|null;po_number:string}>('SELECT id,status,created_by,po_number FROM public.purchase_orders WHERE id=$1 FOR UPDATE',[id.data]);
+        const po=result.rows[0];
+        if(!po){await client.query('ROLLBACK');return reply.code(404).send({error:{code:'PURCHASE_ORDER_NOT_FOUND',message:'Purchase order not found'}});}
+        if(po.status!=='PENDING_APPROVAL'){await client.query('ROLLBACK');return reply.code(409).send({error:{code:'INVALID_PURCHASE_ORDER_STATE',message:'Only pending purchase orders can be approved'}});}
+        if(po.created_by===actorId){await client.query('ROLLBACK');return reply.code(403).send({error:{code:'MAKER_CHECKER_REQUIRED',message:'A different staff member must approve this purchase order'}});}
+        await client.query("UPDATE public.purchase_orders SET status='APPROVED',approved_by=$2,ordered_at=now(),updated_at=now() WHERE id=$1",[id.data,actorId]);
+        await audit(client,actorId,'PURCHASE_ORDER_APPROVED','PURCHASE_ORDER',id.data,{status:po.status},{status:'APPROVED',poNumber:po.po_number},'Purchase order approved',request.id);
+        await client.query('COMMIT');return reply.send({data:{purchaseOrderId:id.data,status:'APPROVED'}});
+      }catch(error){await client.query('ROLLBACK').catch(()=>undefined);request.log.error({err:error},'Purchase order approval failed');return reply.code(500).send({error:{code:'PURCHASE_ORDER_APPROVE_FAILED',message:'Could not approve purchase order'}});}
+      finally{client.release();}
+    });
+
+  app.post<{Params:{purchaseOrderId:string}}>('/purchase-orders/:purchaseOrderId/receipts',
+    {preHandler:requirePermission(database,'procurement.purchase_order.write',globalScope)},async(request,reply)=>{
+      if(!database||!request.identity)return reply.code(503).send({error:{code:'PROCUREMENT_UNAVAILABLE',message:'Goods receipt is unavailable'}});
+      const id=uuid.safeParse(request.params.purchaseOrderId);
+      const schema=z.strictObject({idempotencyKey:z.string().trim().min(16).max(160),items:z.array(z.strictObject({variantId:uuid,receivedQuantity:z.number().int().min(1).max(100000)})).min(1).max(200)});
+      const parsed=schema.safeParse(request.body);
+      if(!id.success||!parsed.success)return reply.code(400).send({error:{code:'VALIDATION_ERROR',message:'Invalid goods receipt'}});
+      const actorId=await staffId(database,request.identity);if(!actorId)return reply.code(403).send({error:{code:'STAFF_NOT_PROVISIONED',message:'Staff account is not provisioned'}});
+      const grouped=new Map<string,number>();for(const line of parsed.data.items)grouped.set(line.variantId,(grouped.get(line.variantId)??0)+line.receivedQuantity);
+      const client=await database.connect();
+      try{
+        await client.query('BEGIN');
+        await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',[parsed.data.idempotencyKey]);
+        const requestHash=createHash('sha256').update(JSON.stringify({purchaseOrderId:id.data,items:[...grouped].sort(([a],[b])=>a.localeCompare(b))})).digest('hex');
+        const prior=await client.query<{id:string;receipt_number:string;request_hash:string}>('SELECT id,receipt_number,request_hash FROM public.goods_receipts WHERE idempotency_key=$1',[parsed.data.idempotencyKey]);
+        if(prior.rows[0]){await client.query('COMMIT');if(prior.rows[0].request_hash!==requestHash)return reply.code(409).send({error:{code:'IDEMPOTENCY_CONFLICT',message:'Idempotency key was already used for a different receipt'}});return reply.send({data:{receiptId:prior.rows[0].id,receiptNumber:prior.rows[0].receipt_number,replayed:true}});}
+        const poResult=await client.query<{id:string;status:string;warehouse_id:string;po_number:string}>('SELECT id,status,warehouse_id,po_number FROM public.purchase_orders WHERE id=$1 FOR UPDATE',[id.data]);
+        const po=poResult.rows[0];
+        if(!po){await client.query('ROLLBACK');return reply.code(404).send({error:{code:'PURCHASE_ORDER_NOT_FOUND',message:'Purchase order not found'}});}
+        if(!['APPROVED','SENT','PARTIALLY_RECEIVED'].includes(po.status)){await client.query('ROLLBACK');return reply.code(409).send({error:{code:'INVALID_PURCHASE_ORDER_STATE',message:'Purchase order is not approved for receiving'}});}
+        const poItems=await client.query<{id:string;variant_id:string;ordered_qty:number;received_qty:number}>('SELECT id,variant_id,ordered_qty,received_qty FROM public.purchase_order_items WHERE purchase_order_id=$1 ORDER BY variant_id FOR UPDATE',[id.data]);
+        if(poItems.rows.length!==grouped.size||poItems.rows.some(line=>!grouped.has(line.variant_id)||Number(line.received_qty)+(grouped.get(line.variant_id)??0)>Number(line.ordered_qty))){
+          await client.query('ROLLBACK');return reply.code(409).send({error:{code:'RECEIPT_QUANTITY_EXCEEDED',message:'Receipt lines must match PO SKUs and cannot exceed outstanding quantities'});}
+        }
+        const receiptNumber=`GR-${new Date().toISOString().slice(0,10).replaceAll('-','')}-${randomUUID().slice(0,8).toUpperCase()}`;
+        const receipt=await client.query<{id:string}>(`INSERT INTO public.goods_receipts (receipt_number,purchase_order_id,warehouse_id,received_by,status,idempotency_key,request_hash)
+          VALUES ($1,$2,$3,$4,'QC_PENDING',$5,$6) RETURNING id`,[receiptNumber,id.data,po.warehouse_id,actorId,parsed.data.idempotencyKey,requestHash]);
+        for(const line of poItems.rows){const received=grouped.get(line.variant_id)!;
+          await client.query('INSERT INTO public.goods_receipt_items (goods_receipt_id,purchase_order_item_id,received_qty,accepted_qty,rejected_qty) VALUES ($1,$2,$3,0,0)',[receipt.rows[0]?.id,line.id,received]);
+          await client.query('UPDATE public.purchase_order_items SET received_qty=received_qty+$1 WHERE id=$2',[received,line.id]);
+        }
+        const remaining=poItems.rows.some(line=>Number(line.received_qty)+(grouped.get(line.variant_id)??0)<Number(line.ordered_qty));
+        await client.query('UPDATE public.purchase_orders SET status=$2,updated_at=now() WHERE id=$1',[id.data,remaining?'PARTIALLY_RECEIVED':'RECEIVED']);
+        await audit(client,actorId,'GOODS_RECEIPT_RECORDED','GOODS_RECEIPT',receipt.rows[0]!.id,null,{receiptNumber,purchaseOrderId:id.data,status:'QC_PENDING',items:parsed.data.items},'Goods received pending quality inspection',request.id);
+        await client.query('COMMIT');return reply.code(201).send({data:{receiptId:receipt.rows[0]?.id,receiptNumber,status:'QC_PENDING'}});
+      }catch(error){await client.query('ROLLBACK').catch(()=>undefined);request.log.error({err:error},'Goods receipt creation failed');return reply.code(500).send({error:{code:'GOODS_RECEIPT_FAILED',message:'Could not record goods receipt'}});}
+      finally{client.release();}
+    });
+
+  app.post<{Params:{receiptId:string}}>('/goods-receipts/:receiptId/quality-check',
+    {preHandler:requirePermission(database,'production.order.manage',globalScope)},async(request,reply)=>{
+      if(!database||!request.identity)return reply.code(503).send({error:{code:'QUALITY_CONTROL_UNAVAILABLE',message:'Goods receipt quality control is unavailable'}});
+      const id=uuid.safeParse(request.params.receiptId);
+      const schema=z.strictObject({notes:z.string().trim().min(3).max(1000),items:z.array(z.strictObject({variantId:uuid,acceptedQuantity:z.number().int().min(0).max(100000),rejectedQuantity:z.number().int().min(0).max(100000),rejectionReason:z.string().trim().min(3).max(300).optional()})).min(1).max(200)});
+      const parsed=schema.safeParse(request.body);
+      if(!id.success||!parsed.success)return reply.code(400).send({error:{code:'VALIDATION_ERROR',message:'Invalid quality inspection'}});
+      const actorId=await staffId(database,request.identity);if(!actorId)return reply.code(403).send({error:{code:'STAFF_NOT_PROVISIONED',message:'Staff account is not provisioned'}});
+      const client=await database.connect();
+      try{
+        await client.query('BEGIN');
+        const receiptResult=await client.query<{id:string;status:string;warehouse_id:string}>('SELECT id,status,warehouse_id FROM public.goods_receipts WHERE id=$1 FOR UPDATE',[id.data]);
+        const receipt=receiptResult.rows[0];
+        if(!receipt){await client.query('ROLLBACK');return reply.code(404).send({error:{code:'GOODS_RECEIPT_NOT_FOUND',message:'Goods receipt not found'}});}
+        if(receipt.status!=='QC_PENDING'){await client.query('ROLLBACK');return reply.code(409).send({error:{code:'INVALID_RECEIPT_STATE',message:'Only receipts pending quality inspection can be inspected'}});}
+        const lines=await client.query<{id:string;variant_id:string;received_qty:number;purchase_order_item_id:string}>(
+          `SELECT gri.id,poi.variant_id,gri.received_qty,gri.purchase_order_item_id FROM public.goods_receipt_items gri
+           JOIN public.purchase_order_items poi ON poi.id=gri.purchase_order_item_id WHERE gri.goods_receipt_id=$1 ORDER BY poi.variant_id FOR UPDATE OF gri`,[id.data]);
+        const supplied=new Map(parsed.data.items.map(line=>[line.variantId,line]));
+        if(lines.rows.length===0||lines.rows.length!==supplied.size||lines.rows.some(line=>!supplied.has(line.variant_id))){await client.query('ROLLBACK');return reply.code(400).send({error:{code:'QC_ITEMS_MISMATCH',message:'Inspection must include every receipt SKU exactly once'}});}
+        let acceptedTotal=0;let rejectedTotal=0;
+        for(const line of lines.rows){
+          const decision=supplied.get(line.variant_id)!;
+          if(decision.acceptedQuantity+decision.rejectedQuantity!==Number(line.received_qty)){await client.query('ROLLBACK');return reply.code(400).send({error:{code:'QC_QUANTITY_MISMATCH',message:'Accepted and rejected quantities must equal received quantity'}});}
+          if(decision.rejectedQuantity>0&&!decision.rejectionReason){await client.query('ROLLBACK');return reply.code(400).send({error:{code:'REJECTION_REASON_REQUIRED',message:'Rejected goods require a reason'}});}
+          acceptedTotal+=decision.acceptedQuantity;rejectedTotal+=decision.rejectedQuantity;
+          await client.query('UPDATE public.goods_receipt_items SET accepted_qty=$1,rejected_qty=$2,rejection_reason=$3 WHERE id=$4',[decision.acceptedQuantity,decision.rejectedQuantity,decision.rejectionReason??null,line.id]);
+          if(decision.acceptedQuantity>0){
+            await client.query('INSERT INTO public.stock_balances (variant_id,warehouse_id) VALUES ($1,$2) ON CONFLICT DO NOTHING',[line.variant_id,receipt.warehouse_id]);
+            await client.query('UPDATE public.stock_balances SET on_hand_qty=on_hand_qty+$1,version=version+1,updated_at=now() WHERE variant_id=$2 AND warehouse_id=$3',[decision.acceptedQuantity,line.variant_id,receipt.warehouse_id]);
+            await client.query(
+              `INSERT INTO public.stock_ledger (variant_id,warehouse_id,movement_type,quantity_delta,reference_type,reference_id,idempotency_key,reason_code,actor_id)
+               VALUES ($1,$2,'RECEIPT',$3,'GOODS_RECEIPT',$4,$5,$6,$7)`,
+              [line.variant_id,receipt.warehouse_id,decision.acceptedQuantity,id.data,`goods-receipt:${id.data}:${line.variant_id}`,'QC_ACCEPTED',actorId]);
+          }
+        }
+        const status=acceptedTotal>0?'ACCEPTED':'REJECTED';
+        await client.query('UPDATE public.goods_receipts SET status=$2 WHERE id=$1',[id.data,status]);
+        await client.query(
+          `INSERT INTO public.quality_checks (reference_type,reference_id,inspector_id,result,measurements,notes)
+           VALUES ('GOODS_RECEIPT',$1,$2,$3,$4::jsonb,$5)`,
+          [id.data,actorId,rejectedTotal===0?'PASS':acceptedTotal===0?'FAIL':'CONDITIONAL',JSON.stringify({acceptedQuantity:acceptedTotal,rejectedQuantity:rejectedTotal}),parsed.data.notes]);
+        await audit(client,actorId,'GOODS_RECEIPT_INSPECTED','GOODS_RECEIPT',id.data,{status:'QC_PENDING'},{status,acceptedQuantity:acceptedTotal,rejectedQuantity:rejectedTotal},parsed.data.notes,request.id);
+        await client.query('COMMIT');return reply.send({data:{receiptId:id.data,status,acceptedQuantity:acceptedTotal,rejectedQuantity:rejectedTotal}});
+      }catch(error){await client.query('ROLLBACK').catch(()=>undefined);request.log.error({err:error},'Goods receipt quality inspection failed');return reply.code(500).send({error:{code:'GOODS_RECEIPT_QC_FAILED',message:'Could not complete quality inspection'}});}
+      finally{client.release();}
+    });
+
 };
