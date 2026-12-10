@@ -7,9 +7,9 @@ import { requirePermission } from '../access/guards.js';
 type Options = { database: Pool | null };
 const globalScope = () => ({ type: 'GLOBAL' as const });
 const warehouseScope = (request: { body?: unknown; params?: unknown }) => {
-  const body = request.body as { warehouseId?: string; sourceWarehouseId?: string } | undefined;
+  const body = request.body as { warehouseId?: string; sourceWarehouseId?: string; destinationWarehouseId?: string } | undefined;
   const params = request.params as { warehouseId?: string } | undefined;
-  const id = body?.warehouseId ?? body?.sourceWarehouseId ?? params?.warehouseId;
+  const id = body?.warehouseId ?? body?.sourceWarehouseId ?? body?.destinationWarehouseId ?? params?.warehouseId;
   return id ? { type: 'WAREHOUSE' as const, id } : globalScope();
 
   app.get('/purchase-orders', {preHandler:requirePermission(database,'procurement.purchase_order.read',globalScope)}, async(request,reply)=>{
@@ -184,6 +184,7 @@ export const transferSchema = z.strictObject({
   items: z.array(z.strictObject({ variantId: z.string().uuid(), quantity: z.number().int().min(1).max(100000) })).min(1).max(200),
 }).refine((v) => v.sourceWarehouseId !== v.destinationWarehouseId, { message: 'Transfer warehouses must differ' });
 export const receiveTransferSchema = z.strictObject({
+  destinationWarehouseId: z.string().uuid(),
   items: z.array(z.strictObject({ variantId: z.string().uuid(), receivedQuantity: z.number().int().min(0).max(100000) })).min(1).max(200),
   reason: z.string().trim().min(3).max(500),
 });
@@ -192,6 +193,7 @@ export const countCreateSchema = z.strictObject({
   variantIds: z.array(z.string().uuid()).min(1).max(500),
 });
 export const countSubmitSchema = z.strictObject({
+  warehouseId: z.string().uuid(),
   items: z.array(z.strictObject({ variantId: z.string().uuid(), countedQuantity: z.number().int().min(0).max(1000000), reasonCode: z.string().trim().min(3).max(80).optional() })).min(1).max(500),
 });
 const uuid = z.string().uuid();
@@ -304,11 +306,11 @@ export const operationsAdminRoutes: FastifyPluginAsync<Options> = async (app, { 
     } finally {client.release();}
   });
 
-  app.post<{Params:{transferId:string}}>('/transfers/:transferId/dispatch',
+  app.post<{Params:{transferId:string};Body:{sourceWarehouseId:string}}>('/transfers/:transferId/dispatch',
     {preHandler:requirePermission(database,'inventory.transfer',warehouseScope)},async(request,reply)=>{
       if(!database||!request.identity)return reply.code(503).send({error:{code:'INVENTORY_UNAVAILABLE',message:'Transfers are unavailable'}});
-      const id=uuid.safeParse(request.params.transferId);
-      if(!id.success)return reply.code(400).send({error:{code:'VALIDATION_ERROR',message:'Invalid transfer id'}});
+      const id=uuid.safeParse(request.params.transferId);const sourceId=uuid.safeParse(request.body?.sourceWarehouseId);
+      if(!id.success||!sourceId.success)return reply.code(400).send({error:{code:'VALIDATION_ERROR',message:'Invalid transfer id'}});
       const actorId=await staffId(database,request.identity);
       if(!actorId)return reply.code(403).send({error:{code:'STAFF_NOT_PROVISIONED',message:'Staff account is not provisioned'}});
       const client=await database.connect();
@@ -318,6 +320,7 @@ export const operationsAdminRoutes: FastifyPluginAsync<Options> = async (app, { 
           'SELECT id,status,source_warehouse_id,destination_warehouse_id,transfer_number,requested_by FROM public.stock_transfers WHERE id=$1 FOR UPDATE',[id.data]);
         const transfer=result.rows[0];
         if(!transfer){await client.query('ROLLBACK');return reply.code(404).send({error:{code:'TRANSFER_NOT_FOUND',message:'Transfer not found'}});}
+        if(transfer.source_warehouse_id!==sourceId.data){await client.query('ROLLBACK');return reply.code(400).send({error:{code:'WAREHOUSE_SCOPE_MISMATCH',message:'Source warehouse does not match transfer'}});}
         if(transfer.status!=='DRAFT'){await client.query('ROLLBACK');return reply.code(409).send({error:{code:'INVALID_TRANSFER_STATE',message:'Only draft transfers can be dispatched'}});}
         if(transfer.requested_by===actorId){await client.query('ROLLBACK');return reply.code(403).send({error:{code:'MAKER_CHECKER_REQUIRED',message:'A different warehouse operator must dispatch this transfer'}});}
         const items=await client.query<{variant_id:string;quantity:number}>('SELECT variant_id,quantity FROM public.stock_transfer_items WHERE transfer_id=$1 ORDER BY variant_id',[id.data]);
@@ -353,6 +356,7 @@ export const operationsAdminRoutes: FastifyPluginAsync<Options> = async (app, { 
         const result=await client.query<{id:string;status:string;destination_warehouse_id:string}>('SELECT id,status,destination_warehouse_id FROM public.stock_transfers WHERE id=$1 FOR UPDATE',[id.data]);
         const transfer=result.rows[0];
         if(!transfer){await client.query('ROLLBACK');return reply.code(404).send({error:{code:'TRANSFER_NOT_FOUND',message:'Transfer not found'}});}
+        if(transfer.destination_warehouse_id!==parsed.data.destinationWarehouseId){await client.query('ROLLBACK');return reply.code(400).send({error:{code:'WAREHOUSE_SCOPE_MISMATCH',message:'Destination warehouse does not match transfer'}});}
         if(transfer.status!=='IN_TRANSIT'){await client.query('ROLLBACK');return reply.code(409).send({error:{code:'INVALID_TRANSFER_STATE',message:'Only in-transit transfers can be received'}});}
         const items=await client.query<{variant_id:string;quantity:number}>('SELECT variant_id,quantity FROM public.stock_transfer_items WHERE transfer_id=$1 ORDER BY variant_id',[id.data]);
         if(items.rows.length!==quantities.size||items.rows.some(x=>!quantities.has(x.variant_id)||(quantities.get(x.variant_id)??-1)!==Number(x.quantity))){
@@ -406,8 +410,9 @@ export const operationsAdminRoutes: FastifyPluginAsync<Options> = async (app, { 
       const client=await database.connect();
       try{
         await client.query('BEGIN');
-        const count=await client.query<{id:string;status:string}>('SELECT id,status FROM public.stock_counts WHERE id=$1 FOR UPDATE',[id.data]);
+        const count=await client.query<{id:string;status:string;warehouse_id:string}>('SELECT id,status,warehouse_id FROM public.stock_counts WHERE id=$1 FOR UPDATE',[id.data]);
         if(!count.rows[0]){await client.query('ROLLBACK');return reply.code(404).send({error:{code:'COUNT_NOT_FOUND',message:'Cycle count not found'}});}
+        if(count.rows[0].warehouse_id!==parsed.data.warehouseId){await client.query('ROLLBACK');return reply.code(400).send({error:{code:'WAREHOUSE_SCOPE_MISMATCH',message:'Warehouse does not match cycle count'}});}
         if(count.rows[0].status!=='IN_PROGRESS'){await client.query('ROLLBACK');return reply.code(409).send({error:{code:'INVALID_COUNT_STATE',message:'Only in-progress counts can be submitted'}});}
         const items=await client.query<{variant_id:string}>('SELECT variant_id FROM public.stock_count_items WHERE stock_count_id=$1',[id.data]);
         const supplied=new Map(parsed.data.items.map(x=>[x.variantId,x]));
@@ -423,13 +428,14 @@ export const operationsAdminRoutes: FastifyPluginAsync<Options> = async (app, { 
   app.post<{Params:{countId:string}}>('/cycle-counts/:countId/approve',
     {preHandler:requirePermission(database,'inventory.count.approve',warehouseScope)},async(request,reply)=>{
       if(!database||!request.identity)return reply.code(503).send({error:{code:'INVENTORY_UNAVAILABLE',message:'Cycle count approval is unavailable'}});
-      const id=uuid.safeParse(request.params.countId);if(!id.success)return reply.code(400).send({error:{code:'VALIDATION_ERROR',message:'Invalid cycle count id'}});
+      const id=uuid.safeParse(request.params.countId);const scopeBody=z.strictObject({warehouseId:uuid}).safeParse(request.body);if(!id.success||!scopeBody.success)return reply.code(400).send({error:{code:'VALIDATION_ERROR',message:'Invalid cycle count approval'}});
       const actorId=await staffId(database,request.identity);if(!actorId)return reply.code(403).send({error:{code:'STAFF_NOT_PROVISIONED',message:'Staff account is not provisioned'}});
       const client=await database.connect();
       try{
         await client.query('BEGIN');
         const count=await client.query<{id:string;status:string;warehouse_id:string;submitted_by:string|null}>('SELECT id,status,warehouse_id,submitted_by FROM public.stock_counts WHERE id=$1 FOR UPDATE',[id.data]);
         if(!count.rows[0]){await client.query('ROLLBACK');return reply.code(404).send({error:{code:'COUNT_NOT_FOUND',message:'Cycle count not found'}});}
+        if(count.rows[0].warehouse_id!==scopeBody.data.warehouseId){await client.query('ROLLBACK');return reply.code(400).send({error:{code:'WAREHOUSE_SCOPE_MISMATCH',message:'Warehouse does not match cycle count'}});}
         if(count.rows[0].status!=='SUBMITTED'){await client.query('ROLLBACK');return reply.code(409).send({error:{code:'INVALID_COUNT_STATE',message:'Only submitted counts can be approved'}});}
         if(count.rows[0].submitted_by===actorId){await client.query('ROLLBACK');return reply.code(403).send({error:{code:'MAKER_CHECKER_REQUIRED',message:'A different staff member must approve the cycle count'}});}
         const items=await client.query<{variant_id:string;system_qty:number;counted_qty:number;reason_code:string|null;snapshot_version:number}>('SELECT variant_id,system_qty,counted_qty,reason_code,snapshot_version FROM public.stock_count_items WHERE stock_count_id=$1 ORDER BY variant_id',[id.data]);
