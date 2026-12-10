@@ -60,6 +60,7 @@ async function proxy(request: NextRequest, context: RouteContext, method: string
       headers: {
         Authorization: `Bearer ${session.accessToken}`,
         ...(body !== undefined ? { 'Content-Type': request.headers.get('content-type') ?? 'application/json' } : {}),
+        ...(request.headers.get('idempotency-key') ? { 'Idempotency-Key': request.headers.get('idempotency-key')! } : {}),
       },
       ...(body !== undefined ? { body } : {}),
       cache: 'no-store',
