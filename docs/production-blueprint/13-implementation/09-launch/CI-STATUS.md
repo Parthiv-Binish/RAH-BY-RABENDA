@@ -14,7 +14,11 @@ The workflow provisions PostgreSQL 17, applies all migrations and reference seed
 - PR #121 — privacy erasure dry-run previews: CI passed.
 - PR #122 — restricted audit history viewer: CI passed.
 - PR #126 — CRM campaign draft and maker-checker approval workflow: CI passed.
-- PR #127 — POS terminal/session controls and cash variance review: CI passed; merged as main commit `7b2d18ba`.
+- PR #127 — POS terminal/session controls and cash variance review: CI passed; merged.
+- PR #129 — finance invoice, journal and reconciliation registers: CI passed; merged.
+- PR #131 — CRM audience preview and segment selection: CI passed; merged.
+- PR #132 — customer return quantity validation: CI passed; merged.
+- PR #133 — maker-checker aggregate credit note issuance: CI passed; merged.
 
 The India postal master-data importer (PR #123) also passes CI, but remains a draft because the data.gov.in API key and staging data reconciliation are unavailable. No postal dataset has been imported.
 
