@@ -51,6 +51,18 @@ async function staffId(database: Pool, identity: { issuer: string; subject: stri
   return result.rows[0]?.id ?? null;
 }
 
+async function hasWarehouseGrant(database: Pool, identity: { issuer: string; subject: string }, permission: string, warehouseId: string): Promise<boolean> {
+  const result = await database.query(
+    `SELECT 1 FROM public.user_roles ur JOIN public.app_users u ON u.id=ur.user_id
+     JOIN public.roles r ON r.id=ur.role_id AND r.scope_type=ur.scope_type
+     JOIN public.role_permissions rp ON rp.role_id=r.id JOIN public.permissions p ON p.id=rp.permission_id
+     WHERE u.auth_issuer=$1 AND u.auth_subject=$2 AND u.user_type='STAFF' AND u.status='ACTIVE'
+       AND p.code=$3 AND (ur.expires_at IS NULL OR ur.expires_at>now())
+       AND ((ur.scope_type='GLOBAL' AND ur.scope_id IS NULL) OR (ur.scope_type='WAREHOUSE' AND ur.scope_id=$4)) LIMIT 1`,
+    [identity.issuer,identity.subject,permission,warehouseId]);
+  return result.rows.length>0;
+}
+
 async function audit(client: import('pg').PoolClient, actorId: string, action: string, entityType: string, entityId: string, before: unknown, after: unknown, reason: string, correlationId: string) {
   await client.query(
     `INSERT INTO public.audit_logs (actor_id, action, entity_type, entity_id, before_json, after_json, reason, correlation_id)
@@ -128,6 +140,7 @@ export const operationsAdminRoutes: FastifyPluginAsync<Options> = async (app, { 
     if (!actorId) return reply.code(403).send({error:{code:'STAFF_NOT_PROVISIONED',message:'Staff account is not provisioned'}});
     const grouped=new Map<string,number>();
     for (const item of parsed.data.items) grouped.set(item.variantId,(grouped.get(item.variantId)??0)+item.quantity);
+    if(!await hasWarehouseGrant(database,request.identity,'inventory.transfer',parsed.data.destinationWarehouseId))return reply.code(403).send({error:{code:'DESTINATION_WAREHOUSE_FORBIDDEN',message:'You do not have transfer access to the destination warehouse'}});
     const client=await database.connect();
     try {
       await client.query('BEGIN');
@@ -245,6 +258,7 @@ export const operationsAdminRoutes: FastifyPluginAsync<Options> = async (app, { 
       const count=await client.query<{id:string}>("INSERT INTO public.stock_counts (warehouse_id,count_number,status,idempotency_key,request_hash) VALUES ($1,$2,'IN_PROGRESS',$3,$4) RETURNING id",[parsed.data.warehouseId,countNumber,parsed.data.idempotencyKey,countHash]);
       const ids=[...new Set(parsed.data.variantIds)];
       for(const variantId of ids){
+        await client.query('INSERT INTO public.stock_balances (variant_id,warehouse_id) VALUES ($1,$2) ON CONFLICT DO NOTHING',[variantId,parsed.data.warehouseId]);
         const snap=await client.query<{on_hand_qty:number;version:number}>('SELECT on_hand_qty,version FROM public.stock_balances WHERE warehouse_id=$1 AND variant_id=$2 FOR UPDATE',[parsed.data.warehouseId,variantId]);
         await client.query('INSERT INTO public.stock_count_items (stock_count_id,variant_id,system_qty,snapshot_version) VALUES ($1,$2,$3,$4)',[count.rows[0]?.id,variantId,Number(snap.rows[0]?.on_hand_qty??0),Number(snap.rows[0]?.version??0)]);
       }
