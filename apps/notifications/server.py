@@ -260,7 +260,22 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             return json_response(self, 500, {"error": "notification_service_error"})
 
+def bootstrap_openwa_session():
+    delay = 5
+    while True:
+        try:
+            ensure_openwa_session()
+            print("notification-bridge: OpenWA session is created or running", flush=True)
+            return
+        except Exception as error:
+            # Session pairing may still be pending; do not log API keys, recipient data or response bodies.
+            print("notification-bridge: OpenWA bootstrap deferred (" + type(error).__name__ + ")", flush=True)
+            time.sleep(delay)
+            delay = min(delay * 2, 300)
+
+
 if __name__ == "__main__":
     if not TOKEN:
         raise SystemExit("NOTIFICATION_SERVICE_TOKEN is required")
+    threading.Thread(target=bootstrap_openwa_session, name="openwa-bootstrap", daemon=True).start()
     ThreadingHTTPServer(("0.0.0.0", int(os.environ.get("PORT", "8090"))), Handler).serve_forever()
