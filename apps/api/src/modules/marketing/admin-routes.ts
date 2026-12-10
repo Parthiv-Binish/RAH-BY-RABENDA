@@ -131,7 +131,7 @@ export const marketingAdminRoutes: FastifyPluginAsync<Options> = async (app, { d
   }, async (request, reply) => {
     if (!database || !request.identity) return reply.code(503).send({ error: { code: 'MARKETING_UNAVAILABLE', message: 'Campaign approval is unavailable' } });
     const id = campaignIdSchema.safeParse(request.params.campaignId);
-    const parsed = noteSchema.safeParse(request.body);
+    const parsed = campaignNoteSchema.safeParse(request.body);
     if (!id.success || !parsed.success) return reply.code(400).send({ error: { code: 'VALIDATION_ERROR', message: 'Invalid campaign approval' } });
     const client = await database.connect();
     try {
@@ -162,7 +162,7 @@ export const marketingAdminRoutes: FastifyPluginAsync<Options> = async (app, { d
   }, async (request, reply) => {
     if (!database || !request.identity) return reply.code(503).send({ error: { code: 'MARKETING_UNAVAILABLE', message: 'Campaign control is unavailable' } });
     const id = campaignIdSchema.safeParse(request.params.campaignId);
-    const parsed = noteSchema.safeParse(request.body);
+    const parsed = campaignNoteSchema.safeParse(request.body);
     if (!id.success || !parsed.success) return reply.code(400).send({ error: { code: 'VALIDATION_ERROR', message: 'Invalid campaign pause request' } });
     const client = await database.connect();
     try {
