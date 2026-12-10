@@ -6,7 +6,7 @@ import { requirePermission } from '../access/guards.js';
 
 type Options = { database: Pool | null };
 const globalScope = () => ({ type: 'GLOBAL' as const });
-const warehouseScope = (request: { body?: unknown; params?: unknown }) => {
+const warehouseScope = (request: { body?: unknown; params?: unknown; query?: unknown }) => {
   const body = request.body as { warehouseId?: string; sourceWarehouseId?: string; destinationWarehouseId?: string } | undefined;
   const query = request.query as { warehouseId?: string } | undefined;
   const params = request.params as { warehouseId?: string } | undefined;
