@@ -64,7 +64,7 @@ export function CatalogueProductEditor() {
   useEffect(() => { void load(); }, [load]);
 
   async function send(path: string, method: string, body?: unknown) {
-    const response = await fetch(path, { method, headers: body ? { 'Content-Type': 'application/json' } : undefined, body: body ? JSON.stringify(body) : undefined });
+    const response = await fetch(path, { method, ...(body !== undefined ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}) });
     const payload = await response.json().catch(() => ({})) as Envelope<unknown>;
     if (!response.ok) throw new Error(payload.error?.message ?? 'The requested change could not be saved.');
     return payload;
@@ -141,15 +141,15 @@ export function CatalogueProductEditor() {
         <div key={variant.id} className="admin-panel" style={{ marginTop: '1rem' }}>
           <h3>{variant.sku}</h3><p>Current approved price: {variant.currentPrice ? `₹${(Number(variant.currentPrice.priceMinor) / 100).toFixed(2)}` : 'Not yet approved'}</p>
           <div className="admin-product-form">
-            <label>Barcode<input maxLength={64} value={variantForms[variant.id]?.barcode ?? ''} onChange={(e) => setVariantForms((s) => ({ ...s, [variant.id]: { ...s[variant.id], barcode: e.target.value } }))} /></label>
-            <label>Variant name<input maxLength={120} value={variantForms[variant.id]?.variantName ?? ''} onChange={(e) => setVariantForms((s) => ({ ...s, [variant.id]: { ...s[variant.id], variantName: e.target.value } }))} /></label>
-            <label>Shipping weight (grams)<input type="number" min="1" max="50000" step="1" value={variantForms[variant.id]?.weightGrams ?? ''} onChange={(e) => setVariantForms((s) => ({ ...s, [variant.id]: { ...s[variant.id], weightGrams: e.target.value } }))} /></label>
+            <label>Barcode<input maxLength={64} value={variantForms[variant.id]?.barcode ?? ''} onChange={(e) => setVariantForms((s) => ({ ...s, [variant.id]: { ...(s[variant.id] ?? { barcode: '', variantName: '', weightGrams: '' }), barcode: e.target.value } }))} /></label>
+            <label>Variant name<input maxLength={120} value={variantForms[variant.id]?.variantName ?? ''} onChange={(e) => setVariantForms((s) => ({ ...s, [variant.id]: { ...(s[variant.id] ?? { barcode: '', variantName: '', weightGrams: '' }), variantName: e.target.value } }))} /></label>
+            <label>Shipping weight (grams)<input type="number" min="1" max="50000" step="1" value={variantForms[variant.id]?.weightGrams ?? ''} onChange={(e) => setVariantForms((s) => ({ ...s, [variant.id]: { ...(s[variant.id] ?? { barcode: '', variantName: '', weightGrams: '' }), weightGrams: e.target.value } }))} /></label>
             <button className="admin-secondary-button" type="button" disabled={busy !== ''} onClick={() => void saveVariant(variant)}>{busy === variant.id ? 'Saving…' : 'Save variant'}</button>
           </div>
           <div className="admin-product-form" style={{ marginTop: '1rem' }}>
             <p className="eyebrow">NEW EFFECTIVE-DATED PRICE</p>
-            <label>New price (paise)<input type="number" min="1" step="1" value={priceForms[variant.id]?.priceMinor ?? ''} onChange={(e) => setPriceForms((s) => ({ ...s, [variant.id]: { ...s[variant.id], priceMinor: e.target.value } }))} /></label>
-            <label>Compare-at price (paise)<input type="number" min="1" step="1" value={priceForms[variant.id]?.compareAtMinor ?? ''} onChange={(e) => setPriceForms((s) => ({ ...s, [variant.id]: { ...s[variant.id], compareAtMinor: e.target.value } }))} /></label>
+            <label>New price (paise)<input type="number" min="1" step="1" value={priceForms[variant.id]?.priceMinor ?? ''} onChange={(e) => setPriceForms((s) => ({ ...s, [variant.id]: { ...(s[variant.id] ?? { priceMinor: '', compareAtMinor: '' }), priceMinor: e.target.value } }))} /></label>
+            <label>Compare-at price (paise)<input type="number" min="1" step="1" value={priceForms[variant.id]?.compareAtMinor ?? ''} onChange={(e) => setPriceForms((s) => ({ ...s, [variant.id]: { ...(s[variant.id] ?? { priceMinor: '', compareAtMinor: '' }), compareAtMinor: e.target.value } }))} /></label>
             <button className="admin-secondary-button" type="button" disabled={busy !== '' || !priceForms[variant.id]?.priceMinor} onClick={() => void submitPrice(variant)}>{busy === `price-${variant.id}` ? 'Submitting…' : 'Submit price for approval'}</button>
           </div>
         </div>
