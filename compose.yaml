@@ -91,6 +91,7 @@ services:
       REDIS_URL: redis://redis:6379
       NOTIFICATION_SERVICE_URL: http://notifications:8090
       NOTIFICATION_SERVICE_TOKEN: ${NOTIFICATION_SERVICE_TOKEN:?Set NOTIFICATION_SERVICE_TOKEN in .env.production}
+      CUSTOMER_OTP_HMAC_SECRET: ${CUSTOMER_OTP_HMAC_SECRET:?Set CUSTOMER_OTP_HMAC_SECRET in .env.production}
       WEB_BASE_URL: ${WEB_BASE_URL:?Set WEB_BASE_URL in .env.production}
       OIDC_ISSUER_URL: ${OIDC_ISSUER_URL:?Set OIDC_ISSUER_URL in .env.production}
       OIDC_JWKS_URL: ${OIDC_JWKS_URL:?Set OIDC_JWKS_URL in .env.production}
