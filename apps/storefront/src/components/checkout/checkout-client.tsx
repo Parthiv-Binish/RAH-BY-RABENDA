@@ -125,7 +125,7 @@ export function CheckoutClient() {
         {addresses.length ? <fieldset className="checkout-addresses"><legend className="sr-only">Choose a delivery address</legend>{addresses.map((address) => <label key={address.id} className="checkout-address">
           <input type="radio" name="shipping-address" value={address.id} checked={addressId === address.id} onChange={() => { setAddressId(address.id); setQuote(null); setPreflight(null); }} />
           <span><strong>{address.recipientName}</strong><br />{address.line1}{address.line2 ? `, ${address.line2}` : ''}<br />{address.postOffice}, {address.city}, {address.district}, {address.state} — {address.postalCode}<br />{address.phone}</span>
-        </label>)}</fieldset> : <p>No saved addresses are available. Add one through the customer address book before checkout can proceed.</p>}
+        </label>)}</fieldset> : <p>No saved addresses are available. <Link href="/account/addresses">Add a delivery address</Link> before checkout can proceed.</p>}
         <button className="primary-link" type="button" onClick={prepareCheckout} disabled={busy || !addressId}>{busy ? 'CHECKING…' : 'CHECK DELIVERY & TOTALS'}</button>
       </div>
       <aside className="cart-summary">
