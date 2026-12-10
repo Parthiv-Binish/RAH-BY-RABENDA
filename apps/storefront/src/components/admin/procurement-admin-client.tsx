@@ -36,6 +36,7 @@ export function ProcurementAdminClient() {
   const [receiptQuantities, setReceiptQuantities] = useState<Record<string, string>>({});
   const [qcReceipt, setQcReceipt] = useState<Receipt | null>(null);
   const [qcNotes, setQcNotes] = useState('');
+  const [qcDecisions, setQcDecisions] = useState<Record<string, { accepted: string; rejected: string; reason: string }>>({});
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -129,15 +130,21 @@ export function ProcurementAdminClient() {
     if (!qcReceipt) return;
     setBusy(true); setError(''); setNotice('');
     try {
+      const decisions = qcReceipt.items.map((item) => {
+        const decision = qcDecisions[item.variantId] ?? { accepted: String(item.receivedQuantity), rejected: '0', reason: '' };
+        const acceptedQuantity = Number(decision.accepted);
+        const rejectedQuantity = Number(decision.rejected);
+        if (!Number.isInteger(acceptedQuantity) || !Number.isInteger(rejectedQuantity) || acceptedQuantity < 0 || rejectedQuantity < 0 || acceptedQuantity + rejectedQuantity !== item.receivedQuantity) {
+          throw new Error(`Accepted and rejected quantities must total ${item.receivedQuantity} for ${item.variantId}.`);
+        }
+        if (rejectedQuantity > 0 && decision.reason.trim().length < 3) throw new Error(`Add a rejection reason for ${item.variantId}.`);
+        return { variantId: item.variantId, acceptedQuantity, rejectedQuantity, ...(rejectedQuantity > 0 ? { rejectionReason: decision.reason.trim() } : {}) };
+      });
       const result = await api<{ status: string }>(`goods-receipts/${qcReceipt.id}/quality-check`, {
-        method: 'POST',
-        body: JSON.stringify({
-          notes: qcNotes.trim(),
-          items: qcReceipt.items.map((item) => ({ variantId: item.variantId, acceptedQuantity: item.receivedQuantity, rejectedQuantity: 0 })),
-        }),
+        method: 'POST', body: JSON.stringify({ notes: qcNotes.trim(), items: decisions }),
       });
       setNotice(`Quality inspection completed: ${result.status}. Accepted goods are now recorded in the stock ledger.`);
-      setQcReceipt(null); setQcNotes(''); await load();
+      setQcReceipt(null); setQcNotes(''); setQcDecisions({}); await load();
     } catch (cause) { setError((cause as Error).message); }
     finally { setBusy(false); }
   }
@@ -170,14 +177,21 @@ export function ProcurementAdminClient() {
       <button className="admin-primary-button" type="button" onClick={() => void recordReceipt()} disabled={busy || !['APPROVED','SENT','PARTIALLY_RECEIVED'].includes(selected.status) || !selected.items.some((item) => item.outstandingQuantity > 0)}>RECORD GOODS RECEIPT</button>
     </section>}
     <section className="admin-panel"><p className="eyebrow">GOODS RECEIPTS / QUALITY CONTROL</p><h2>Inspection queue</h2>
-      {receipts.length === 0 ? <p>No goods receipts are available to this account.</p> : <div className="admin-table-wrap"><table><thead><tr><th>Receipt</th><th>Purchase order</th><th>Warehouse</th><th>Status</th><th>Action</th></tr></thead><tbody>{receipts.map((receipt) => <tr key={receipt.id}><td>{receipt.receiptNumber}</td><td>{receipt.purchaseOrderNumber}</td><td>{receipt.warehouseName}</td><td>{receipt.status}</td><td>{receipt.status === 'QC_PENDING' && <button className="text-button" type="button" onClick={() => setQcReceipt(receipt)}>Inspect</button>}</td></tr>)}</tbody></table></div>}
+      {receipts.length === 0 ? <p>No goods receipts are available to this account.</p> : <div className="admin-table-wrap"><table><thead><tr><th>Receipt</th><th>Purchase order</th><th>Warehouse</th><th>Status</th><th>Action</th></tr></thead><tbody>{receipts.map((receipt) => <tr key={receipt.id}><td>{receipt.receiptNumber}</td><td>{receipt.purchaseOrderNumber}</td><td>{receipt.warehouseName}</td><td>{receipt.status}</td><td>{receipt.status === 'QC_PENDING' && <button className="text-button" type="button" onClick={() => { setQcReceipt(receipt); setQcDecisions(Object.fromEntries(receipt.items.map((item) => [item.variantId, { accepted: String(item.receivedQuantity), rejected: '0', reason: '' }]))); }}>Inspect</button>}</td></tr>)}</tbody></table></div>}
     </section>
     {qcReceipt && <section className="admin-panel"><p className="eyebrow">INDEPENDENT INSPECTION</p><h2>{qcReceipt.receiptNumber}</h2><p>Accept all received quantities only after physical inspection. Rejections must be recorded with a reason; this quick action accepts all items and is disabled if you cannot verify them.</p>
-      <ul>{qcReceipt.items.map((item) => <li key={item.variantId}>{variants.find((variant) => variant.variantId === item.variantId)?.sku ?? item.variantId}: {item.receivedQuantity} received</li>)}</ul>
+      <div className="admin-table-wrap"><table><thead><tr><th>SKU</th><th>Received</th><th>Accepted</th><th>Rejected</th><th>Rejection reason</th></tr></thead><tbody>{qcReceipt.items.map((item) => {
+        const decision = qcDecisions[item.variantId] ?? { accepted: String(item.receivedQuantity), rejected: '0', reason: '' };
+        return <tr key={item.variantId}><td>{variants.find((variant) => variant.variantId === item.variantId)?.sku ?? item.variantId}</td><td>{item.receivedQuantity}</td>
+          <td><input aria-label={`Accepted quantity for ${item.variantId}`} type="number" min={0} max={item.receivedQuantity} value={decision.accepted} onChange={(event) => setQcDecisions((current) => ({ ...current, [item.variantId]: { ...decision, accepted: event.target.value } }))} /></td>
+          <td><input aria-label={`Rejected quantity for ${item.variantId}`} type="number" min={0} max={item.receivedQuantity} value={decision.rejected} onChange={(event) => setQcDecisions((current) => ({ ...current, [item.variantId]: { ...decision, rejected: event.target.value } }))} /></td>
+          <td><input aria-label={`Rejection reason for ${item.variantId}`} value={decision.reason} maxLength={300} onChange={(event) => setQcDecisions((current) => ({ ...current, [item.variantId]: { ...decision, reason: event.target.value } }))} placeholder="Required when rejecting" /></td>
+        </tr>;
+      })}</tbody></table></div>
       <label>Inspection notes<textarea required minLength={3} maxLength={1000} rows={3} value={qcNotes} onChange={(event) => setQcNotes(event.target.value)} /></label>
-      <button className="admin-primary-button" type="button" disabled={busy || qcNotes.trim().length < 3} onClick={() => void inspectReceipt()}>ACCEPT ALL RECEIVED QUANTITIES</button>
+      <button className="admin-primary-button" type="button" disabled={busy || qcNotes.trim().length < 3} onClick={() => void inspectReceipt()}>COMPLETE QUALITY INSPECTION</button>
       <button className="text-button" type="button" onClick={() => setQcReceipt(null)}>Cancel inspection</button>
-      <p className="admin-hint">The API requires an inspector different from the staff member who recorded the receipt. The stock ledger is updated only after accepted quantities are committed.</p>
+      <p className="admin-hint">Accepted quantities are posted to the stock ledger; rejected goods are not made sellable. The API requires an inspector different from the staff member who recorded the receipt.</p>
     </section>}
   </section>;
 }
