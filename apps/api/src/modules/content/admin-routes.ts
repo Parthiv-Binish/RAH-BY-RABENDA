@@ -11,7 +11,7 @@ const homepageSchema=z.strictObject({
  heroTitle:z.string().trim().min(3).max(120),
  heroDescription:z.string().trim().min(10).max(500),
  primaryCtaLabel:z.string().trim().min(2).max(40),
- primaryCtaHref:z.string().trim().regex(/^\/(?!\/)[a-zA-Z0-9/_?=&%-]*$/).max(240),
+ primaryCtaHref:z.string().trim().regex(/^\/(?!\/)[a-zA-Z0-9/_?=&#%-]*$/).max(240),
  secondaryCtaLabel:z.string().trim().max(40),
  secondaryCtaHref:z.string().trim().regex(/^\/(?!\/)[a-zA-Z0-9/_?=&%-]*$/).max(240),
  storyTitle:z.string().trim().min(3).max(120),
