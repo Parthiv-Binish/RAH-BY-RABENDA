@@ -93,7 +93,7 @@ def send_email(payload):
         client.send_message(message)
     return {"accepted": True}
 
-def openwa_request(path, payload=None):
+def openwa_request(path, payload=None, method=None):
     if not OPENWA_API_KEY:
         raise RetryableDeliveryError("OpenWA is not configured")
     data = None if payload is None else json.dumps(payload).encode()
@@ -101,7 +101,7 @@ def openwa_request(path, payload=None):
         OPENWA_BASE_URL + "/" + path.lstrip("/"),
         data=data,
         headers={"X-API-Key": OPENWA_API_KEY, **({"Content-Type": "application/json"} if data is not None else {})},
-        method="POST" if data is not None else "GET",
+        method=method or ("POST" if data is not None else "GET"),
     )
     with urlopen(request, timeout=25) as response:
         raw = response.read(65536)
@@ -151,7 +151,7 @@ def ensure_openwa_session():
         status = str(session.get("status", "")).lower()
         if status not in ("ready", "connected", "running", "starting", "connecting"):
             try:
-                openwa_request("sessions/" + quote(session_id, safe="") + "/start", {})
+                openwa_request("sessions/" + quote(session_id, safe="") + "/start", method="POST")
             except HTTPError as error:
                 if error.code in (429, 503):
                     raise RetryableDeliveryError("OpenWA session is temporarily unavailable") from error
