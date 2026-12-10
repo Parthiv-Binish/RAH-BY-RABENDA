@@ -8,7 +8,7 @@ Use a dedicated Gmail mailbox where possible, enable 2-Step Verification, and cr
 
 ## OpenWA
 
-The Compose service uses the published `ghcr.io/rmyndharis/openwa` image (pin a tested release tag or immutable digest before production). The API listens on port 2785; the only host binding is `127.0.0.1:2785`, so it is not public. Its persistent `/app/data` volume stores the linked session and API-key data. The Compose file maps `OPENWA_API_KEY` to OpenWA's `API_MASTER_KEY`, which seeds the first ADMIN key when the API-key table is empty. Use at least 32 random characters and keep the same value after first boot; changing it later does not rotate an already-seeded key.
+The Compose service uses the published `ghcr.io/rmyndharis/openwa:0.36.0` release image (verify the registry digest before production). The API listens on port 2785; the only host binding is `127.0.0.1:2785`, so it is not public. Its persistent `/app/data` volume stores the linked session and API-key data. The Compose file maps `OPENWA_API_KEY` to OpenWA's `API_MASTER_KEY`, which seeds the first ADMIN key when the API-key table is empty. Use at least 32 random characters and keep the same value after first boot; changing it later does not rotate an already-seeded key.
 
 The bridge uses `OPENWA_SESSION_NAME` as a stable friendly name. On first send it lists sessions, creates the named session if absent, starts it, and retains the returned session UUID in memory. It then sends text through `POST /api/sessions/{sessionId}/messages/send-text` with a WhatsApp JID such as `919876543210@c.us`. The bridge never assumes the session name is the API session UUID.
 
