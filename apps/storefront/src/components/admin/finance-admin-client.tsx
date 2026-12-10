@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
+import { rupeesToMinor } from '@/lib/rupees';
 
 type Overview = {
   issuedInvoiceCount: number; issuedInvoiceTotalMinor: string;
@@ -28,13 +29,6 @@ function money(minor: string | number) {
   const value = Number(minor);
   if (!Number.isFinite(value)) return '—';
   return new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(value / 100);
-}
-function minorFromRupees(value: string): number | null {
-  const normalized = value.trim();
-  if (!/^[0-9]{1,10}(?:\\.[0-9]{1,2})?$/.test(normalized)) return null;
-  const [whole, fraction = ''] = normalized.split('.');
-  const minor = BigInt(whole) * 100n + BigInt(fraction.padEnd(2, '0'));
-  return minor <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(minor) : null;
 }
 function date(value: string | null) {
   if (!value) return '—';
@@ -104,11 +98,11 @@ export function FinanceAdminClient() {
 
 
   const selectedRefund = eligibleRefunds.find((item) => item.refundRequestId === selectedRefundId);
-  const taxableMinor = minorFromRupees(taxableRupees);
-  const cgstMinor = minorFromRupees(cgstRupees);
-  const sgstMinor = minorFromRupees(sgstRupees);
-  const igstMinor = minorFromRupees(igstRupees);
-  const cessMinor = minorFromRupees(cessRupees);
+  const taxableMinor = rupeesToMinor(taxableRupees);
+  const cgstMinor = rupeesToMinor(cgstRupees);
+  const sgstMinor = rupeesToMinor(sgstRupees);
+  const igstMinor = rupeesToMinor(igstRupees);
+  const cessMinor = rupeesToMinor(cessRupees);
   const proposedCreditTotal = [taxableMinor,cgstMinor,sgstMinor,igstMinor,cessMinor].every((value) => value !== null)
     ? (taxableMinor ?? 0) + (cgstMinor ?? 0) + (sgstMinor ?? 0) + (igstMinor ?? 0) + (cessMinor ?? 0) : null;
 
