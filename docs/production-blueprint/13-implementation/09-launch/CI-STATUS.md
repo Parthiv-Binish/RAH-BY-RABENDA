@@ -1,9 +1,9 @@
 # CI validation status
 
-**Latest verified main commit:** `6c0ba78498148e9cf4f59a720a30af7fdb431e5b`.  
-**Result:** PASS — full PostgreSQL-backed GitHub Actions workflow `48525638163` completed successfully on 2026-12-10. The later merge commit `dcd78e8f1b765097431d3e22503c67e09a241737` is awaiting its post-merge CI run.
+**Latest verified main commit:** `dcd78e8f1b765097431d3e22503c67e09a241737`.  
+**Result:** PASS — full PostgreSQL-backed GitHub Actions workflow `48527075191` completed successfully on 2026-12-10.
 
-[View latest main CI run](https://github.com/Parthiv-Binish/RAH-BY-RABENDA/actions/runs/48525638163)
+[View latest main CI run](https://github.com/Parthiv-Binish/RAH-BY-RABENDA/actions/runs/48527075191)
 
 The workflow provisions PostgreSQL 17, applies all migrations and reference seeds, verifies migration/seed idempotency and concurrent runners, then runs lint, TypeScript, tests, production dependency audit and the production build.
 
