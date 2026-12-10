@@ -15,6 +15,7 @@ type Variant = {
   currentPrice: { priceMinor: string; compareAtMinor: string | null } | null;
 };
 type Category = { id: string; name: string };
+type ProductMedia = { id: string; variantId: string | null; mediaType: string; contentType: string; byteSize: number; altText: string; visibility: string; uploadStatus: string; focalPoint: { x?: number; y?: number } | null; sortOrder: number; previewUrl: string | null; createdAt: string; uploadedAt: string | null };
 type Envelope<T> = { data?: T; error?: { code?: string; message?: string } };
 
 export function CatalogueProductEditor() {
@@ -24,6 +25,9 @@ export function CatalogueProductEditor() {
   const [product, setProduct] = useState<Product | null>(null);
   const [variants, setVariants] = useState<Variant[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
+  const [media, setMedia] = useState<ProductMedia[]>([]);
+  const [mediaAltDrafts, setMediaAltDrafts] = useState<Record<string, string>>({});
+  const [mediaFile, setMediaFile] = useState<File | null>(null);
   const [form, setForm] = useState({ name: '', description: '', categoryId: '', sourceStrategy: 'SUPPLIER_PURCHASE', seoTitle: '', seoDescription: '' });
   const [variantForms, setVariantForms] = useState<Record<string, { barcode: string; variantName: string; weightGrams: string }>>({});
   const [priceForms, setPriceForms] = useState<Record<string, { priceMinor: string; compareAtMinor: string }>>({});
@@ -38,14 +42,16 @@ export function CatalogueProductEditor() {
       const sessionResponse = await fetch('/api/auth/session', { cache: 'no-store' });
       const session = await sessionResponse.json() as { authenticated?: boolean };
       if (!session.authenticated) { router.replace('/admin/login'); return; }
-      const [productResponse, variantResponse, categoryResponse] = await Promise.all([
+      const [productResponse, variantResponse, categoryResponse, mediaResponse] = await Promise.all([
         fetch(`/api/admin/catalogue/products/${productId}`, { cache: 'no-store' }),
         fetch(`/api/admin/catalogue/products/${productId}/variants`, { cache: 'no-store' }),
         fetch('/api/admin/catalogue/categories', { cache: 'no-store' }),
+        fetch('/api/admin/catalogue/products/' + productId + '/media', { cache: 'no-store' }),
       ]);
       const p = await productResponse.json() as Envelope<Product>;
       const v = await variantResponse.json() as Envelope<Variant[]>;
       const c = await categoryResponse.json() as Envelope<Category[]>;
+      const m = await mediaResponse.json() as Envelope<ProductMedia[]>;
       if (productResponse.status === 401 || variantResponse.status === 401) { router.replace('/admin/login'); return; }
       if (!productResponse.ok || !p.data) throw new Error(p.error?.message ?? 'Product details could not be loaded.');
       if (!variantResponse.ok) throw new Error(v.error?.message ?? 'Product variants could not be loaded.');
@@ -56,6 +62,11 @@ export function CatalogueProductEditor() {
       setVariantForms(Object.fromEntries(nextVariants.map((item) => [item.id, { barcode: item.barcode ?? '', variantName: item.variantName ?? '', weightGrams: item.weightGrams == null ? '' : String(item.weightGrams) }])));
       setPriceForms(Object.fromEntries(nextVariants.map((item) => [item.id, { priceMinor: item.currentPrice?.priceMinor ?? '', compareAtMinor: item.currentPrice?.compareAtMinor ?? '' }])));
       setCategories(c.data ?? []);
+      if (mediaResponse.ok) {
+        const nextMedia = m.data ?? [];
+        setMedia(nextMedia);
+        setMediaAltDrafts(Object.fromEntries(nextMedia.map((item) => [item.id, item.altText])));
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not load product editor.');
     } finally { setLoading(false); }
@@ -99,6 +110,32 @@ export function CatalogueProductEditor() {
     finally { setBusy(''); }
   }
 
+  async function uploadMedia() {
+    if (!mediaFile) return;
+    if (!['image/jpeg', 'image/png', 'image/webp', 'image/avif'].includes(mediaFile.type) || mediaFile.size < 1 || mediaFile.size > 10 * 1024 * 1024) { setError('Choose a JPEG, PNG, WebP or AVIF image up to 10 MB.'); return; }
+    setBusy('media-upload'); setError(''); setSuccess('');
+    try {
+      const intent = await send('/api/admin/catalogue/products/' + productId + '/media/upload-intents', 'POST', { contentType: mediaFile.type, byteSize: mediaFile.size, altText: (mediaFile.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').slice(0, 300) || product?.name || 'Product image'), sortOrder: media.length }) as Envelope<{ mediaId: string; uploadUrl: string; method: 'PUT'; headers: Record<string, string> }>;
+      if (!intent.data) throw new Error('The upload service did not return an upload URL.');
+      const uploaded = await fetch(intent.data.uploadUrl, { method: intent.data.method, headers: intent.data.headers, body: mediaFile });
+      if (!uploaded.ok) throw new Error('Image upload failed. Check object-storage CORS and try again.');
+      await send('/api/admin/catalogue/media/' + intent.data.mediaId + '/complete', 'POST');
+      setMediaFile(null); setSuccess('Image uploaded and verified. The product has returned to review.'); await load();
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Image upload failed.'); } finally { setBusy(''); }
+  }
+
+  async function saveMedia(item: ProductMedia) {
+    setBusy(item.id); setError(''); setSuccess('');
+    try { await send('/api/admin/catalogue/media/' + item.id, 'PATCH', { altText: mediaAltDrafts[item.id] ?? item.altText }); setSuccess('Image metadata saved.'); await load(); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : 'Image update failed.'); } finally { setBusy(''); }
+  }
+
+  async function removeMedia(item: ProductMedia) {
+    if (!window.confirm('Remove this image from the product?')) return;
+    setBusy(item.id); setError(''); setSuccess('');
+    try { await send('/api/admin/catalogue/media/' + item.id, 'DELETE'); setSuccess('Image removed.'); await load(); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : 'Image removal failed.'); } finally { setBusy(''); }
+  }
   async function submitPrice(variant: Variant) {
     const values = priceForms[variant.id];
     if (!values || !values.priceMinor) return;
@@ -135,6 +172,26 @@ export function CatalogueProductEditor() {
       </form>
       <p className="admin-hint">Product code and URL slug are immutable in this workspace to protect references and URLs.</p>
     </section>
+    <section className="admin-panel admin-product-list" aria-labelledby="product-media-heading">
+      <p className="eyebrow">PRODUCT ASSETS</p><h2 id="product-media-heading">Product images</h2>
+      <div className="admin-product-form">
+        <label>Upload image (JPEG, PNG, WebP or AVIF · max 10 MB)<input type="file" accept="image/jpeg,image/png,image/webp,image/avif" onChange={(event) => setMediaFile(event.target.files?.[0] ?? null)} /></label>
+        <button className="admin-primary-button" type="button" disabled={!mediaFile || busy !== ""} onClick={() => void uploadMedia()}>{busy === "media-upload" ? "Uploading…" : "Upload image"}</button>
+      </div>
+      {media.length === 0 ? <p>No product images have been uploaded yet.</p> : <div className="admin-media-grid">
+        {media.map((item) => <article key={item.id} className="admin-panel">
+          {item.previewUrl ? <img src={item.previewUrl} alt={mediaAltDrafts[item.id] ?? item.altText} loading="lazy" style={{ width: "100%", aspectRatio: "1 / 1", objectFit: "contain", background: "#f7f5f1", borderRadius: "0.5rem" }} /> : <p role="status">Preview unavailable · {item.uploadStatus}</p>}
+          <p className="admin-hint">{item.contentType} · {Math.round(item.byteSize / 1024)} KB · {item.visibility}</p>
+          <label>Accessible alt text<input maxLength={300} minLength={3} value={mediaAltDrafts[item.id] ?? item.altText} onChange={(event) => setMediaAltDrafts((state) => ({ ...state, [item.id]: event.target.value }))} /></label>
+          <div className="admin-form-row">
+            <button className="admin-secondary-button" type="button" disabled={busy !== "" || (mediaAltDrafts[item.id] ?? item.altText) === item.altText} onClick={() => void saveMedia(item)}>Save alt text</button>
+            <button className="admin-secondary-button" type="button" disabled={busy !== ""} onClick={() => void removeMedia(item)}>Remove</button>
+          </div>
+        </article>)}
+      </div>}
+      <p className="admin-hint">Only verified public uploads receive preview URLs. Removing an image is audited and the storage cleanup worker retries failures.</p>
+    </section>
+
     <section className="admin-panel admin-product-list">
       <p className="eyebrow">VARIANT MASTER</p><h2>Variants and pricing</h2>
       {variants.length === 0 ? <p>No variants are associated with this product.</p> : variants.map((variant) => (
