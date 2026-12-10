@@ -104,10 +104,11 @@ export function PosSessionAdminClient() {
     const amount = minorFromRupees(closingCounts[item.id] ?? '');
     if (amount === null) { setError('Enter a valid counted cash amount.'); return; }
     setBusy(item.id); setError(''); setMessage('');
+    const varianceReason = varianceReasons[item.id]?.trim();
     try {
       const response = await fetch('/api/admin/pos/sessions/' + item.id + '/close', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ storeId, countedCashMinor: amount, ...(varianceReasons[item.id]?.trim() ? { varianceReason: varianceReasons[item.id].trim() } : {}) }),
+        body: JSON.stringify({ storeId, countedCashMinor: amount, ...(varianceReason ? { varianceReason } : {}) }),
       });
       const payload = await response.json() as Envelope<{ status: string }>;
       if (!response.ok) throw new Error(payload.error?.message ?? 'POS session could not be closed.');
