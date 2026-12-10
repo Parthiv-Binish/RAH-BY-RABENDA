@@ -1,0 +1,267 @@
+'use client';
+
+import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
+
+type Envelope<T> = { data?: T; error?: { code?: string; message?: string } };
+type Product = { id: string; productCode: string; name: string; slug: string; status: string };
+type Variant = { id: string; sku: string; barcode?: string | null; variantName?: string | null; weightGrams?: number | null; currentPrice?: { priceMinor: string; compareAtMinor?: string | null } | null };
+type Attribute = { id: string; code: string; label: string; dataType: string; appliesTo: string; required: boolean; filterable: boolean; variantDefining: boolean };
+type ImportPreview = { jobId: string; status: string; totalProducts: number; validProducts: number; invalidProducts: number; products: Array<{ productCode: string; firstCsvRow: number; errors: string[] }> };
+type Media = { id: string; altText: string; contentType: string; byteSize: number; uploadStatus: string; sortOrder: number };
+
+async function api<T>(path: string, init?: RequestInit): Promise<{ response: Response; payload: Envelope<T> }> {
+  const response = await fetch('/api/admin/catalogue/' + path, { cache: 'no-store', ...init });
+  const payload = await response.json() as Envelope<T>;
+  return { response, payload };
+}
+
+export function CatalogueToolsClient() {
+  const [products, setProducts] = useState<Product[]>([]);
+  const [selectedId, setSelectedId] = useState('');
+  const [selected, setSelected] = useState<Product | null>(null);
+  const [variants, setVariants] = useState<Variant[]>([]);
+  const [attributes, setAttributes] = useState<Attribute[]>([]);
+  const [media, setMedia] = useState<Media[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [description, setDescription] = useState('');
+  const [seoTitle, setSeoTitle] = useState('');
+  const [seoDescription, setSeoDescription] = useState('');
+  const [sourceStrategy, setSourceStrategy] = useState('SUPPLIER_PURCHASE');
+  const [attributeCode, setAttributeCode] = useState('');
+  const [attributeLabel, setAttributeLabel] = useState('');
+  const [attributeType, setAttributeType] = useState('TEXT');
+  const [attributeTarget, setAttributeTarget] = useState('PRODUCT');
+  const [attributeRequired, setAttributeRequired] = useState(false);
+  const [attributeFilterable, setAttributeFilterable] = useState(false);
+  const [csvFile, setCsvFile] = useState<File | null>(null);
+  const [preview, setPreview] = useState<ImportPreview | null>(null);
+  const [importJobs, setImportJobs] = useState<Array<{ id: string; fileName: string; status: string; totalProducts: number; validProducts: number; invalidProducts: number; createdAt: string }>>([]);
+
+  async function loadProducts() {
+    const { response, payload } = await api<Product[]>('products?page=1&pageSize=100');
+    if (!response.ok) throw new Error(payload.error?.message ?? 'Could not load products');
+    const rows = payload.data ?? [];
+    setProducts(rows);
+    if (!selectedId && rows[0]) setSelectedId(rows[0].id);
+  }
+
+  async function loadSelected(id: string) {
+    if (!id) return;
+    const product = products.find((item) => item.id === id) ?? null;
+    setSelected(product);
+    const [variantResult, mediaResult] = await Promise.all([
+      api<Variant[]>(`products/${id}/variants`),
+      api<Media[]>(`products/${id}/media`),
+    ]);
+    if (variantResult.response.ok) setVariants(variantResult.payload.data ?? []);
+    else setVariants([]);
+    if (mediaResult.response.ok) setMedia(mediaResult.payload.data ?? []);
+    else setMedia([]);
+  }
+
+  async function loadReferenceData() {
+    const [attributeResult, jobsResult] = await Promise.all([
+      api<Attribute[]>('attributes'),
+      api<typeof import('./catalogue-tools-client').never>('imports'),
+    ]);
+    if (attributeResult.response.ok) setAttributes(attributeResult.payload.data ?? []);
+    if (jobsResult.response.ok) setImportJobs((jobsResult.payload.data ?? []) as typeof importJobs);
+  }
+
+  useEffect(() => {
+    void (async () => {
+      try { await loadProducts(); await loadReferenceData(); }
+      catch (cause) { setError(cause instanceof Error ? cause.message : 'Admin catalogue could not be loaded'); }
+    })();
+  }, []);
+  useEffect(() => { if (selectedId) void loadSelected(selectedId); }, [selectedId, products]);
+
+  async function saveProduct(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selected) return;
+    setBusy(true); setError(''); setNotice('');
+    try {
+      const { response, payload } = await api<Product>(`products/${selected.id}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ description, seoTitle, seoDescription, sourceStrategy }),
+      });
+      if (!response.ok) throw new Error(payload.error?.message ?? 'Product update failed');
+      setNotice('Product metadata saved. Changes to a live product return it to review.');
+      await loadProducts();
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Product update failed'); }
+    finally { setBusy(false); }
+  }
+
+  async function saveVariant(variant: Variant, form: HTMLFormElement) {
+    const data = new FormData(form);
+    setBusy(true); setError(''); setNotice('');
+    try {
+      const { response, payload } = await api<Variant>(`products/${selectedId}/variants/${variant.id}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          barcode: String(data.get('barcode') || '') || null,
+          variantName: String(data.get('variantName') || '') || null,
+          weightGrams: Number(data.get('weightGrams')) || null,
+        }),
+      });
+      if (!response.ok) throw new Error(payload.error?.message ?? 'Variant update failed');
+      const price = await api('products/' + selectedId + '/variants/' + variant.id + '/price', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ priceMinor: Number(data.get('priceMinor')), compareAtMinor: data.get('compareAtMinor') ? Number(data.get('compareAtMinor')) : null }),
+      });
+      if (!price.response.ok) throw new Error(price.payload.error?.message ?? 'Variant saved, but price submission failed');
+      setNotice('Variant details saved. The price change is pending independent approval.');
+      await loadSelected(selectedId);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Variant update failed'); }
+    finally { setBusy(false); }
+  }
+
+  async function createAttribute(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true); setError(''); setNotice('');
+    try {
+      const { response, payload } = await api<Attribute>('attributes', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: attributeCode.trim().toUpperCase(), label: attributeLabel.trim(), dataType: attributeType, appliesTo: attributeTarget, required: attributeRequired, filterable: attributeFilterable, variantDefining: false, values: [] }),
+      });
+      if (!response.ok) throw new Error(payload.error?.message ?? 'Attribute creation failed');
+      setAttributeCode(''); setAttributeLabel(''); setNotice('Attribute definition created and audited.');
+      await loadReferenceData();
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Attribute creation failed'); }
+    finally { setBusy(false); }
+  }
+
+  async function previewCsv() {
+    if (!csvFile) return;
+    setBusy(true); setError(''); setNotice(''); setPreview(null);
+    try {
+      const csv = await csvFile.text();
+      const { response, payload } = await api<ImportPreview>('imports/preview', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fileName: csvFile.name, csv }),
+      });
+      if (!response.ok || !payload.data) throw new Error(payload.error?.message ?? 'CSV preview failed');
+      setPreview(payload.data); setNotice('Import validation saved. Review every row before committing.');
+      await loadReferenceData();
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'CSV preview failed'); }
+    finally { setBusy(false); }
+  }
+
+  async function commitImport() {
+    if (!preview?.jobId || preview.invalidProducts > 0) return;
+    if (!window.confirm(`Commit ${preview.validProducts} validated products? This creates drafts and does not publish them.`)) return;
+    setBusy(true); setError(''); setNotice('');
+    try {
+      const { response, payload } = await api(`imports/${preview.jobId}/commit`, { method: 'POST' });
+      if (!response.ok) throw new Error(payload.error?.message ?? 'Import commit failed');
+      setNotice('Import committed as drafts. Price approval and publishing remain separate maker-checker steps.');
+      setPreview(null); setCsvFile(null);
+      await loadProducts(); await loadReferenceData();
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Import commit failed'); }
+    finally { setBusy(false); }
+  }
+
+  async function uploadMedia(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (!file || !selectedId) return;
+    setBusy(true); setError(''); setNotice('');
+    try {
+      if (!['image/jpeg','image/png','image/webp','image/avif'].includes(file.type) || file.size > 10 * 1024 * 1024) {
+        throw new Error('Choose a JPEG, PNG, WebP or AVIF image up to 10 MiB.');
+      }
+      const intent = await api<{ mediaId: string; uploadUrl: string; method: 'PUT'; headers: Record<string,string> }>(`products/${selectedId}/media/upload-intents`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ contentType: file.type, byteSize: file.size, altText: file.name.replace(/\.[^.]+$/, '').slice(0, 300) || 'Product image', sortOrder: media.length }),
+      });
+      if (!intent.response.ok || !intent.payload.data) throw new Error(intent.payload.error?.message ?? 'Could not start image upload');
+      const uploaded = await fetch(intent.payload.data.uploadUrl, { method: 'PUT', headers: intent.payload.data.headers, body: file });
+      if (!uploaded.ok) throw new Error('Image transfer failed. The pending upload can be retried after refreshing.');
+      const complete = await api(`media/${intent.payload.data.mediaId}/complete`, { method: 'POST' });
+      if (!complete.response.ok) throw new Error(complete.payload.error?.message ?? 'Uploaded image did not pass server verification');
+      setNotice('Image uploaded, inspected and published to product media.');
+      await loadSelected(selectedId);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Image upload failed'); }
+    finally { setBusy(false); event.target.value = ''; }
+  }
+
+  return <section className="admin-panel admin-product-list" aria-labelledby="catalogue-tools-heading">
+    <div className="admin-list-heading"><div><p className="eyebrow">CATALOGUE AUTHORING</p><h2 id="catalogue-tools-heading">Product editor & catalogue tools</h2></div></div>
+    {error && <p className="admin-error" role="alert">{error}</p>}
+    {notice && <p className="admin-success" role="status">{notice}</p>}
+    <div className="admin-product-form">
+      <label>Product to edit
+        <select value={selectedId} onChange={(event) => setSelectedId(event.target.value)}>
+          <option value="">Select a product</option>
+          {products.map((product) => <option key={product.id} value={product.id}>{product.productCode} · {product.name} ({product.status})</option>)}
+        </select>
+      </label>
+    </div>
+    {selected && <>
+      <form className="admin-product-form" onSubmit={saveProduct}>
+        <h3>Product details · {selected.productCode}</h3>
+        <label>Description<textarea rows={3} maxLength={12000} value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Product description" /></label>
+        <div className="admin-form-row">
+          <label>SEO title<input maxLength={240} value={seoTitle} onChange={(event) => setSeoTitle(event.target.value)} /></label>
+          <label>Supply strategy<select value={sourceStrategy} onChange={(event) => setSourceStrategy(event.target.value)}><option value="SUPPLIER_PURCHASE">Supplier purchase</option><option value="OWN_PRODUCTION">Own production</option><option value="MIXED">Mixed</option></select></label>
+        </div>
+        <label>SEO description<textarea rows={2} maxLength={500} value={seoDescription} onChange={(event) => setSeoDescription(event.target.value)} /></label>
+        <button className="admin-primary-button" disabled={busy}>Save product metadata</button>
+      </form>
+      <h3>Variants & pricing</h3>
+      {variants.length === 0 ? <p>No variants found for this product.</p> : variants.map((variant) => <form className="admin-product-form" key={variant.id} onSubmit={(event) => { event.preventDefault(); void saveVariant(variant, event.currentTarget); }}>
+        <strong>{variant.sku} <small>SKU is immutable</small></strong>
+        <div className="admin-form-row">
+          <label>Variant name<input name="variantName" defaultValue={variant.variantName ?? ''} maxLength={120} /></label>
+          <label>Barcode<input name="barcode" defaultValue={variant.barcode ?? ''} minLength={4} maxLength={64} /></label>
+          <label>Weight (g)<input name="weightGrams" type="number" min="1" max="50000" defaultValue={variant.weightGrams ?? ''} /></label>
+        </div>
+        <div className="admin-form-row">
+          <label>New price (paise)<input name="priceMinor" type="number" min="1" step="1" defaultValue={variant.currentPrice?.priceMinor ?? ''} required /></label>
+          <label>Compare-at (paise)<input name="compareAtMinor" type="number" min="1" step="1" defaultValue={variant.currentPrice?.compareAtMinor ?? ''} /></label>
+        </div>
+        <button className="admin-secondary-button" disabled={busy}>Save variant & submit price for approval</button>
+      </form>)}
+      <h3>Product media</h3>
+      <label>Upload product image (JPEG, PNG, WebP or AVIF; max 10 MiB)
+        <input type="file" accept="image/jpeg,image/png,image/webp,image/avif" onChange={(event) => void uploadMedia(event)} disabled={busy} />
+      </label>
+      {media.length ? <ul>{media.map((item) => <li key={item.id}>{item.altText} · {item.uploadStatus} · {Math.round(item.byteSize / 1024)} KiB</li>)}</ul> : <p>No product images uploaded yet.</p>}
+      <p className="admin-hint">Uploads use short-lived signed URLs. The API verifies object type and byte size before making media public; every step is audited.</p>
+    </>}
+    <div className="admin-grid">
+      <section>
+        <h3>Product attributes</h3>
+        {attributes.length ? <ul>{attributes.map((item) => <li key={item.id}>{item.label} · {item.code} · {item.dataType} · {item.appliesTo}{item.required ? ' · required' : ''}</li>)}</ul> : <p>No active attribute definitions.</p>}
+        <form className="admin-product-form" onSubmit={createAttribute}>
+          <label>Attribute code<input required minLength={2} maxLength={64} value={attributeCode} onChange={(event) => setAttributeCode(event.target.value)} placeholder="FABRIC_TYPE" /></label>
+          <label>Label<input required minLength={2} maxLength={120} value={attributeLabel} onChange={(event) => setAttributeLabel(event.target.value)} placeholder="Fabric type" /></label>
+          <div className="admin-form-row">
+            <label>Value type<select value={attributeType} onChange={(event) => setAttributeType(event.target.value)}><option>TEXT</option><option>NUMBER</option><option>BOOLEAN</option><option>DATE</option><option>ENUM</option></select></label>
+            <label>Applies to<select value={attributeTarget} onChange={(event) => setAttributeTarget(event.target.value)}><option>PRODUCT</option><option>VARIANT</option></select></label>
+          </div>
+          <label><input type="checkbox" checked={attributeRequired} onChange={(event) => setAttributeRequired(event.target.checked)} /> Required</label>
+          <label><input type="checkbox" checked={attributeFilterable} onChange={(event) => setAttributeFilterable(event.target.checked)} /> Filterable</label>
+          <button className="admin-secondary-button" disabled={busy}>Create attribute definition</button>
+        </form>
+        <p className="admin-hint">ENUM definitions require option values; add those through the API until the enum option editor is available.</p>
+      </section>
+      <section>
+        <h3>CSV bulk import</h3>
+        <p>Upload a CSV using the catalogue import template. Preview validates the complete file and stores row-level errors before any products are created.</p>
+        <label>CSV file<input type="file" accept=".csv,text/csv" onChange={(event) => { setCsvFile(event.target.files?.[0] ?? null); setPreview(null); }} /></label>
+        <button className="admin-primary-button" type="button" disabled={!csvFile || busy} onClick={() => void previewCsv()}>Validate & preview CSV</button>
+        {preview && <div>
+          <p><strong>{preview.totalProducts} products</strong> · {preview.validProducts} valid · {preview.invalidProducts} invalid · {preview.status}</p>
+          <div className="admin-table-wrap"><table><thead><tr><th>CSV row</th><th>Product code</th><th>Validation</th></tr></thead><tbody>
+            {preview.products.map((item) => <tr key={item.firstCsvRow}><td>{item.firstCsvRow}</td><td>{item.productCode}</td><td>{item.errors.length ? item.errors.join('; ') : 'Valid'}</td></tr>)}
+          </tbody></table></div>
+          <button className="admin-primary-button" type="button" disabled={busy || preview.invalidProducts > 0 || preview.validProducts === 0} onClick={() => void commitImport()}>Commit validated products as drafts</button>
+        </div>}
+        <h4>Recent import jobs</h4>
+        {importJobs.length ? <ul>{importJobs.map((job) => <li key={job.id}>{job.fileName} · {job.status} · {job.validProducts}/{job.totalProducts} valid</li>)}</ul> : <p>No import jobs yet.</p>}
+      </section>
+    </div>
+  </section>;
+}
