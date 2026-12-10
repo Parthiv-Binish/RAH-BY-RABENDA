@@ -1,7 +1,7 @@
 # CI validation status
 
 **Latest verified main commit:** `7b2d18ba2fb793dbdea7267aee607c7ca0699963`.  
-**Result:** <badge>PASS</badge> Full PostgreSQL-backed GitHub Actions workflow `48522651061` completed successfully on 2026-12-10.
+**Result:** PASS — full PostgreSQL-backed GitHub Actions workflow `48522651061` completed successfully on 2026-12-10.
 
 [View latest main CI run](https://github.com/Parthiv-Binish/RAH-BY-RABENDA/actions/runs/48522651061)
 
