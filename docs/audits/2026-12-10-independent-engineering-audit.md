@@ -12,7 +12,7 @@ This is a repository-level static review plus verification of GitHub Actions and
 
 ## CI and build verification
 
-The latest successful full GitHub Actions run inspected for main was run 48498863380 on commit 619e9117 (a later README-only main commit 60fa21b5 had not yet triggered CI):
+The latest successful full GitHub Actions run inspected for main was run 48499670009 on commit f75de1526c9c52aad1734cf563f46cb97f30c429:
 - Conclusion: SUCCESS
 - Install dependencies: success
 - Apply database migrations: success
@@ -22,7 +22,7 @@ The latest successful full GitHub Actions run inspected for main was run 4849886
 - Tests: success
 - Production build: success
 
-Run: https://github.com/Parthiv-Binish/RAH-BY-RABENDA/actions/runs/48498863380
+Run: https://github.com/Parthiv-Binish/RAH-BY-RABENDA/actions/runs/48499670009
 
 A separate run on branch build/phase-65-inventory-visibility (run 48414644495) failed. It is not the latest main run and must not be reported as a current main-branch CI failure. Its job logs were not used to infer a defect in main.
 
@@ -32,7 +32,8 @@ CI uses PostgreSQL 17 service, frozen pnpm lockfile, migrations and seeds before
 ### Production verification update — 10 December 2026
 - Neon production project: read-only verification found 28 applied migrations, 15 applied seed batches, 107 public application tables, 13 roles, 58 permissions and 4 departments.
 - The warehouse manager has distinct `inventory.count.create`, `inventory.count.submit` and `inventory.count.approve` grants. A follow-up authorization PR (#80) added regression tests preventing `inventory.read` alone from creating or submitting counts.
-- The production Vercel deployment `dpl_DHisx9AvGiF2wgGyx8EGUTPTS4jk` reached READY after running migrations and seeds. No public HTTP smoke test or production API runtime test has been verified.
+- The production Vercel deployment `dpl_DHisx9AvGiF2wgGyx8EGUTPTS4jk` reached READY after running migrations and seeds. The connected Vercel project has no configured API origin, and no public HTTP smoke test or production API runtime test has been verified.
+- The Neon `rah_app_runtime` role has read/write access to `public`, no membership in `neondb_owner`, and no usage on `app_private`; the direct owner connection is reserved for migrations/seeds. Neon Auth's default email/password sign-up and localhost access were disabled pending an approved identity-provider integration.
 - The connected Render workspace has no RAH API/worker services. Its blueprint plan is blocked by missing payment information. Production Redis, OIDC, media-storage and API-origin settings remain outstanding.
 - The Neon project is on a low-retention configuration (6-hour history retention); production backup/restore objectives and a restore drill remain unapproved/unverified.
 
@@ -54,14 +55,13 @@ CI uses PostgreSQL 17 service, frozen pnpm lockfile, migrations and seeds before
 - Recommended fix: Coordinate a shared, Redis-backed rate-limit policy with the lead. Apply stricter limits to login/session-adjacent flows, privacy request creation and checkout; do not drop verified provider retries.
 - Verification: Load-test limits across multiple API instances and verify 429 responses and Retry-After.
 
-### AUD-03 — High-severity dependency advisories are present in the locked dependency graph
-- Severity: High (known vulnerable API dependencies)
-- Files: apps/api/package.json, pnpm-lock.yaml, .github/workflows/ci.yml
-- Evidence: The original dependency audit in GitHub Actions run 48493269448 reported 11 advisories: 7 high, 3 moderate and 1 low. The high findings included Fastify `5.4.0` and Zod `4.0.5`. Fastify advisories covered content-type/header validation, request-body replacement during async validation and malformed-URL not-found handler authentication bypass. See GHSA-jx2c-rxcm-jvmq, GHSA-247c-9743-5963, GHSA-667r-xxjv-c9mm, GHSA-p68q-wchp-6fh7, GHSA-hwr6-493r-vm6h, GHSA-9q9j-q6p8-xq58 and GHSA-mrhx-c7xc-m3w5.
-- Impact: API request parsing/validation and routing behavior may be exposed to known security defects. Do not release the current locked API dependency versions until the advisories are resolved and regression-tested.
-- Remediation in PR #89: Fastify is pinned to `5.12.2`, Zod to `4.6.6`, and the workspace lockfile was regenerated. The PR adds `pnpm audit --prod --audit-level=high` to CI and weekly npm Dependabot updates. Do not mark this finding closed until the updated full CI and dependency-audit run succeeds.
-- Verification: Original audit run: https://github.com/Parthiv-Binish/RAH-BY-RABENDA/actions/runs/48493269448. Updated verification is running in PR #89; capture its final CI run and inspect remaining moderate/low advisories before closing the finding. Do not suppress findings with an allowlist.
-
+### AUD-03 — Dependency advisories remediated; residual lower-severity advisories remain
+- Initial severity: High; current status: High/Critical findings remediated, moderate/low review outstanding.
+- Files: apps/api/package.json, pnpm-lock.yaml, .github/workflows/ci.yml, .github/dependabot.yml
+- Initial evidence: GitHub Actions run 48493269448 reported 11 advisories: 7 high, 3 moderate and 1 low. High findings included Fastify `5.4.0` and Zod `4.0.5`.
+- Remediation: Main commit `f75de1526c9c52aad1734cf563f46cb97f30c429` pins Fastify to `5.12.2`, Zod to `4.6.6`, updates the workspace lockfile, narrows Fastify's unknown error-handler value safely, adds a full-graph `pnpm audit --audit-level=high` gate, and configures weekly grouped Dependabot updates.
+- Verification: Main CI run 48499670009 completed successfully, including migrations, seeds, idempotency/concurrency checks, lint, typecheck, 124 tests, full dependency audit and production build. The audit reported 2 residual advisories: 1 moderate and 1 low; no high-severity advisory blocked the run.
+- Remaining action: Inspect the exact moderate/low advisories and decide whether to upgrade or document a time-bounded acceptance. Do not describe the dependency graph as vulnerability-free.
 ### AUD-04 — Authentication integration tests do not exercise a complete signed-token lifecycle
 - Severity: Medium (coverage gap)
 - Files: apps/api/src/modules/access/guards.test.ts, apps/api/src/modules/identity/oidc.ts, apps/storefront/src/lib/auth.ts, apps/storefront/src/app/api/auth/callback/route.ts
@@ -91,15 +91,15 @@ CI uses PostgreSQL 17 service, frozen pnpm lockfile, migrations and seeds before
 ## Not verified / blockers
 
 1. Original audit run 48493269448 identified 7 high, 3 moderate and 1 low advisory. PR #89 updates Fastify/Zod and the lockfile and adds a high-severity audit gate; final CI and residual moderate/low review remain pending.
-2. No live Neon production branch, deployment environment variables, OIDC tenant, S3 bucket, Redis service or production domain was inspected.
+2. Neon production schema, migration/seed ledgers, Vercel environment-variable metadata and Neon Auth settings were inspected. No external OIDC tenant/client credentials or production S3 bucket is configured; Render has no RAH API/worker/Redis service, and its blueprint plan is blocked by missing payment information. No custom production domain or public HTTP smoke test is verified.
 3. No authenticated browser session or production-like UI was available for end-to-end, accessibility, performance or penetration testing.
-4. Dependency advisory status is pending PR #89's updated CI audit and review of any remaining moderate/low findings; no clean bill of health is claimed.
+4. Dependency remediation is merged in main and the full high-severity audit gate passes. One moderate and one low advisory remain to be reviewed; no clean bill of health is claimed.
 5. No production load test, backup/restore test, disaster-recovery test or live migration rollback test was performed.
-6. No application architecture changes were made. This branch now contains the audit report, dependency-audit CI job and Dependabot configuration. Dependency remediation is still open; rate limiting, expanded OIDC lifecycle tests and runtime/browser checks also remain deferred to coordinated implementation or deployment verification.
+6. Main now contains the dependency remediation, full audit gate, Dependabot configuration, Neon migration/seed configuration isolation and the audit report. Rate limiting, expanded OIDC lifecycle tests and runtime/browser checks remain outstanding.
 
 ## Recommended priority
 
-1. Upgrade Fastify and Zod to patched compatible versions, regenerate the pnpm lockfile, and rerun audit and full CI.
+1. Review and remediate the remaining moderate and low dependency advisories.
 2. Add shared request throttling with special handling for payment webhooks.
 3. Add OIDC/session integration tests with generated keys and replay/refresh cases.
 4. Verify storefront security headers and run automated/manual accessibility checks against a preview deployment.
