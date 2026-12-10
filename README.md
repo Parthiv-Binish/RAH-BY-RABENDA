@@ -135,7 +135,7 @@ The API readiness endpoint remains HTTP 503 until PostgreSQL and Redis/queue che
 
 - Render staging resources are defined in `render.yaml`; syncing can create billable services and must be reviewed before syncing.
 - Vercel storefront configuration is in `apps/storefront/vercel.json`; set project Root Directory to `apps/storefront`.
-- Configure `DATABASE_URL` (pooled) and `DATABASE_URL_UNPOOLED` (direct) from the same Neon production branch in the API secret manager. Set `DATABASE_SSL=true`.
+- Configure the pooled `DATABASE_URL` for API runtime. Keep `DATABASE_URL_UNPOOLED` in the migration job only; the VPS Compose file deliberately does not pass the direct migration credential to the long-running API. Set `DATABASE_SSL=true`.
 - Configure production OIDC, Redis/queue and provider secrets through protected environment settings, never Git.
 - A Vercel production project/deployment exists, but no VPS has been provisioned and no VPS domain/DNS has been configured.
 
