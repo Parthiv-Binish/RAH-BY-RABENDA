@@ -15,6 +15,7 @@ export default function AdminHomePage() {
       <nav aria-label="Staff workspace">
         <span>Overview</span>
         <Link href="/admin/catalogue">Catalogue</Link>
+        <Link href="/admin/crm">CRM</Link>
         <Link href="/admin/operations">Operations</Link>
         <Link href="/admin/finance">Finance</Link>
         <Link href="/admin/audit">Audit</Link>
