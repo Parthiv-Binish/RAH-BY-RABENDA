@@ -39,7 +39,7 @@ describe('inventory operations request validation', () => {
 
   it('rejects transfers to the same warehouse and empty item lists', () => {
     expect(transferSchema.safeParse({
-      idempotencyKey: 'transfer-request-000001', idempotencyKey: 'transfer-request-000001', sourceWarehouseId: warehouseA, destinationWarehouseId: warehouseA,
+      idempotencyKey: 'transfer-request-000001', sourceWarehouseId: warehouseA, destinationWarehouseId: warehouseA,
       reason: 'Rebalance', items: [{ variantId: variantA, quantity: 2 }],
     }).success).toBe(false);
     expect(transferSchema.safeParse({
