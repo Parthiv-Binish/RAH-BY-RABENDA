@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 
 type Envelope<T> = { data?: T; error?: { message?: string } };
 type Supplier = { id: string; supplierCode: string; legalName: string };
@@ -41,6 +41,8 @@ export function ProcurementAdminClient() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const purchaseOrderKey = useRef<string | null>(null);
+  const goodsReceiptKey = useRef<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true); setError('');
@@ -78,10 +80,12 @@ export function ProcurementAdminClient() {
       if (items.some((line) => !line.variantId || !Number.isSafeInteger(line.quantity) || line.quantity < 1 || !Number.isSafeInteger(line.unitCostMinor) || line.unitCostMinor < 0 || !Number.isSafeInteger(line.taxMinor) || line.taxMinor < 0)) {
         throw new Error('Complete each SKU, quantity, unit cost and tax using whole minor-unit amounts.');
       }
+      purchaseOrderKey.current ??= `po-${crypto.randomUUID()}`;
       const result = await api<{ poNumber: string; status: string }>('purchase-orders', {
         method: 'POST',
-        body: JSON.stringify({ idempotencyKey: `po-${crypto.randomUUID()}`, supplierId, warehouseId, ...(expectedAt ? { expectedAt: new Date(expectedAt).toISOString() } : {}), items }),
+        body: JSON.stringify({ idempotencyKey: purchaseOrderKey.current, supplierId, warehouseId, ...(expectedAt ? { expectedAt: new Date(expectedAt).toISOString() } : {}), items }),
       });
+      purchaseOrderKey.current = null;
       setNotice(`Purchase order ${result.poNumber} submitted for maker-checker approval.`);
       setLines([{ variantId: '', quantity: '1', unitCostMinor: '0', taxMinor: '0' }]); setExpectedAt('');
       await load();
@@ -117,9 +121,11 @@ export function ProcurementAdminClient() {
       if (!items.some((item) => item.receivedQuantity > 0) || items.some((item) => !Number.isInteger(item.receivedQuantity) || item.receivedQuantity < 0 || item.receivedQuantity > (selected.items.find((line) => line.variantId === item.variantId)?.outstandingQuantity ?? 0))) {
         throw new Error('Enter at least one positive receipt quantity without exceeding outstanding quantities.');
       }
+      goodsReceiptKey.current ??= `gr-${crypto.randomUUID()}`;
       const result = await api<{ receiptNumber: string }>(`purchase-orders/${selected.id}/receipts`, {
-        method: 'POST', body: JSON.stringify({ idempotencyKey: `gr-${crypto.randomUUID()}`, items }),
+        method: 'POST', body: JSON.stringify({ idempotencyKey: goodsReceiptKey.current, items }),
       });
+      goodsReceiptKey.current = null;
       setNotice(`Goods receipt ${result.receiptNumber} recorded. It is pending independent quality inspection.`);
       await load(); await openOrder(selected.id);
     } catch (cause) { setError((cause as Error).message); }
