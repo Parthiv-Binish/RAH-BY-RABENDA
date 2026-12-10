@@ -2,7 +2,7 @@ name: rah-by-rabenda
 
 services:
   openwa:
-    image: ${OPENWA_IMAGE:-ghcr.io/rmyndharis/openwa:latest}
+    image: ${OPENWA_IMAGE:-ghcr.io/rmyndharis/openwa:0.36.0}
     init: true
     environment:
       NODE_ENV: production
