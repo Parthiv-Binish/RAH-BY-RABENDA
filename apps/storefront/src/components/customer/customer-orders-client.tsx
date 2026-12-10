@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import './customer.css';
+import { remainingReturnQuantity } from '@/lib/return-quantities';
 
 type Order = { id: string; orderNumber: string; orderStatus: string; paymentStatus: string; grandTotalMinor: string; currency: string; createdAt: string; shipmentStatus?: string | null; trackingNumber?: string | null };
 type Detail = Order & { subtotalMinor: string; taxMinor: string; shippingMinor: string; shippingTaxMinor: string; items: Array<{ id: string; sku: string; productName: string; quantity: number; unitPriceMinor: string; lineTotalMinor: string; variantSnapshot: Record<string, unknown> }>; cancellation?: { status: string; reasonCode: string } | null; timeline: Array<{ type: string; fromStatus: string | null; toStatus: string | null; createdAt: string }>; addresses: Array<{ kind: string; address: Record<string, unknown> }>; returns: Array<{ returnNumber: string; status: string; reasonCode: string; items: Array<{ orderItemId: string; quantity: number }> }> };
@@ -46,11 +47,9 @@ export function CustomerOrdersClient() {
     try {
       const detail = await api<Detail>(`orders/${id}`);
       setSelected(detail);
-      const returned = new Map<string, number>();
-      for (const request of detail.returns.filter(item => !['REJECTED', 'CANCELLED'].includes(item.status))) {
-        for (const item of request.items ?? []) returned.set(item.orderItemId, (returned.get(item.orderItemId) ?? 0) + item.quantity);
-      }
-      setReturnQuantities(Object.fromEntries(detail.items.map(item => [item.id, Math.max(0, item.quantity - (returned.get(item.id) ?? 0)) > 0 ? 1 : 0])));
+      setReturnQuantities(Object.fromEntries(detail.items.map(item => [
+        item.id, remainingReturnQuantity(item.id, item.quantity, detail.returns) > 0 ? 1 : 0,
+      ])));
     }
     catch (cause) { setError((cause as Error).message); }
   }
@@ -101,10 +100,7 @@ export function CustomerOrdersClient() {
       {selected.orderStatus === 'DELIVERED' && ['CAPTURED','PARTIALLY_REFUNDED'].includes(selected.paymentStatus) && <div>
         <h3>Request a return</h3>
         {selected.items.map(item => {
-          const returned = selected.returns.filter(request => !['REJECTED', 'CANCELLED'].includes(request.status))
-            .flatMap(request => request.items ?? []).filter(returnItem => returnItem.orderItemId === item.id)
-            .reduce((sum, returnItem) => sum + returnItem.quantity, 0);
-          const remaining = Math.max(0, item.quantity - returned);
+          const remaining = remainingReturnQuantity(item.id, item.quantity, selected.returns);
           return <label key={item.id}>{item.productName} · {item.sku} — {remaining} remaining
             <input type="number" min={0} max={remaining} step={1} value={returnQuantities[item.id] ?? 0}
               onChange={event => setReturnQuantities(state => ({ ...state, [item.id]: Math.min(remaining, Math.max(0, Number(event.target.value) || 0)) }))} disabled={remaining === 0} />
