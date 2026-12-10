@@ -85,6 +85,13 @@ export const categoryCreateSchema = z.strictObject({
   description: z.string().trim().max(2000).nullable().optional(),
   sortOrder: z.number().int().min(0).max(100000).default(0),
 });
-export const categoryUpdateSchema = categoryCreateSchema.partial().extend({
+export const categoryUpdateSchema = z.strictObject({
+  code: z.string().trim().min(2).max(64).regex(/^[A-Z0-9_-]+$/).optional(),
+  name: z.string().trim().min(2).max(120).optional(),
+  slug: z.string().trim().min(2).max(160).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).optional(),
+  parentId: z.string().uuid().nullable().optional(),
+  departmentId: z.string().uuid().nullable().optional(),
+  description: z.string().trim().max(2000).nullable().optional(),
+  sortOrder: z.number().int().min(0).max(100000).optional(),
   active: z.boolean().optional(),
 }).refine((value) => Object.keys(value).length > 0, { message: 'At least one category field is required' });
