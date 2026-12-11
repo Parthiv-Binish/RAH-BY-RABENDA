@@ -1,12 +1,14 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ProductListing } from '@/components/product-listing';
+import { StoreHeader } from '@/components/storefront';
 
 type Product = { id: string; slug: string; name: string; brand: string | null; priceMinor: number | string | null; lowestPrior30DaysMinor: number | string | null; categories: { name: string; slug: string }[]; media?: { url: string | null; altText: string }[] };
 type ListingResponse = { data: Product[]; page: { limit: number; nextCursor: string | null } };
+type Category = { id: string; name: string; slug: string; departmentCode: string | null };
 const departments: Record<string, string> = { men: 'Men', women: 'Women', kids: 'Kids', lifestyle: 'Lifestyle' };
 
-async function getProducts(slug: string): Promise<ListingResponse | null> {
+async function getCategories(): Promise<Category[]> {\n  try { const response = await fetch(`${process.env.API_BASE_URL ?? 'http://localhost:4000'}/api/v1/catalogue/categories`, { next: { revalidate: 300 } }); if (!response.ok) return []; return ((await response.json()) as { data: Category[] }).data ?? []; } catch { return []; }\n}\n\nasync function getProducts(slug: string): Promise<ListingResponse | null> {
   const queryParams = departments[slug] ? { department: slug.toUpperCase() } : { category: slug };
   const params = new URLSearchParams({ ...queryParams, limit: '48' });
   try {
@@ -20,7 +22,7 @@ async function getProducts(slug: string): Promise<ListingResponse | null> {
 
 export default async function CollectionPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const result = await getProducts(slug);
+  const [result, categories] = await Promise.all([getProducts(slug), getCategories()]);
   if (result === null && !departments[slug]) notFound();
   const title = departments[slug] ?? slug.replaceAll('-', ' ');
   const queryParams = departments[slug] ? { department: slug.toUpperCase() } : { category: slug };
