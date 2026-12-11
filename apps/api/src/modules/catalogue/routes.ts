@@ -45,6 +45,11 @@ export const catalogueRoutes: FastifyPluginAsync<Options> = async (app, { databa
           COALESCE((SELECT json_agg(json_build_object('name', c.name, 'slug', c.slug))
             FROM public.product_category_map pcm JOIN public.categories c ON c.id = pcm.category_id
             WHERE pcm.product_id = p.id AND c.active = true), '[]'::json) AS categories,
+          COALESCE((SELECT json_agg(json_build_object('storageKey', pm.storage_key, 'altText', pm.alt_text)
+            ORDER BY pm.sort_order, pm.id)
+            FROM public.product_media pm
+            WHERE pm.product_id = p.id AND pm.visibility = 'PUBLIC'
+              AND pm.upload_status = 'UPLOADED' AND pm.deleted_at IS NULL), '[]'::json) AS mediaKeys,
           p.created_at AS "createdAt"
          FROM public.products p
          LEFT JOIN public.brands b ON b.id = p.brand_id
@@ -83,7 +88,16 @@ export const catalogueRoutes: FastifyPluginAsync<Options> = async (app, { databa
       const nextCursor = hasMore && last?.createdAt && last.id
         ? encodeProductCursor({ createdAt: new Date(last.createdAt).toISOString(), id: last.id })
         : null;
-      return reply.header('Cache-Control', 'public, s-maxage=30, stale-while-revalidate=120').send({ data: rows, page: { limit, nextCursor } });
+      const data = await Promise.all(rows.map(async (row) => {
+        const mediaKeys = Array.isArray(row.mediaKeys) ? row.mediaKeys as { storageKey: string; altText: string }[] : [];
+        const media = await Promise.all(mediaKeys.map(async (item) => ({
+          url: await publicMediaUrl(item.storageKey).catch(() => null),
+          altText: item.altText,
+        })));
+        const { mediaKeys: _mediaKeys, ...product } = row;
+        return { ...product, media: media.filter((item) => item.url) };
+      }));
+      return reply.header('Cache-Control', 'public, s-maxage=30, stale-while-revalidate=120').send({ data, page: { limit, nextCursor } });
     } catch (error) {
       app.log.error({ err: error }, 'Failed to read catalogue products');
       return reply.code(503).send({ error: { code: 'CATALOGUE_UNAVAILABLE', message: 'Catalogue is temporarily unavailable' } });
