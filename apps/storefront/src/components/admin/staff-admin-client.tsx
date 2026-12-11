@@ -19,7 +19,7 @@ export function StaffAdminClient() {
   const [employeeCode, setEmployeeCode] = useState('');
   const [department, setDepartment] = useState('');
   const [jobTitle, setJobTitle] = useState('');
-  const [selectedRoles, setSelectedRoles] = useState<string[]>([]);
+  const [selectedRoles, setSelectedRoles] = useState<string[]>([]);\n  const [scopeId, setScopeId] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true); setError('');
@@ -44,11 +44,11 @@ export function StaffAdminClient() {
       const response = await fetch('/api/admin/staff', { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ issuer: issuer.trim(), subject: subject.trim(), employeeCode: employeeCode.trim(),
           department: department.trim() || null, jobTitle: jobTitle.trim() || null,
-          roles: selectedRoles.map((roleId) => ({ roleId, scopeId: null })) }) });
+          roles: selectedRoles.map((roleId) => ({ roleId, scopeId: roles.find((role) => role.id === roleId)?.scopeType === 'GLOBAL' ? null : scopeId.trim() || null })) }) });
       const payload = await response.json() as Envelope<{ employeeCode: string }>;
       if (!response.ok) throw new Error(payload.error?.message ?? 'Staff account could not be created.');
       setMessage(`Staff account ${payload.data?.employeeCode ?? employeeCode} was provisioned.`);
-      setIssuer(''); setSubject(''); setEmployeeCode(''); setDepartment(''); setJobTitle(''); setSelectedRoles([]);
+      setIssuer(''); setSubject(''); setEmployeeCode(''); setDepartment(''); setJobTitle(''); setSelectedRoles([]); setScopeId('');
       await load();
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not create staff account.'); }
     finally { setBusy(false); }
