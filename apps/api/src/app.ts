@@ -38,6 +38,7 @@ import { marketingAdminRoutes } from './modules/marketing/admin-routes.js';
 import { posAdminRoutes } from './modules/pos/admin-routes.js';
 import { financeAdminRoutes } from './modules/finance/admin-routes.js';
 import { customerPhoneVerificationRoutes } from './modules/identity/phone-verification-routes.js';
+import { staffAdminRoutes } from './modules/staff/admin-routes.js';
 
 export async function buildApp(): Promise<FastifyInstance> {
   const app = Fastify({
@@ -102,6 +103,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(marketingAdminRoutes, { prefix: '/api/v1/admin/marketing', database });
   await app.register(posAdminRoutes, { prefix: '/api/v1/admin/pos', database });
   await app.register(financeAdminRoutes, { prefix: '/api/v1/admin/finance', database });
+  await app.register(staffAdminRoutes, { prefix: '/api/v1/admin/staff', database });
 
   app.get('/health/live', async () => ({ status: 'ok', service: 'rah-api', timestamp: new Date().toISOString() }));
   app.get('/health/ready', async (_request, reply) => {
