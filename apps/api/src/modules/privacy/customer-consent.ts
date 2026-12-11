@@ -4,6 +4,10 @@ import { z } from 'zod';
 import { requireIdentity } from '../identity/oidc.js';
 
 type Options = { database: Pool | null };
+
+export function isConsentPolicyVersionCurrent(requested: string, configured = process.env.CUSTOMER_CONSENT_POLICY_VERSION): boolean {
+  return Boolean(configured?.trim()) && requested === configured.trim();
+}
 const consentSchema = z.strictObject({
   purpose: z.enum(['MARKETING_EMAIL','MARKETING_SMS','MARKETING_WHATSAPP','PERSONALIZATION','ANALYTICS']),
   channel: z.enum(['EMAIL','SMS','WHATSAPP','WEB','APP']),
@@ -40,6 +44,9 @@ export const customerConsentRoutes: FastifyPluginAsync<Options> = async (app, { 
     if (!database || !request.identity) return reply.code(503).send({ error: { code: 'CONSENT_UNAVAILABLE', message: 'Consent preferences are temporarily unavailable' } });
     const parsed = consentSchema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: { code: 'VALIDATION_ERROR', message: 'Invalid consent preference' } });
+    if (!isConsentPolicyVersionCurrent(parsed.data.policyVersion)) {
+      return reply.code(409).send({ error: { code: 'CONSENT_POLICY_VERSION_UNAVAILABLE', message: 'The approved customer consent notice version is not configured or does not match. Preferences were not changed.' } });
+    }
     const user = await database.query<{ id: string }>(
       "SELECT id FROM public.app_users WHERE auth_issuer = $1 AND auth_subject = $2 AND user_type = 'CUSTOMER' AND status = 'ACTIVE' LIMIT 1",
       [request.identity.issuer, request.identity.subject],
