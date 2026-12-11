@@ -93,6 +93,7 @@ export function StaffAdminClient() {
         <fieldset><legend>Assign roles (multiple allowed)</legend>
           <div className="admin-checkbox-list">{roles.map((role) => <label key={role.id}><input type="checkbox" checked={selectedRoles.includes(role.id)} onChange={(event) => setSelectedRoles((current) => event.target.checked ? [...current, role.id] : current.filter((id) => id !== role.id))} /> <span><strong>{role.name}</strong><small>{role.code} · {role.scopeType}</small></span></label>)}</div>
         </fieldset>
+        {selectedRoles.some((id) => roles.find((role) => role.id === id)?.scopeType !== 'GLOBAL') && <label>Store / warehouse scope ID<input required value={scopeId} onChange={(event) => setScopeId(event.target.value)} placeholder="UUID of the assigned store or warehouse" /></label>}
         <button className="admin-primary-button" type="submit" disabled={busy || selectedRoles.length === 0}>{busy ? 'Saving…' : 'Create staff account'}</button>
       </form>
     </section>
