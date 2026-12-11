@@ -8,7 +8,11 @@ type ListingResponse = { data: Product[]; page: { limit: number; nextCursor: str
 type Category = { id: string; name: string; slug: string; departmentCode: string | null };
 const departments: Record<string, string> = { men: 'Men', women: 'Women', kids: 'Kids', lifestyle: 'Lifestyle' };
 
-async function getCategories(): Promise<Category[]> {\n  try { const response = await fetch(`${process.env.API_BASE_URL ?? 'http://localhost:4000'}/api/v1/catalogue/categories`, { next: { revalidate: 300 } }); if (!response.ok) return []; return ((await response.json()) as { data: Category[] }).data ?? []; } catch { return []; }\n}\n\nasync function getProducts(slug: string): Promise<ListingResponse | null> {
+async function getCategories(): Promise<Category[]> {
+  try { const response = await fetch(`${process.env.API_BASE_URL ?? 'http://localhost:4000'}/api/v1/catalogue/categories`, { next: { revalidate: 300 } }); if (!response.ok) return []; return ((await response.json()) as { data: Category[] }).data ?? []; } catch { return []; }
+}
+
+async function getProducts(slug: string): Promise<ListingResponse | null> {
   const queryParams = departments[slug] ? { department: slug.toUpperCase() } : { category: slug };
   const params = new URLSearchParams({ ...queryParams, limit: '48' });
   try {
