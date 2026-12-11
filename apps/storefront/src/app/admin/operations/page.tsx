@@ -8,7 +8,7 @@ export default function AdminOperationsPage() {
   return <main className="admin-page">
     <header className="admin-header">
       <a href="/" className="admin-wordmark">RAH <span>BY RABENDA</span></a>
-      <nav aria-label="Staff workspace"><Link href="/admin/catalogue">Catalogue</Link><span>Operations</span><Link href="/admin/privacy">Privacy cases</Link></nav>
+      <nav aria-label="Staff workspace"><Link href="/admin/catalogue">Catalogue</Link><span>Operations</span><Link href="/admin/privacy">Privacy cases</Link><Link href="/admin/staff">Staff</Link></nav>
       <form action="/api/auth/logout" method="post"><button className="admin-logout" type="submit">Sign out</button></form>
     </header>
     <OperationsAdminClient />
