@@ -8,7 +8,7 @@ export default function AdminPrivacyPage() {
   return <main className="admin-page">
     <header className="admin-header">
       <a href="/" className="admin-wordmark">RAH <span>BY RABENDA</span></a>
-      <nav aria-label="Staff workspace"><Link href="/admin/catalogue">Catalogue</Link><Link href="/admin/operations">Operations</Link><span>Privacy</span></nav>
+      <nav aria-label="Staff workspace"><Link href="/admin/catalogue">Catalogue</Link><Link href="/admin/operations">Operations</Link><span>Privacy</span><Link href="/admin/staff">Staff</Link></nav>
       <form action="/api/auth/logout" method="post"><button className="admin-logout" type="submit">Sign out</button></form>
     </header>
     <PrivacyAdminClient />
