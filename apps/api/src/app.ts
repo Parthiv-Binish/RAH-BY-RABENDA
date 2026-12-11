@@ -37,6 +37,11 @@ import { auditAdminRoutes } from './modules/audit/admin-routes.js';
 import { marketingAdminRoutes } from './modules/marketing/admin-routes.js';
 import { posAdminRoutes } from './modules/pos/admin-routes.js';
 import { financeAdminRoutes } from './modules/finance/admin-routes.js';
+import { crmAdminRoutes } from './modules/crm/admin-routes.js';
+import { staffAdminRoutes } from './modules/staff/admin-routes.js';
+import { contentAdminRoutes, publicContentRoutes } from './modules/content/admin-routes.js';
+import { reportingRoutes } from './modules/reports/admin-routes.js';
+import { supplierAdminRoutes } from './modules/suppliers/admin-routes.js';
 import { customerPhoneVerificationRoutes } from './modules/identity/phone-verification-routes.js';
 
 export async function buildApp(): Promise<FastifyInstance> {
@@ -100,6 +105,12 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(privacyAdminRoutes, { prefix: '/api/v1/admin/privacy', database });
   await app.register(auditAdminRoutes, { prefix: '/api/v1/admin/audit', database });
   await app.register(marketingAdminRoutes, { prefix: '/api/v1/admin/marketing', database });
+  await app.register(crmAdminRoutes, { prefix: '/api/v1/admin/crm', database });
+  await app.register(staffAdminRoutes, { prefix: '/api/v1/admin/staff', database });
+  await app.register(contentAdminRoutes, { prefix: '/api/v1/admin/content', database });
+  await app.register(publicContentRoutes, { prefix: '/api/v1/content', database });
+  await app.register(reportingRoutes, { prefix: '/api/v1/admin/reports', database });
+  await app.register(supplierAdminRoutes, { prefix: '/api/v1/admin/suppliers', database });
   await app.register(posAdminRoutes, { prefix: '/api/v1/admin/pos', database });
   await app.register(financeAdminRoutes, { prefix: '/api/v1/admin/finance', database });
 

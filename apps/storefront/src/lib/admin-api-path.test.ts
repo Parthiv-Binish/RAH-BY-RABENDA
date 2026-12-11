@@ -12,6 +12,14 @@ describe('adminApiPath', () => {
     expect(adminApiPath(['finance', 'reconciliation-runs'])).toBe('/api/v1/admin/finance/reconciliation-runs');
   });
 
+  it('maps procurement endpoints to the operations API namespace', () => {
+    expect(adminApiPath(['purchase-orders'])).toBe('/api/v1/admin/operations/purchase-orders');
+    expect(adminApiPath(['purchase-orders', 'po-id', 'approve'])).toBe('/api/v1/admin/operations/purchase-orders/po-id/approve');
+    expect(adminApiPath(['suppliers'])).toBe('/api/v1/admin/operations/suppliers');
+    expect(adminApiPath(['purchase-order-variants'])).toBe('/api/v1/admin/operations/purchase-order-variants');
+    expect(adminApiPath(['goods-receipts', 'receipt-id', 'quality-check'])).toBe('/api/v1/admin/operations/goods-receipts/receipt-id/quality-check');
+  });
+
   it('maps the operations inventory workspace to the dedicated inventory API', () => {
     expect(adminApiPath(['inventory'])).toBe('/api/v1/admin/inventory');
     expect(adminApiPath(['inventory', 'balances'])).toBe('/api/v1/admin/inventory/balances');

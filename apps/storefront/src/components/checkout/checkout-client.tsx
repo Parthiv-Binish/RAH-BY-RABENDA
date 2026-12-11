@@ -4,6 +4,7 @@ import './checkout.css';
 
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { readBag, writeBag, type BagItem } from '@/lib/storefront-storage';
 
 type Address = {
@@ -86,6 +87,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export function CheckoutClient() {
+  const router = useRouter();
   const [addresses, setAddresses] = useState<Address[]>([]);
   const [addressId, setAddressId] = useState('');
   const [cart, setCart] = useState<{ id: string | null; items: CartItem[]; subtotalMinor: number; currency: string } | null>(null);
@@ -169,6 +171,7 @@ export function CheckoutClient() {
   async function placeOrder() {
     if (!addressId || !quote || !preflight) return;
     setBusy(true); setError('');
+    let createdOrderId: string | null = null;
     try {
       const quoteId = (quote as { id?: string }).id;
       if (!quoteId) throw new Error('Shipping quote did not return an identifier.');
@@ -184,6 +187,7 @@ export function CheckoutClient() {
         body: JSON.stringify({ shippingAddressId: pending.addressId, shippingQuoteId: quoteId }),
       });
       if (!order.id) throw new Error('Order was created but the server did not return its identifier. Contact support before retrying.');
+      createdOrderId = order.id;
       pendingCheckoutRef.current = null;
       clearPendingCheckout();
       writeBag([]);
@@ -221,13 +225,17 @@ export function CheckoutClient() {
             setError((cause as Error).message || 'Payment verification is pending. Please check your order history.');
           } finally { setBusy(false); }
         },
-        modal: { ondismiss: () => setNotice(`Payment window closed. Order ${payment.orderNumber} is still awaiting payment; continue from your order history.`) },
+        modal: { ondismiss: () => { setNotice(`Payment window closed. Order ${payment.orderNumber} is still awaiting payment; check its status before retrying.`); router.push(`/checkout/confirmation?orderId=${encodeURIComponent(payment.orderId)}`); } },
       });
       checkout.on('payment.failed', (response) => {
-        setError(response.error?.description ?? `Payment failed for order ${payment.orderNumber}. You can retry from your order history.`);
+        setError(response.error?.description ?? `Payment failed for order ${payment.orderNumber}. Check your order history before retrying.`);
+        router.push(`/checkout/confirmation?orderId=${encodeURIComponent(payment.orderId)}`);
       });
       checkout.open();
-    } catch (cause) { setError((cause as Error).message); }
+    } catch (cause) {
+      setError((cause as Error).message);
+      if (createdOrderId) router.push(`/checkout/confirmation?orderId=${encodeURIComponent(createdOrderId)}`);
+    }
     finally { setBusy(false); }
   }
 

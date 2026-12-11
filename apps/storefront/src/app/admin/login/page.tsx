@@ -16,7 +16,7 @@ export default async function AdminLoginPage({ searchParams }: { searchParams: P
       <h1>Staff sign in</h1>
       <p>Use your organisation identity account. Staff actions require multi-factor authentication and assigned catalogue permissions.</p>
       {message && <p className="admin-error" role="alert">{message}</p>}
-      <Link className="primary-link" href="/api/auth/login?returnTo=%2Fadmin%2Fcatalogue">Continue with secure sign in</Link>
+      <Link className="primary-link" href="/api/auth/login?returnTo=%2Fadmin">Continue with secure sign in</Link>
       <Link className="admin-back-link" href="/">Back to storefront</Link>
     </section>
   </main>;

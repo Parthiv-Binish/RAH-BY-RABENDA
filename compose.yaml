@@ -2,19 +2,19 @@ name: rah-by-rabenda
 
 services:
   openwa:
-    image: ${OPENWA_IMAGE:-openwa/wa-automate:latest}
+    image: ${OPENWA_IMAGE:-ghcr.io/rmyndharis/openwa:0.36.0}
     init: true
     environment:
-      WA_SESSION_ID: ${WA_SESSION_ID:-rah-by-rabenda}
-      WA_SESSION_DATA_PATH: /sessions
-      WA_API_KEY: ${OPENWA_API_KEY:?Set OPENWA_API_KEY in .env.production}
+      NODE_ENV: production
+      PORT: "2785"
+      API_MASTER_KEY: ${OPENWA_API_KEY:?Set OPENWA_API_KEY in .env.production}
     ports:
-      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:2785:2785"
     volumes:
-      - openwa_sessions:/sessions
+      - openwa_sessions:/app/data
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:2785/api/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -33,15 +33,16 @@ services:
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       MAIL_FROM: ${MAIL_FROM:-}
-      OPENWA_BASE_URL: http://openwa:8080
+      OPENWA_BASE_URL: http://openwa:2785/api
       OPENWA_API_KEY: ${OPENWA_API_KEY:?Set OPENWA_API_KEY in .env.production}
+      OPENWA_SESSION_NAME: ${OPENWA_SESSION_NAME:-rah-by-rabenda}
     expose:
       - "8090"
     volumes:
       - notification_data:/data
     depends_on:
       openwa:
-        condition: service_started
+        condition: service_healthy
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health/live', timeout=3)"]

@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { OperationsAdminClient } from '@/components/admin/operations-admin-client';
+import { ProcurementAdminClient } from '@/components/admin/procurement-admin-client';
 
 export const metadata = { title: 'Operations administration | RAH BY RABENDA', robots: { index: false, follow: false } };
 export const dynamic = 'force-dynamic';
@@ -12,5 +13,6 @@ export default function AdminOperationsPage() {
       <form action="/api/auth/logout" method="post"><button className="admin-logout" type="submit">Sign out</button></form>
     </header>
     <OperationsAdminClient />
+    <ProcurementAdminClient />
   </main>;
 }

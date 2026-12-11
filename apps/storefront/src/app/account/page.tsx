@@ -4,9 +4,11 @@ import { StoreHeader } from '@/components/storefront';
 export const metadata = { title: 'My account | RAH BY RABENDA', robots: { index: false, follow: false } };
 
 const sections = [
-  { href: '/account/orders', number: '01', title: 'Orders & returns', description: 'Track deliveries, view invoices and manage return requests.' },
-  { href: '/account/addresses', number: '02', title: 'Delivery addresses', description: 'Keep your delivery details up to date.' },
-  { href: '/wishlist', number: '03', title: 'Your wishlist', description: 'Come back to the pieces you have saved.' },
+  { href: '/account/orders', number: '01', title: 'Orders & invoices', description: 'Track deliveries, view order details and download issued invoices.' },
+  { href: '/account/returns', number: '02', title: 'Returns & exchanges', description: 'Review return eligibility, request quantities and follow existing requests.' },
+  { href: '/account/addresses', number: '03', title: 'Delivery addresses', description: 'Keep your delivery details up to date.' },
+  { href: '/wishlist', number: '04', title: 'Your wishlist', description: 'Come back to the pieces you have saved.' },
+  { href: '/privacy-preferences', number: '05', title: 'Privacy & preferences', description: 'Manage optional marketing choices and submit privacy requests.' },
 ];
 
 export default function CustomerAccountPage() {
