@@ -1,17 +1,17 @@
-# STAGING BLUEPRINT ONLY.
-# Review resource plans, region and billing before syncing this file in Render.
-# Neon Postgres is the primary database; supply pooled and direct URLs as protected Render secrets.
+# FREE-TIER STAGING BLUEPRINT.
+# API and Redis use Render Free resources. Neon remains the primary database.
+# Render Free web services sleep when idle; free cron jobs are not available.
+# Scheduled maintenance workers must be run manually or moved to an external free scheduler.
 services:
   - type: web
     name: rah-api-staging
     runtime: node
     region: singapore
-    plan: starter
+    plan: free
     buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm --filter @rah/api build
     preDeployCommand: pnpm db:migrate && pnpm db:seed
     startCommand: pnpm --filter @rah/api start
     healthCheckPath: /health/ready
-    maxShutdownDelaySeconds: 120
     autoDeployTrigger: checksPass
     envVars:
       - key: NODE_ENV
@@ -39,6 +39,8 @@ services:
         sync: false
       - key: OIDC_AUDIENCE
         sync: false
+      - key: CUSTOMER_OTP_HMAC_SECRET
+        sync: false
       - key: PAYMENTS_ENABLED
         value: 'false'
       - key: MANUAL_SHIPPING_FEE_MINOR
@@ -58,82 +60,10 @@ services:
       - key: MEDIA_PUBLIC_BASE_URL
         sync: false
 
-  - type: cron
-    name: rah-reservation-expiry-staging
-    runtime: node
-    region: singapore
-    plan: starter
-    schedule: '*/5 * * * *'
-    buildCommand: corepack enable && pnpm install --frozen-lockfile
-    startCommand: pnpm --filter @rah/api worker:expire-reservations
-    envVars:
-      - key: NODE_ENV
-        value: production
-      - key: DATABASE_URL
-        sync: false
-      - key: DATABASE_URL_UNPOOLED
-        sync: false
-      - key: DATABASE_SSL
-        value: 'true'
-      - key: WEB_BASE_URL
-        fromService:
-          name: rah-api-staging
-          type: web
-          envVarKey: WEB_BASE_URL
-
-
-  - type: cron
-    name: rah-product-media-cleanup-staging
-    runtime: node
-    region: singapore
-    plan: starter
-    schedule: '15 * * * *'
-    buildCommand: corepack enable && pnpm install --frozen-lockfile
-    startCommand: pnpm --filter @rah/api worker:cleanup-product-media
-    envVars:
-      - key: NODE_ENV
-        value: production
-      - key: DATABASE_URL
-        sync: false
-      - key: DATABASE_URL_UNPOOLED
-        sync: false
-      - key: DATABASE_SSL
-        value: 'true'
-      - key: MEDIA_S3_ENDPOINT
-        sync: false
-      - key: MEDIA_S3_REGION
-        value: ap-south-1
-      - key: MEDIA_S3_BUCKET
-        sync: false
-      - key: MEDIA_S3_ACCESS_KEY_ID
-        sync: false
-      - key: MEDIA_S3_SECRET_ACCESS_KEY
-        sync: false
-
-
-  - type: cron
-    name: rah-idempotency-retention-staging
-    runtime: node
-    region: singapore
-    plan: starter
-    schedule: '30 3 * * *'
-    buildCommand: corepack enable && pnpm install --frozen-lockfile
-    startCommand: pnpm --filter @rah/api worker:cleanup-idempotency-records
-    envVars:
-      - key: NODE_ENV
-        value: production
-      - key: DATABASE_URL
-        sync: false
-      - key: DATABASE_URL_UNPOOLED
-        sync: false
-      - key: DATABASE_SSL
-        value: 'true'
-
   - type: keyvalue
     name: rah-staging-redis
     region: singapore
-    plan: starter
+    plan: free
     maxmemoryPolicy: noeviction
-    persistenceMode: journal-snapshot
+    persistenceMode: off
     ipAllowList: []
-
