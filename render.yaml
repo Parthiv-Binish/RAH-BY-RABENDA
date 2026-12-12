@@ -1,14 +1,31 @@
-# FREE-TIER STAGING BLUEPRINT.
-# API and Redis use Render Free resources. Neon remains the primary database.
-# Render Free web services sleep when idle; free cron jobs are not available.
-# Scheduled maintenance workers must be run manually or moved to an external free scheduler.
+# FREE-TIER STAGING BLUEPRINT
+# Storefront and API are independently deployed services.
+# Neon remains the primary database. Render Free services may sleep when idle.
+# The notification bridge and OpenWA remain on the VPS/private network because
+# the WhatsApp session needs persistent storage and must not be publicly exposed.
+# Scheduled maintenance jobs need an external scheduler or VPS worker.
+
 services:
+  - type: web
+    name: rah-storefront-staging
+    runtime: node
+    region: singapore
+    plan: free
+    buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm --filter @rah/contracts build && pnpm --filter @rah/storefront build
+    startCommand: pnpm --filter @rah/storefront start
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NEXT_PUBLIC_API_BASE_URL
+        sync: false
+
   - type: web
     name: rah-api-staging
     runtime: node
     region: singapore
     plan: free
-    buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm --filter @rah/api build
+    buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm --filter @rah/contracts build && pnpm --filter @rah/api build
     preDeployCommand: pnpm db:migrate && pnpm db:seed
     startCommand: pnpm --filter @rah/api start
     healthCheckPath: /health/ready
