@@ -22,14 +22,14 @@
     "@fastify/cors": "11.4.3",
     "@fastify/helmet": "13.2.1",
     "dotenv": "18.0.10",
-    "fastify": "5.12.8",
-    "jose": "6.3.0",
+    "fastify": "5.12.10",
+    "jose": "6.3.1",
     "pg": "8.23.1",
     "redis": "6.4.0",
     "zod": "4.6.7",
-    "@aws-sdk/client-s3": "^3.850.0",
-    "@aws-sdk/s3-request-presigner": "^3.850.0",
-    "file-type": "^22.3.0"
+    "@aws-sdk/client-s3": "^3.1194.0",
+    "@aws-sdk/s3-request-presigner": "^3.1194.0",
+    "file-type": "^22.4.0"
   },
   "devDependencies": {
     "@types/node": "22.15.30",
